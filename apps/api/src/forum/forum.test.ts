@@ -441,7 +441,7 @@ test('delegar: una regla de comunidad da a un grupo permisos de gestión y de mo
   await s.access.setRule(admin, { groupId: group.id, permission: 'groups.manage', allowed: true });
   await s.access.createGroup(member, { name: 'Otro grupo' });
   // Con uno de los dos permisos de gestión ya se puede elegir a los miembros, sin ver emails.
-  const { members } = (await s.access.listCommunityMembers(member)) as { members: Record<string, unknown>[] };
+  const { members } = await s.access.listCommunityMembers(member);
   assert.equal(members.length, 3);
   assert.ok(members.every((m) => !('email' in m)));
   // Gestionar grupos no da acceso a las reglas.
