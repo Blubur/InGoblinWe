@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { COMMUNITY_ONLY_PERMISSIONS, PERMISSIONS } from '@goblins/database';
 
 // Los límites coinciden con los CHECK de las migraciones 0006 y 0007.
 
@@ -57,10 +58,64 @@ export const pageSchema = z.object({
   offset: z.coerce.number().int().min(0, 'offset no puede ser negativo').max(1_000_000).optional(),
 });
 
+// ---------- Grupos, reglas de permiso y acceso ----------
+
+export const createGroupSchema = z.object({
+  name,
+  description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+});
+
+export const updateGroupSchema = z
+  .object({
+    name: name.optional(),
+    description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE);
+
+/** Un secreto tiene que ser privado: lo público lo puede entrar cualquier miembro. */
+export const accessSchema = z
+  .object({
+    access: z.enum(['public', 'private'], 'access debe ser public o private'),
+    visibility: z.enum(['visible', 'secret'], 'visibility debe ser visible o secret'),
+  })
+  .refine((value) => value.visibility === 'visible' || value.access === 'private', {
+    message: 'Lo secreto tiene que ser privado',
+    path: ['visibility'],
+  });
+
+export const ruleSchema = z
+  .object({
+    groupId: idSchema.optional(),
+    userId: idSchema.optional(),
+    categoryId: idSchema.optional(),
+    forumId: idSchema.optional(),
+    topicId: idSchema.optional(),
+    permission: z.enum(PERMISSIONS, 'Permiso desconocido'),
+    allowed: z.boolean('allowed debe ser verdadero o falso'),
+  })
+  .refine((rule) => (rule.groupId !== undefined) !== (rule.userId !== undefined), {
+    message: 'Indica un grupo o un usuario, no ambos',
+    path: ['groupId'],
+  })
+  .refine((rule) => [rule.categoryId, rule.forumId, rule.topicId].filter((id) => id !== undefined).length <= 1, {
+    message: 'Indica como mucho una categoría, un foro o un tema',
+    path: ['categoryId'],
+  })
+  .refine(
+    (rule) =>
+      !(COMMUNITY_ONLY_PERMISSIONS as ReadonlySet<string>).has(rule.permission) ||
+      (rule.categoryId === undefined && rule.forumId === undefined && rule.topicId === undefined),
+    { message: 'Este permiso solo se concede para toda la comunidad', path: ['permission'] },
+  );
+
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 export type CreateForumInput = z.infer<typeof createForumSchema>;
 export type UpdateForumInput = z.infer<typeof updateForumSchema>;
 export type CreateTopicInput = z.infer<typeof createTopicSchema>;
 export type CreatePostInput = z.infer<typeof createPostSchema>;
+export type CreateGroupInput = z.infer<typeof createGroupSchema>;
+export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
+export type AccessInput = z.infer<typeof accessSchema>;
+export type RuleBody = z.infer<typeof ruleSchema>;
 export type PageInput = z.infer<typeof pageSchema>;

@@ -1,16 +1,23 @@
 import { Module } from '@nestjs/common';
 import type { Pool } from '@goblins/database';
 import { DB_POOL } from '../infra/tokens';
+import { AccessController } from './access.controller';
+import { AccessService } from './access.service';
 import { ForumController } from './forum.controller';
 import { ForumService } from './forum.service';
 
 @Module({
-  controllers: [ForumController],
+  controllers: [ForumController, AccessController],
   providers: [
     {
       provide: ForumService,
       inject: [DB_POOL],
       useFactory: (pool: Pool) => new ForumService(pool),
+    },
+    {
+      provide: AccessService,
+      inject: [DB_POOL],
+      useFactory: (pool: Pool) => new AccessService(pool),
     },
   ],
 })

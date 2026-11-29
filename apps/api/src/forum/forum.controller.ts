@@ -13,9 +13,10 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { AuthContext, AuthRequest } from '../auth/auth';
+import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { ForumService } from './forum.service';
+import type { Viewer } from './viewer';
 import {
   createCategorySchema,
   createForumSchema,
@@ -29,20 +30,13 @@ import {
 
 /**
  * Foro de una comunidad. No hay invitados: todo exige haber iniciado sesión y ser miembro
- * de la comunidad a la que va dirigida la petición.
- *
- * - Miembros: leer, crear temas y responder.
- * - Administradores: además, gestionar categorías y foros.
+ * de la comunidad a la que va dirigida la petición. Qué puede hacer cada miembro (leer, crear
+ * temas, moderar, gestionar) lo decide ForumService con los grupos y las reglas de permiso.
  *
  * La comunidad sale siempre de req.tenant (resuelta por el host), nunca del cuerpo ni de la
  * URL, y el autor de un tema o mensaje es siempre quien hace la petición.
  */
-interface CommunityContext {
-  communityId: string;
-  auth: AuthContext;
-}
-
-function requireMember(req: AuthRequest): CommunityContext {
+export function requireViewer(req: AuthRequest): Viewer {
   if (req.tenant?.kind !== 'community') {
     throw new ForbiddenException('Esta operación solo está disponible dentro de una comunidad');
   }
@@ -50,15 +44,7 @@ function requireMember(req: AuthRequest): CommunityContext {
   if (req.auth.role !== 'admin' && req.auth.role !== 'member') {
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
-  return { communityId: req.tenant.community.id, auth: req.auth };
-}
-
-function requireAdmin(req: AuthRequest): CommunityContext {
-  const context = requireMember(req);
-  if (context.auth.role !== 'admin') {
-    throw new ForbiddenException('Solo los administradores de la comunidad pueden hacer esto');
-  }
-  return context;
+  return { communityId: req.tenant.community.id, userId: req.auth.userId, isAdmin: req.auth.role === 'admin' };
 }
 
 @Controller()
@@ -69,96 +55,90 @@ export class ForumController {
 
   @Get('categories')
   async listCategories(@Req() req: AuthRequest) {
-    const { communityId } = requireMember(req);
-    return { categories: await this.forum.listCategories(communityId) };
+    return { categories: await this.forum.listCategories(requireViewer(req)) };
   }
 
   @Post('categories')
   async createCategory(@Req() req: AuthRequest, @Body() body: unknown) {
-    const { communityId } = requireAdmin(req);
-    return { category: await this.forum.createCategory(communityId, parse(createCategorySchema, body)) };
+    const viewer = requireViewer(req);
+    return { category: await this.forum.createCategory(viewer, parse(createCategorySchema, body)) };
   }
 
   @Patch('categories/:id')
   async updateCategory(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
-    const { communityId } = requireAdmin(req);
-    const category = await this.forum.updateCategory(
-      communityId,
-      parse(idSchema, id),
-      parse(updateCategorySchema, body),
-    );
+    const viewer = requireViewer(req);
+    const category = await this.forum.updateCategory(viewer, parse(idSchema, id), parse(updateCategorySchema, body));
     return { category };
   }
 
   @Delete('categories/:id')
   @HttpCode(204)
   async deleteCategory(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
-    const { communityId } = requireAdmin(req);
-    await this.forum.deleteCategory(communityId, parse(idSchema, id));
+    const viewer = requireViewer(req);
+    await this.forum.deleteCategory(viewer, parse(idSchema, id));
   }
 
   // ---------- Foros y subforos ----------
 
   @Get('forums')
   async listForums(@Req() req: AuthRequest) {
-    const { communityId } = requireMember(req);
-    return { forums: await this.forum.listForums(communityId) };
+    return { forums: await this.forum.listForums(requireViewer(req)) };
   }
 
   @Post('forums')
   async createForum(@Req() req: AuthRequest, @Body() body: unknown) {
-    const { communityId } = requireAdmin(req);
-    return { forum: await this.forum.createForum(communityId, parse(createForumSchema, body)) };
+    const viewer = requireViewer(req);
+    return { forum: await this.forum.createForum(viewer, parse(createForumSchema, body)) };
   }
 
   @Patch('forums/:id')
   async updateForum(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
-    const { communityId } = requireAdmin(req);
-    const forum = await this.forum.updateForum(communityId, parse(idSchema, id), parse(updateForumSchema, body));
+    const viewer = requireViewer(req);
+    const forum = await this.forum.updateForum(viewer, parse(idSchema, id), parse(updateForumSchema, body));
     return { forum };
   }
 
   @Delete('forums/:id')
   @HttpCode(204)
   async deleteForum(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
-    const { communityId } = requireAdmin(req);
-    await this.forum.deleteForum(communityId, parse(idSchema, id));
+    const viewer = requireViewer(req);
+    await this.forum.deleteForum(viewer, parse(idSchema, id));
   }
 
   // ---------- Temas ----------
 
   @Get('forums/:id/topics')
   async listTopics(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
-    const { communityId } = requireMember(req);
-    const topics = await this.forum.listTopics(communityId, parse(idSchema, id), parse(pageSchema, query));
+    const viewer = requireViewer(req);
+    const topics = await this.forum.listTopics(viewer, parse(idSchema, id), parse(pageSchema, query));
     return { topics };
   }
 
   @Post('forums/:id/topics')
   async createTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
-    const { communityId, auth } = requireMember(req);
-    return this.forum.createTopic(communityId, parse(idSchema, id), auth.userId, parse(createTopicSchema, body));
+    const viewer = requireViewer(req);
+    return this.forum.createTopic(viewer, parse(idSchema, id), parse(createTopicSchema, body));
   }
 
   @Get('topics/:id')
   async getTopic(@Req() req: AuthRequest, @Param('id') id: string) {
-    const { communityId } = requireMember(req);
-    return { topic: await this.forum.getTopic(communityId, parse(idSchema, id)) };
+    const viewer = requireViewer(req);
+    return { topic: await this.forum.getTopic(viewer, parse(idSchema, id)) };
   }
 
   // ---------- Mensajes ----------
 
   @Get('topics/:id/posts')
   async listPosts(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
-    const { communityId } = requireMember(req);
-    const posts = await this.forum.listPosts(communityId, parse(idSchema, id), parse(pageSchema, query));
+    const viewer = requireViewer(req);
+    const posts = await this.forum.listPosts(viewer, parse(idSchema, id), parse(pageSchema, query));
     return { posts };
   }
 
   @Post('topics/:id/posts')
   async createPost(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
-    const { communityId, auth } = requireMember(req);
-    const post = await this.forum.createPost(communityId, parse(idSchema, id), auth.userId, parse(createPostSchema, body));
+    const viewer = requireViewer(req);
+    const post = await this.forum.createPost(viewer, parse(idSchema, id), parse(createPostSchema, body));
     return { post };
   }
 }

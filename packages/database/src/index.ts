@@ -33,6 +33,40 @@ export {
 export type { Category, Forum, DeleteResult, CreateForumResult } from './forums';
 export { createTopic, createPost, findTopic, listTopics, listPosts } from './topics';
 export type { Topic, Post, PageOptions, CreateTopicResult, CreatePostResult } from './topics';
+export { AccessResolver, PERMISSIONS, COMMUNITY_ONLY_PERMISSIONS, isPermission } from './access';
+export type {
+  AccessMode,
+  AccessResult,
+  CategoryNode,
+  ForumNode,
+  Permission,
+  Rule,
+  TopicNode,
+  VisibilityMode,
+} from './access';
+export { loadResolver, listUnlistedTopicIds, setAccess } from './access-loader';
+export {
+  createGroup,
+  listGroups,
+  updateGroup,
+  deleteGroup,
+  listGroupMembers,
+  addGroupMember,
+  removeGroupMember,
+  setRule,
+  deleteRule,
+  listRules,
+} from './groups';
+export type {
+  Group,
+  GroupMember,
+  PermissionRule,
+  RuleInput,
+  CreateGroupResult,
+  UpdateGroupResult,
+  AddGroupMemberResult,
+  SetRuleResult,
+} from './groups';
 export { addMembership, findMembershipRole } from './memberships';
 export type { MembershipRole } from './memberships';
 export { createSession, findActiveSession, deleteSession, deleteExpiredSessions } from './sessions';

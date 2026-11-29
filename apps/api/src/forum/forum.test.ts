@@ -14,7 +14,11 @@ import type { AuthContext, AuthRequest } from '../auth/auth';
 import type { Tenant } from '../tenant/tenant';
 import { ForumController } from './forum.controller';
 import { ForumService } from './forum.service';
+import { AccessController } from './access.controller';
+import { AccessService } from './access.service';
 import {
+  accessSchema,
+  ruleSchema,
   createCategorySchema,
   createForumSchema,
   createPostSchema,
@@ -90,25 +94,25 @@ function recorder() {
   return { controller: new ForumController(service), calls };
 }
 
-type Operation = [name: string, needs: 'member' | 'admin', run: (c: ForumController, r: AuthRequest) => Promise<unknown>];
+type Operation = [name: string, run: (c: ForumController, r: AuthRequest) => Promise<unknown>];
 const operations: Operation[] = [
-  ['listCategories', 'member', (c, r) => c.listCategories(r)],
-  ['createCategory', 'admin', (c, r) => c.createCategory(r, { name: 'Cat' })],
-  ['updateCategory', 'admin', (c, r) => c.updateCategory(r, ID, { name: 'Nueva' })],
-  ['deleteCategory', 'admin', (c, r) => c.deleteCategory(r, ID)],
-  ['listForums', 'member', (c, r) => c.listForums(r)],
-  ['createForum', 'admin', (c, r) => c.createForum(r, { categoryId: ID, name: 'Foro' })],
-  ['updateForum', 'admin', (c, r) => c.updateForum(r, ID, { isLocked: true })],
-  ['deleteForum', 'admin', (c, r) => c.deleteForum(r, ID)],
-  ['listTopics', 'member', (c, r) => c.listTopics(r, ID, {})],
-  ['createTopic', 'member', (c, r) => c.createTopic(r, ID, { title: 'T', body: 'B' })],
-  ['getTopic', 'member', (c, r) => c.getTopic(r, ID)],
-  ['listPosts', 'member', (c, r) => c.listPosts(r, ID, {})],
-  ['createPost', 'member', (c, r) => c.createPost(r, ID, { body: 'B' })],
+  ['listCategories', (c, r) => c.listCategories(r)],
+  ['createCategory', (c, r) => c.createCategory(r, { name: 'Cat' })],
+  ['updateCategory', (c, r) => c.updateCategory(r, ID, { name: 'Nueva' })],
+  ['deleteCategory', (c, r) => c.deleteCategory(r, ID)],
+  ['listForums', (c, r) => c.listForums(r)],
+  ['createForum', (c, r) => c.createForum(r, { categoryId: ID, name: 'Foro' })],
+  ['updateForum', (c, r) => c.updateForum(r, ID, { isLocked: true })],
+  ['deleteForum', (c, r) => c.deleteForum(r, ID)],
+  ['listTopics', (c, r) => c.listTopics(r, ID, {})],
+  ['createTopic', (c, r) => c.createTopic(r, ID, { title: 'T', body: 'B' })],
+  ['getTopic', (c, r) => c.getTopic(r, ID)],
+  ['listPosts', (c, r) => c.listPosts(r, ID, {})],
+  ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
 ];
 
 test('controlador: fuera de una comunidad no se puede nada, ni siendo owner', async () => {
-  for (const [name, , run] of operations) {
+  for (const [name, run] of operations) {
     const { controller, calls } = recorder();
     for (const req of [requestOf(platform, auth('owner')), requestOf(undefined, auth('admin')), requestOf(platform)]) {
       await assert.rejects(run(controller, req), (e) => e instanceof ForbiddenException, name);
@@ -118,7 +122,7 @@ test('controlador: fuera de una comunidad no se puede nada, ni siendo owner', as
 });
 
 test('controlador: no hay invitados (sin sesión es 401) ni sirven roles del panel central', async () => {
-  for (const [name, , run] of operations) {
+  for (const [name, run] of operations) {
     const { controller, calls } = recorder();
     await assert.rejects(run(controller, requestOf(community)), (e) => e instanceof UnauthorizedException, name);
     for (const role of ['owner', 'user'] as const) {
@@ -128,26 +132,14 @@ test('controlador: no hay invitados (sin sesión es 401) ni sirven roles del pan
   }
 });
 
-test('controlador: un miembro lee, crea temas y responde; no gestiona la estructura', async () => {
-  for (const [name, needs, run] of operations) {
-    const { controller, calls } = recorder();
-    const req = requestOf(community, auth('member'));
-    if (needs === 'member') {
-      await run(controller, req);
-      assert.equal(calls.length, 1, `${name} debe llegar al servicio`);
-    } else {
-      await assert.rejects(run(controller, req), (e) => e instanceof ForbiddenException, name);
-      assert.equal(calls.length, 0, `${name} no debe llegar al servicio`);
+test('controlador: un miembro y un administrador llegan al servicio con su Viewer (la comunidad sale del host)', async () => {
+  for (const role of ['member', 'admin'] as const) {
+    for (const [name, run] of operations) {
+      const { controller, calls } = recorder();
+      await run(controller, requestOf(community, auth(role)));
+      assert.equal(calls.length, 1, `${role} ${name}`);
+      assert.deepEqual(calls[0]!.args[0], { communityId: COMMUNITY_ID, userId: `user-${role}`, isAdmin: role === 'admin' }, name);
     }
-  }
-});
-
-test('controlador: un administrador puede todo dentro de su comunidad', async () => {
-  for (const [name, , run] of operations) {
-    const { controller, calls } = recorder();
-    await run(controller, requestOf(community, auth('admin')));
-    assert.equal(calls.length, 1, name);
-    assert.equal(calls[0]!.args[0], COMMUNITY_ID, `${name}: la comunidad sale del host`);
   }
 });
 
@@ -157,18 +149,13 @@ test('controlador: la comunidad y el autor nunca salen del cuerpo', async () => 
   const otherCommunity = randomUUID();
   await controller.createTopic(req, ID, { title: 'T', body: 'B', communityId: otherCommunity, authorId: 'otro' });
   await controller.createPost(req, ID, { body: 'B', communityId: otherCommunity, authorId: 'otro' });
-  assert.deepEqual(calls[0]!.args, [COMMUNITY_ID, ID, 'user-member', { title: 'T', body: 'B' }]);
-  assert.deepEqual(calls[1]!.args, [COMMUNITY_ID, ID, 'user-member', { body: 'B' }]);
+  const viewer = { communityId: COMMUNITY_ID, userId: 'user-member', isAdmin: false };
+  assert.deepEqual(calls[0]!.args, [viewer, ID, { title: 'T', body: 'B' }]);
+  assert.deepEqual(calls[1]!.args, [viewer, ID, { body: 'B' }]);
 });
 
-test('controlador: los permisos se comprueban antes que los datos', async () => {
+test('controlador: los datos inválidos dan 400 y no llegan al servicio', async () => {
   const { controller, calls } = recorder();
-  // Un miembro que envía basura a una ruta de administrador recibe 403, no un 400 con detalles.
-  await assert.rejects(
-    controller.createForum(requestOf(community, auth('member')), { name: 123 }),
-    (e) => e instanceof ForbiddenException,
-  );
-  // Un administrador con datos inválidos recibe 400 y no se llama al servicio.
   const admin = requestOf(community, auth('admin'));
   await assert.rejects(controller.createForum(admin, { name: 123 }), (e) => e instanceof BadRequestException);
   await assert.rejects(controller.updateForum(admin, ID, {}), (e) => e instanceof BadRequestException);
@@ -183,7 +170,32 @@ test('controlador: ids y paginación inválidos dan 400, y la paginación llega 
   await assert.rejects(controller.listTopics(member, ID, { limit: '500' }), (e) => e instanceof BadRequestException);
   assert.equal(calls.length, 0);
   await controller.listPosts(member, ID, { limit: '10', offset: '20' });
-  assert.deepEqual(calls[0]!.args, [COMMUNITY_ID, ID, { limit: 10, offset: 20 }]);
+  assert.deepEqual(calls[0]!.args.slice(1), [ID, { limit: 10, offset: 20 }]);
+});
+
+// ---------- Esquemas de grupos, reglas y acceso ----------
+
+test('esquema de reglas: sujeto único, un solo ámbito y permisos de comunidad sin ámbito', () => {
+  const g = randomUUID();
+  const u = randomUUID();
+  const f = randomUUID();
+  const c = randomUUID();
+  assert.equal(ruleSchema.safeParse({ groupId: g, forumId: f, permission: 'forum.reply', allowed: true }).success, true);
+  assert.equal(ruleSchema.safeParse({ userId: u, permission: 'forum.lock', allowed: false }).success, true);
+  assert.equal(ruleSchema.safeParse({ permission: 'forum.reply', allowed: true }).success, false, 'sin sujeto');
+  assert.equal(ruleSchema.safeParse({ groupId: g, userId: u, permission: 'forum.reply', allowed: true }).success, false, 'dos sujetos');
+  assert.equal(ruleSchema.safeParse({ groupId: g, forumId: f, categoryId: c, permission: 'forum.reply', allowed: true }).success, false, 'dos ámbitos');
+  assert.equal(ruleSchema.safeParse({ groupId: g, permission: 'forum.vuela', allowed: true }).success, false, 'permiso desconocido');
+  assert.equal(ruleSchema.safeParse({ groupId: g, forumId: f, permission: 'groups.manage', allowed: true }).success, false, 'solo comunidad');
+  assert.equal(ruleSchema.safeParse({ groupId: g, permission: 'forum.reply', allowed: 'si' }).success, false);
+});
+
+test('esquema de acceso: lo secreto tiene que ser privado', () => {
+  assert.equal(accessSchema.safeParse({ access: 'private', visibility: 'secret' }).success, true);
+  assert.equal(accessSchema.safeParse({ access: 'private', visibility: 'visible' }).success, true);
+  assert.equal(accessSchema.safeParse({ access: 'public', visibility: 'visible' }).success, true);
+  assert.equal(accessSchema.safeParse({ access: 'public', visibility: 'secret' }).success, false);
+  assert.equal(accessSchema.safeParse({ access: 'abierto', visibility: 'visible' }).success, false);
 });
 
 // ---------- Servicio y controlador con PostgreSQL real ----------
@@ -216,9 +228,11 @@ interface Site {
   communityId: string;
   adminId: string;
   memberId: string;
+  otherId: string;
   service: ForumService;
   controller: ForumController;
-  as: (role: 'admin' | 'member') => AuthRequest;
+  access: AccessController;
+  as: (role: 'admin' | 'member' | 'other') => AuthRequest;
 }
 
 /** Comunidad real con un administrador y un miembro. */
@@ -233,22 +247,27 @@ async function site(): Promise<Site> {
   };
   const adminId = await user('admin');
   const memberId = await user('miembro');
+  const otherId = await user('otro');
   const created = await createCommunity(temp!.pool, { slug: `foro-${n}`, name: `Foro ${n}`, host: `foro-${n}.test` });
   assert.ok(created.ok);
   await addMembership(temp!.pool, created.community.id, adminId, 'admin');
   await addMembership(temp!.pool, created.community.id, memberId, 'member');
+  await addMembership(temp!.pool, created.community.id, otherId, 'member');
   const service = new ForumService(temp!.pool);
   const tenant: Tenant = { kind: 'community', community: created.community };
   const contexts = {
     admin: { ...auth('admin'), userId: adminId },
     member: { ...auth('member'), userId: memberId },
+    other: { ...auth('member'), userId: otherId },
   };
   return {
     communityId: created.community.id,
     adminId,
     memberId,
+    otherId,
     service,
     controller: new ForumController(service),
+    access: new AccessController(new AccessService(temp!.pool)),
     as: (role) => requestOf(tenant, contexts[role]),
   };
 }
@@ -346,8 +365,177 @@ test('servicio: quien no es miembro de la comunidad no puede escribir aunque lle
   };
   // Se salta el controlador a propósito: un miembro de B como autor en A lo para la base de datos.
   await assert.rejects(
-    a.service.createTopic(a.communityId, forum.id, b.memberId, { title: 'x', body: 'x' }),
+    a.service.createTopic({ communityId: a.communityId, userId: b.memberId, isAdmin: false }, forum.id, { title: 'x', body: 'x' }),
     (e) => e instanceof ForbiddenException,
   );
   assert.deepEqual((await a.controller.listTopics(a.as('admin'), forum.id, {})).topics, []);
+});
+
+// ---------- Permisos, grupos y secretos de punta a punta ----------
+
+const FORBIDDEN = (e: unknown) => e instanceof ForbiddenException;
+const NOT_FOUND = (e: unknown) => e instanceof NotFoundException;
+
+async function structure(s: Site): Promise<{ categoryId: string; forumId: string }> {
+  const { category } = (await s.controller.createCategory(s.as('admin'), { name: 'General' })) as { category: { id: string } };
+  const { forum } = (await s.controller.createForum(s.as('admin'), { categoryId: category.id, name: 'Charla' })) as { forum: { id: string } };
+  return { categoryId: category.id, forumId: forum.id };
+}
+
+test('permisos por defecto: un miembro participa pero no gestiona estructura, grupos ni acceso', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { categoryId, forumId } = await structure(s);
+  const member = s.as('member');
+  await assert.rejects(s.controller.createCategory(member, { name: 'X' }), FORBIDDEN);
+  await assert.rejects(s.controller.updateCategory(member, categoryId, { name: 'X' }), FORBIDDEN);
+  await assert.rejects(s.controller.deleteCategory(member, categoryId), FORBIDDEN);
+  await assert.rejects(s.controller.createForum(member, { categoryId, name: 'X' }), FORBIDDEN);
+  await assert.rejects(s.controller.updateForum(member, forumId, { isLocked: true }), FORBIDDEN);
+  await assert.rejects(s.controller.updateForum(member, forumId, { name: 'X' }), FORBIDDEN);
+  await assert.rejects(s.controller.deleteForum(member, forumId), FORBIDDEN);
+  await assert.rejects(s.access.listGroups(member), FORBIDDEN);
+  await assert.rejects(s.access.createGroup(member, { name: 'G' }), FORBIDDEN);
+  await assert.rejects(s.access.listRules(member), FORBIDDEN);
+  await assert.rejects(s.access.setForumAccess(member, forumId, { access: 'private', visibility: 'secret' }), FORBIDDEN);
+  // Sí puede participar.
+  const { topic } = await s.controller.createTopic(member, forumId, { title: 'Hola', body: 'B' });
+  await s.controller.createPost(member, topic.id, { body: 'R' });
+});
+
+test('grupos: un administrador gestiona grupos y miembros; los errores son 404 o 409 según el caso', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const admin = s.as('admin');
+  const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
+  await assert.rejects(s.access.createGroup(admin, { name: 'moderadores' }), (e) => e instanceof ConflictException);
+  await s.access.addMember(admin, group.id, s.memberId);
+  const { members } = (await s.access.listMembers(admin, group.id)) as { members: { userId: string }[] };
+  assert.deepEqual(members.map((m) => m.userId), [s.memberId]);
+  // Una persona que no es de la comunidad, o un grupo inexistente, dan 404.
+  await assert.rejects(s.access.addMember(admin, group.id, randomUUID()), NOT_FOUND);
+  await assert.rejects(s.access.addMember(admin, randomUUID(), s.memberId), NOT_FOUND);
+  await assert.rejects(s.access.removeMember(admin, group.id, s.otherId), NOT_FOUND);
+  await s.access.removeMember(admin, group.id, s.memberId);
+  await s.access.deleteGroup(admin, group.id);
+  await assert.rejects(s.access.deleteGroup(admin, group.id), NOT_FOUND);
+});
+
+test('delegar: una regla de comunidad da a un grupo permisos de gestión y de moderación', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const { group } = (await s.access.createGroup(admin, { name: 'Staff' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+
+  await assert.rejects(s.controller.updateForum(member, forumId, { isLocked: true }), FORBIDDEN);
+  await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
+  await s.controller.updateForum(member, forumId, { isLocked: true });
+  // Bloquear no incluye renombrar: eso sigue siendo de administradores.
+  await assert.rejects(s.controller.updateForum(member, forumId, { name: 'X' }), FORBIDDEN);
+  await assert.rejects(s.controller.createTopic(s.as('other'), forumId, { title: 'x', body: 'x' }), FORBIDDEN);
+
+  await s.access.setRule(admin, { groupId: group.id, permission: 'groups.manage', allowed: true });
+  await s.access.createGroup(member, { name: 'Otro grupo' });
+  // Gestionar grupos no da acceso a las reglas.
+  await assert.rejects(s.access.listRules(member), FORBIDDEN);
+});
+
+test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { categoryId, forumId } = await structure(s);
+  const admin = s.as('admin');
+  const { topic } = await s.controller.createTopic(admin, forumId, { title: 'Reunión', body: 'Texto' });
+  await s.access.setForumAccess(admin, forumId, { access: 'private', visibility: 'secret' });
+
+  // No aparece en listados ni en contadores, y todas las rutas dan 404 (no 403).
+  assert.deepEqual((await s.controller.listForums(s.as('member'))).forums, []);
+  assert.equal((await s.controller.listForums(s.as('admin'))).forums[0]?.topicCount, 1);
+  await assert.rejects(s.controller.listTopics(s.as('member'), forumId, {}), NOT_FOUND);
+  await assert.rejects(s.controller.getTopic(s.as('member'), topic.id), NOT_FOUND);
+  await assert.rejects(s.controller.listPosts(s.as('member'), topic.id, {}), NOT_FOUND);
+  await assert.rejects(s.controller.createTopic(s.as('member'), forumId, { title: 'x', body: 'x' }), NOT_FOUND);
+  await assert.rejects(s.controller.createPost(s.as('member'), topic.id, { body: 'x' }), NOT_FOUND);
+  await assert.rejects(s.controller.updateForum(s.as('member'), forumId, { isLocked: true }), NOT_FOUND);
+
+  // Un grupo con permiso de lectura lo abre; los demás siguen fuera.
+  const { group } = (await s.access.createGroup(admin, { name: 'Confianza' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.setRule(admin, { groupId: group.id, forumId, permission: 'forum.read', allowed: true });
+  assert.equal((await s.controller.listForums(s.as('member'))).forums.length, 1);
+  assert.equal((await s.controller.getTopic(s.as('member'), topic.id)).topic.title, 'Reunión');
+  await s.controller.createPost(s.as('member'), topic.id, { body: 'dentro' });
+  await assert.rejects(s.controller.getTopic(s.as('other'), topic.id), NOT_FOUND);
+
+  // Negar a un usuario concreto gana al grupo.
+  await s.access.setRule(admin, { userId: s.memberId, forumId, permission: 'forum.read', allowed: false });
+  await assert.rejects(s.controller.getTopic(s.as('member'), topic.id), NOT_FOUND);
+  assert.equal(categoryId.length > 0, true);
+});
+
+test('privado y visible: aparece en el listado pero responde 403 al entrar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const { topic } = await s.controller.createTopic(admin, forumId, { title: 'Aviso', body: 'Texto' });
+  await s.access.setForumAccess(admin, forumId, { access: 'private', visibility: 'visible' });
+
+  const { forums } = (await s.controller.listForums(s.as('member'))) as { forums: { id: string; accessible: boolean }[] };
+  assert.deepEqual(forums.map((f) => [f.id, f.accessible]), [[forumId, false]]);
+  await assert.rejects(s.controller.listTopics(s.as('member'), forumId, {}), FORBIDDEN);
+  // Los temas de dentro no se listan, así que nadie puede averiguar si existen: 404.
+  await assert.rejects(s.controller.getTopic(s.as('member'), topic.id), NOT_FOUND);
+  await assert.rejects(s.controller.createTopic(s.as('member'), forumId, { title: 'x', body: 'x' }), FORBIDDEN);
+});
+
+test('temas privados y secretos: el autor siempre ve el suyo y el contador no lo revela', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const mine = await s.controller.createTopic(s.as('member'), forumId, { title: 'Mío', body: 'B' });
+  const open = await s.controller.createTopic(s.as('admin'), forumId, { title: 'Abierto', body: 'B' });
+  await s.access.setTopicAccess(s.as('admin'), mine.topic.id, { access: 'private', visibility: 'secret' });
+
+  assert.deepEqual((await s.controller.listTopics(s.as('member'), forumId, {})).topics.map((x) => x.title).sort(), ['Abierto', 'Mío']);
+  assert.deepEqual((await s.controller.listTopics(s.as('other'), forumId, {})).topics.map((x) => x.title), ['Abierto']);
+  assert.equal((await s.controller.listForums(s.as('other'))).forums[0]?.topicCount, 1);
+  assert.equal((await s.controller.listForums(s.as('member'))).forums[0]?.topicCount, 2);
+  await assert.rejects(s.controller.getTopic(s.as('other'), mine.topic.id), NOT_FOUND);
+  assert.equal((await s.controller.getTopic(s.as('other'), open.topic.id)).topic.title, 'Abierto');
+});
+
+test('categoría privada: sus foros públicos quedan fuera hasta que se concede acceso', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { categoryId, forumId } = await structure(s);
+  const admin = s.as('admin');
+  await s.access.setCategoryAccess(admin, categoryId, { access: 'private', visibility: 'secret' });
+  assert.deepEqual((await s.controller.listCategories(s.as('member'))).categories, []);
+  assert.deepEqual((await s.controller.listForums(s.as('member'))).forums, []);
+  await assert.rejects(s.controller.listTopics(s.as('member'), forumId, {}), NOT_FOUND);
+  await s.access.setRule(admin, { userId: s.memberId, categoryId, permission: 'forum.read', allowed: true });
+  assert.equal((await s.controller.listCategories(s.as('member'))).categories.length, 1);
+  assert.equal((await s.controller.listForums(s.as('member'))).forums.length, 1);
+  await s.controller.listTopics(s.as('member'), forumId, {});
+});
+
+test('aislamiento: reglas, grupos y acceso de una comunidad no existen para la otra', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const a = await site();
+  const b = await site();
+  const bs = await structure(b);
+  const { group } = (await b.access.createGroup(b.as('admin'), { name: 'Solo B' })) as { group: { id: string } };
+  await assert.rejects(a.access.setRule(a.as('admin'), { groupId: group.id, permission: 'forum.reply', allowed: true }), NOT_FOUND);
+  await assert.rejects(a.access.setRule(a.as('admin'), { userId: a.memberId, forumId: bs.forumId, permission: 'forum.reply', allowed: true }), NOT_FOUND);
+  await assert.rejects(a.access.setForumAccess(a.as('admin'), bs.forumId, { access: 'private', visibility: 'secret' }), NOT_FOUND);
+  await assert.rejects(a.access.updateGroup(a.as('admin'), group.id, { name: 'hackeado' }), NOT_FOUND);
+  await assert.rejects(a.access.listMembers(a.as('admin'), group.id), NOT_FOUND);
+  assert.deepEqual((await a.access.listGroups(a.as('admin'))).groups, []);
+  assert.deepEqual((await a.access.listRules(a.as('admin'))).rules, []);
+  // El foro de B sigue intacto.
+  assert.equal((await b.controller.listForums(b.as('member'))).forums[0]?.visibility, 'visible');
 });

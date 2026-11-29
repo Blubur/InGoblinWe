@@ -12,6 +12,7 @@ import {
   listForums,
   listPosts,
   listTopics,
+  listUnlistedTopicIds,
   updateCategory,
   updateForum,
   type Category,
@@ -29,92 +30,158 @@ import type {
   UpdateCategoryInput,
   UpdateForumInput,
 } from './schemas';
+import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /**
- * Lógica del foro. Recibe siempre communityId (el que resolvió el middleware a partir del
- * host, nunca uno enviado por el cliente) y traduce los motivos de la capa de datos a
- * errores HTTP. Quién puede llamar a cada operación lo decide el controlador.
+ * Lógica del foro. Recibe siempre el Viewer (la comunidad la resolvió el middleware a partir del
+ * host, nunca viene del cliente) y decide aquí qué puede hacer cada persona: administradores,
+ * grupos y reglas de permiso se resuelven en el resolutor de @goblins/database.
+ *
+ * Lo que una persona no puede ver (secreto, o dentro de algo secreto) responde 404 igual que lo
+ * que no existe; lo visible pero privado responde 403.
  */
 export class ForumService {
   constructor(private readonly pool: Pool) {}
 
-  listCategories(communityId: string): Promise<Category[]> {
-    return listCategories(this.pool, communityId);
+  // ---------- Categorías ----------
+
+  async listCategories(viewer: Viewer): Promise<(Category & { accessible: boolean })[]> {
+    const [categories, resolver] = await Promise.all([
+      listCategories(this.pool, viewer.communityId),
+      resolverFor(this.pool, viewer),
+    ]);
+    const result: (Category & { accessible: boolean })[] = [];
+    for (const category of categories) {
+      const access = resolver.categoryAccess(category.id);
+      if (access?.listed) result.push({ ...category, accessible: access.allowed });
+    }
+    return result;
   }
 
-  createCategory(communityId: string, input: CreateCategoryInput): Promise<Category> {
-    return createCategory(this.pool, communityId, input);
+  async createCategory(viewer: Viewer, input: CreateCategoryInput): Promise<Category> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requirePermission(resolver.can('category.create'), 'No tienes permiso para crear categorías');
+    return createCategory(this.pool, viewer.communityId, input);
   }
 
-  async updateCategory(communityId: string, categoryId: string, changes: UpdateCategoryInput): Promise<Category> {
-    const category = await updateCategory(this.pool, communityId, categoryId, changes);
+  /** Cambiar nombre o posición es cosa de los administradores. */
+  async updateCategory(viewer: Viewer, categoryId: string, changes: UpdateCategoryInput): Promise<Category> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad pueden hacer esto');
+    const category = await updateCategory(this.pool, viewer.communityId, categoryId, changes);
     if (!category) throw new NotFoundException('La categoría no existe');
     return category;
   }
 
-  async deleteCategory(communityId: string, categoryId: string): Promise<void> {
-    const result = await deleteCategory(this.pool, communityId, categoryId);
+  async deleteCategory(viewer: Viewer, categoryId: string): Promise<void> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.categoryAccess(categoryId), 'La categoría no existe');
+    requirePermission(resolver.can('category.delete', { categoryId }), 'No tienes permiso para borrar categorías');
+    const result = await deleteCategory(this.pool, viewer.communityId, categoryId);
     if (result === 'not_found') throw new NotFoundException('La categoría no existe');
     if (result === 'not_empty') throw new ConflictException('La categoría tiene foros: muévelos o bórralos antes');
   }
 
-  listForums(communityId: string): Promise<Forum[]> {
-    return listForums(this.pool, communityId);
+  // ---------- Foros y subforos ----------
+
+  async listForums(viewer: Viewer): Promise<(Forum & { accessible: boolean })[]> {
+    const resolver = await resolverFor(this.pool, viewer);
+    // Los temas secretos no cuentan en el número de temas de los foros.
+    const excludeTopicIds = await listUnlistedTopicIds(this.pool, viewer.communityId, resolver);
+    const forums = await listForums(this.pool, viewer.communityId, { excludeTopicIds });
+    const result: (Forum & { accessible: boolean })[] = [];
+    for (const forum of forums) {
+      const access = resolver.forumAccess(forum.id);
+      if (access?.listed) result.push({ ...forum, accessible: access.allowed });
+    }
+    return result;
   }
 
-  async createForum(communityId: string, input: CreateForumInput): Promise<Forum> {
-    const result = await createForum(this.pool, communityId, input);
-    if (!result.ok) {
-      throw new NotFoundException(
-        'La categoría o el foro padre no existe, o el foro padre está en otra categoría',
-      );
-    }
+  async createForum(viewer: Viewer, input: CreateForumInput): Promise<Forum> {
+    const resolver = await resolverFor(this.pool, viewer);
+    const notFound = 'La categoría o el foro padre no existe, o el foro padre está en otra categoría';
+    requireEntry(
+      input.parentForumId ? resolver.forumAccess(input.parentForumId) : resolver.categoryAccess(input.categoryId),
+      notFound,
+    );
+    requirePermission(
+      resolver.can('forum.create', input.parentForumId ? { forumId: input.parentForumId } : { categoryId: input.categoryId }),
+      'No tienes permiso para crear foros aquí',
+    );
+    const result = await createForum(this.pool, viewer.communityId, input);
+    if (!result.ok) throw new NotFoundException(notFound);
     return result.forum;
   }
 
-  async updateForum(communityId: string, forumId: string, changes: UpdateForumInput): Promise<Forum> {
-    const forum = await updateForum(this.pool, communityId, forumId, changes);
+  /** Bloquear o desbloquear pide forum.lock; el resto de cambios, ser administrador. */
+  async updateForum(viewer: Viewer, forumId: string, changes: UpdateForumInput): Promise<Forum> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
+    const { isLocked, ...rest } = changes;
+    if (isLocked !== undefined) {
+      requirePermission(resolver.can('forum.lock', { forumId }), 'No tienes permiso para bloquear foros');
+    }
+    if (Object.values(rest).some((value) => value !== undefined)) {
+      requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad pueden hacer esto');
+    }
+    const forum = await updateForum(this.pool, viewer.communityId, forumId, changes);
     if (!forum) throw new NotFoundException('El foro no existe');
     return forum;
   }
 
-  async deleteForum(communityId: string, forumId: string): Promise<void> {
-    const result = await deleteForum(this.pool, communityId, forumId);
+  async deleteForum(viewer: Viewer, forumId: string): Promise<void> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
+    requirePermission(resolver.can('forum.delete', { forumId }), 'No tienes permiso para borrar foros');
+    const result = await deleteForum(this.pool, viewer.communityId, forumId);
     if (result === 'not_found') throw new NotFoundException('El foro no existe');
     if (result === 'not_empty') throw new ConflictException('El foro tiene subforos o temas: vacíalo antes de borrarlo');
   }
 
-  async listTopics(communityId: string, forumId: string, page: PageOptions): Promise<Topic[]> {
-    if (!(await findForum(this.pool, communityId, forumId))) throw new NotFoundException('El foro no existe');
-    return listTopics(this.pool, communityId, forumId, page);
+  // ---------- Temas ----------
+
+  async listTopics(viewer: Viewer, forumId: string, page: PageOptions): Promise<Topic[]> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
+    if (!(await findForum(this.pool, viewer.communityId, forumId))) throw new NotFoundException('El foro no existe');
+    const excludeTopicIds = await listUnlistedTopicIds(this.pool, viewer.communityId, resolver);
+    return listTopics(this.pool, viewer.communityId, forumId, { ...page, excludeTopicIds });
   }
 
   async createTopic(
-    communityId: string,
+    viewer: Viewer,
     forumId: string,
-    authorId: string,
     input: CreateTopicInput,
   ): Promise<{ topic: Topic; post: Post }> {
-    const result = await createTopic(this.pool, communityId, { forumId, authorId, ...input });
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
+    requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
+    const result = await createTopic(this.pool, viewer.communityId, { forumId, authorId: viewer.userId, ...input });
     if (result.ok) return { topic: result.topic, post: result.post };
     if (result.reason === 'forum_not_found') throw new NotFoundException('El foro no existe');
     if (result.reason === 'forum_locked') throw new ForbiddenException('El foro está bloqueado');
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
 
-  async getTopic(communityId: string, topicId: string): Promise<Topic> {
-    const topic = await findTopic(this.pool, communityId, topicId);
+  async getTopic(viewer: Viewer, topicId: string): Promise<Topic> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     return topic;
   }
 
-  async listPosts(communityId: string, topicId: string, page: PageOptions): Promise<Post[]> {
-    if (!(await findTopic(this.pool, communityId, topicId))) throw new NotFoundException('El tema no existe');
-    return listPosts(this.pool, communityId, topicId, page);
+  async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<Post[]> {
+    await this.getTopic(viewer, topicId);
+    return listPosts(this.pool, viewer.communityId, topicId, page);
   }
 
-  async createPost(communityId: string, topicId: string, authorId: string, input: CreatePostInput): Promise<Post> {
-    const result = await createPost(this.pool, communityId, { topicId, authorId, ...input });
+  async createPost(viewer: Viewer, topicId: string, input: CreatePostInput): Promise<Post> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
+    const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...input });
     if (result.ok) return result.post;
     if (result.reason === 'topic_not_found') throw new NotFoundException('El tema no existe');
     if (result.reason === 'topic_locked') throw new ForbiddenException('El tema está cerrado');

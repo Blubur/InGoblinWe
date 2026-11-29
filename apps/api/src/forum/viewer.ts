@@ -1,0 +1,34 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  loadResolver,
+  type AccessResolver,
+  type AccessResult,
+  type Permission,
+  type Pool,
+} from '@goblins/database';
+
+/** Quién hace la petición dentro de la comunidad. La comunidad sale del host, nunca del cliente. */
+export interface Viewer {
+  communityId: string;
+  userId: string;
+  isAdmin: boolean;
+}
+
+export function resolverFor(pool: Pool, viewer: Viewer): Promise<AccessResolver> {
+  return loadResolver(pool, viewer.communityId, viewer.userId, viewer.isAdmin);
+}
+
+/**
+ * Traduce un resultado de acceso. Lo que no existe y lo secreto responden igual (404), para
+ * que no se pueda averiguar qué hay escondido. Lo visible pero privado responde 403.
+ */
+export function requireEntry(result: AccessResult | null, notFoundMessage: string): void {
+  if (!result || (!result.allowed && !result.listed)) throw new NotFoundException(notFoundMessage);
+  if (!result.allowed) throw new ForbiddenException('No tienes acceso a esto');
+}
+
+export function requirePermission(allowed: boolean, message: string): void {
+  if (!allowed) throw new ForbiddenException(message);
+}
+
+export type { Permission };

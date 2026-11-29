@@ -25,6 +25,8 @@ export interface Topic {
   title: string;
   isPinned: boolean;
   isLocked: boolean;
+  access: 'public' | 'private';
+  visibility: 'visible' | 'secret';
   replyCount: number;
   lastPostAt: Date;
   createdAt: Date;
@@ -56,7 +58,7 @@ function page(options: PageOptions | undefined, defaultLimit: number): { limit: 
 
 const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "forumId", t.author_id AS "authorId",
   u.display_name AS "authorName", t.title, t.is_pinned AS "isPinned", t.is_locked AS "isLocked",
-  t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt"`;
+  t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt"`;
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt"`;
@@ -177,20 +179,23 @@ export async function findTopic(db: Queryable, communityId: string, topicId: str
   return result.rows[0] ?? null;
 }
 
-/** Temas de un foro: primero los fijados y luego los de actividad más reciente. */
+/**
+ * Temas de un foro: primero los fijados y luego los de actividad más reciente.
+ * excludeTopicIds: temas que no deben aparecer (secretos a los que la persona no tiene acceso).
+ */
 export async function listTopics(
   db: Queryable,
   communityId: string,
   forumId: string,
-  options?: PageOptions,
+  options?: PageOptions & { excludeTopicIds?: string[] },
 ): Promise<Topic[]> {
   const { limit, offset } = page(options, 30);
   const result = await db.query<Topic>(
     `SELECT ${TOPIC_COLUMNS} FROM topics t LEFT JOIN users u ON u.id = t.author_id
-      WHERE t.community_id = $1 AND t.forum_id = $2
+      WHERE t.community_id = $1 AND t.forum_id = $2 AND t.id <> ALL($5::uuid[])
       ORDER BY t.is_pinned DESC, t.last_post_at DESC, t.id
       LIMIT $3 OFFSET $4`,
-    [communityId, forumId, limit, offset],
+    [communityId, forumId, limit, offset, options?.excludeTopicIds ?? []],
   );
   return result.rows;
 }

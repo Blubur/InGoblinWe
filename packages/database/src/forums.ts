@@ -19,6 +19,8 @@ export interface Category {
   communityId: string;
   name: string;
   position: number;
+  access: 'public' | 'private';
+  visibility: 'visible' | 'secret';
   createdAt: Date;
 }
 
@@ -31,16 +33,27 @@ export interface Forum {
   description: string;
   position: number;
   isLocked: boolean;
+  access: 'public' | 'private';
+  visibility: 'visible' | 'secret';
   topicCount: number;
   createdAt: Date;
 }
 
-const CATEGORY_COLUMNS = `id, community_id AS "communityId", name, position, created_at AS "createdAt"`;
+const CATEGORY_COLUMNS = `id, community_id AS "communityId", name, position, access, visibility, created_at AS "createdAt"`;
 
-const FORUM_COLUMNS = `f.id, f.community_id AS "communityId", f.category_id AS "categoryId",
+/**
+ * Columnas de un foro. excludeParam es el marcador ($2, por ejemplo) de una lista de temas que
+ * no deben contarse: así los temas secretos no se filtran por el contador.
+ */
+function forumColumns(excludeParam?: string): string {
+  const exclude = excludeParam ? ` AND t.id <> ALL(${excludeParam}::uuid[])` : '';
+  return `f.id, f.community_id AS "communityId", f.category_id AS "categoryId",
   f.parent_forum_id AS "parentForumId", f.name, f.description, f.position,
-  f.is_locked AS "isLocked", f.created_at AS "createdAt",
-  (SELECT count(*)::int FROM topics t WHERE t.community_id = f.community_id AND t.forum_id = f.id) AS "topicCount"`;
+  f.is_locked AS "isLocked", f.access, f.visibility, f.created_at AS "createdAt",
+  (SELECT count(*)::int FROM topics t WHERE t.community_id = f.community_id AND t.forum_id = f.id${exclude}) AS "topicCount"`;
+}
+
+const FORUM_COLUMNS = forumColumns();
 
 export async function createCategory(
   db: Queryable,
@@ -132,15 +145,22 @@ export async function createForum(
   }
 }
 
-/** Todos los foros y subforos de la comunidad, en orden de categoría y posición. */
-export async function listForums(db: Queryable, communityId: string): Promise<Forum[]> {
+/**
+ * Todos los foros y subforos de la comunidad, en orden de categoría y posición.
+ * excludeTopicIds: temas que no se cuentan (los secretos a los que la persona no tiene acceso).
+ */
+export async function listForums(
+  db: Queryable,
+  communityId: string,
+  options?: { excludeTopicIds?: string[] },
+): Promise<Forum[]> {
   const result = await db.query<Forum>(
-    `SELECT ${FORUM_COLUMNS}
+    `SELECT ${forumColumns('$2')}
        FROM forums f
        JOIN categories c ON c.community_id = f.community_id AND c.id = f.category_id
       WHERE f.community_id = $1
       ORDER BY c.position, c.name, c.id, f.position, f.name, f.id`,
-    [communityId],
+    [communityId, options?.excludeTopicIds ?? []],
   );
   return result.rows;
 }
