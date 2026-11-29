@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { useCommunityName } from '../../components/useCommunityName';
 import { api, setCsrfToken, type Me } from '../../lib/api';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const communityName = useCommunityName();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,15 +26,17 @@ export default function RegisterPage() {
       return;
     }
     setCsrfToken(result.data.csrfToken);
-    router.push('/panel');
+    // En una comunidad se entra al foro; en el panel central, al panel.
+    router.push(result.data.user.role === 'admin' || result.data.user.role === 'member' ? '/' : '/panel');
   }
 
   return (
     <main>
       <h1>Crear cuenta</h1>
       <p className="subtitle">
-        Con tu cuenta podrás gestionar tus comunidades. Para crear una nueva, el propietario de la plataforma tiene que
-        activarte el permiso.
+        {communityName
+          ? `Crea tu cuenta para unirte a ${communityName}.`
+          : 'Con tu cuenta podrás gestionar tus comunidades. Para crear una nueva, el propietario de la plataforma tiene que activarte el permiso.'}
       </p>
 
       <form className="card form" onSubmit={submit}>

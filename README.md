@@ -132,3 +132,16 @@ La fase está terminada cuando, en una máquina limpia, se cumple todo esto:
 ## Siguiente fase
 
 Fase 2: identidad, comunidades y aislamiento multi-comunidad (resolución de subdominios `*.localhost`, sesiones con cookies por host, `community_id` en todo).
+
+## Ver un foro en local
+
+En desarrollo cada comunidad vive en `<slug>.localhost:3000` (los navegadores resuelven `*.localhost` a tu máquina; no hace falta tocar nada). `PLATFORM_BASE_DOMAIN=localhost` ya viene en `.env.example`.
+
+1. `pnpm dev`, y en `http://localhost:3000/login` entra con la cuenta del propietario (`pnpm owner:create` si aún no existe).
+2. En `/panel` crea una comunidad, por ejemplo con identificador `pruebas`. El propietario queda como administrador.
+3. Abre `http://pruebas.localhost:3000` y entra con **el mismo email y contraseña** (la cuenta es global; las sesiones son por host).
+4. Como administrador, en la portada crea una categoría y un foro. Entra en el foro, crea un tema y responde.
+5. Para ver cómo lo ve otra persona: en una ventana privada abre `http://pruebas.localhost:3000/register`, crea otra cuenta y participa.
+
+La misma dirección `/` es el estado de la plataforma en `localhost:3000` y la portada del foro en el host de una comunidad: la web le pregunta a la API (`GET /api/v1/tenant`). Páginas del foro: `/` (categorías y foros), `/forums/:id` (temas y nuevo tema) y `/topics/:id` (mensajes y responder). Pendiente: cuenta y perfil, administración de grupos y acceso, editar y borrar mensajes.
+

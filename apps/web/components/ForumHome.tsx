@@ -1,0 +1,200 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, type Category, type Forum } from '../lib/api';
+import { CommunityShell, type Session } from './CommunityShell';
+
+/** Portada del foro: categorías con sus foros y subforos. Los administradores pueden crearlos. */
+export function ForumHome() {
+  return <CommunityShell>{(session) => <Index session={session} />}</CommunityShell>;
+}
+
+function Index({ session }: { session: Session }) {
+  const [categories, setCategories] = useState<Category[] | undefined>();
+  const [forums, setForums] = useState<Forum[]>([]);
+  const [error, setError] = useState<string | undefined>();
+  const isAdmin = session.role === 'admin';
+
+  const load = useCallback(async () => {
+    const [cats, fors] = await Promise.all([
+      api<{ categories: Category[] }>('/categories'),
+      api<{ forums: Forum[] }>('/forums'),
+    ]);
+    if (!cats.ok) return setError(cats.message);
+    if (!fors.ok) return setError(fors.message);
+    setError(undefined);
+    setCategories(cats.data.categories);
+    setForums(fors.data.forums);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!categories) return <p className="notice">Cargando…</p>;
+
+  return (
+    <>
+      {categories.length === 0 && (
+        <p className="notice">
+          {isAdmin ? 'Todavía no hay nada. Crea la primera categoría aquí abajo.' : 'Este foro aún está vacío.'}
+        </p>
+      )}
+
+      {categories.map((category) => {
+        const top = forums.filter((forum) => forum.categoryId === category.id && forum.parentForumId === null);
+        return (
+          <section key={category.id} className="category">
+            <h2>{category.name}</h2>
+            <div className="card forum-card">
+              {top.length === 0 ? (
+                <p className="notice">Sin foros todavía.</p>
+              ) : (
+                <ul className="forum-list">
+                  {top.map((forum) => (
+                    <ForumRow key={forum.id} forum={forum} all={forums} depth={0} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        );
+      })}
+
+      {isAdmin && <AdminForms categories={categories} forums={forums} onChanged={load} />}
+    </>
+  );
+}
+
+function ForumRow({ forum, all, depth }: { forum: Forum; all: Forum[]; depth: number }) {
+  const children = all.filter((other) => other.parentForumId === forum.id);
+  return (
+    <li>
+      <div className="forum-row" style={{ paddingLeft: depth * 20 }}>
+        <div>
+          {forum.accessible ? <Link href={`/forums/${forum.id}`}>{forum.name}</Link> : <span>{forum.name}</span>}
+          {!forum.accessible && <span className="badge neutral">privado</span>}
+          {forum.isLocked && <span className="badge suspended">bloqueado</span>}
+          {forum.description && <p className="muted">{forum.description}</p>}
+        </div>
+        <span className="muted count">
+          {forum.topicCount} {forum.topicCount === 1 ? 'tema' : 'temas'}
+        </span>
+      </div>
+      {children.length > 0 && (
+        <ul className="forum-list">
+          {children.map((child) => (
+            <ForumRow key={child.id} forum={child} all={all} depth={depth + 1} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function AdminForms({
+  categories,
+  forums,
+  onChanged,
+}: {
+  categories: Category[];
+  forums: Forum[];
+  onChanged: () => Promise<void>;
+}) {
+  const [categoryName, setCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState<string | undefined>();
+
+  const [categoryId, setCategoryId] = useState('');
+  const [parentId, setParentId] = useState('');
+  const [forumName, setForumName] = useState('');
+  const [description, setDescription] = useState('');
+  const [forumError, setForumError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  // Si la categoría elegida ya no existe (o no se eligió ninguna), se usa la primera.
+  const selected = categories.some((c) => c.id === categoryId) ? categoryId : (categories[0]?.id ?? '');
+  const parents = forums.filter((forum) => forum.categoryId === selected && forum.accessible);
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setCategoryError(undefined);
+    const result = await api('/categories', { method: 'POST', body: { name: categoryName } });
+    setBusy(false);
+    if (!result.ok) return setCategoryError(result.message);
+    setCategoryName('');
+    await onChanged();
+  }
+
+  async function createForum(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setForumError(undefined);
+    const body: Record<string, string> = { categoryId: selected, name: forumName };
+    if (parentId && parents.some((forum) => forum.id === parentId)) body.parentForumId = parentId;
+    if (description.trim()) body.description = description;
+    const result = await api('/forums', { method: 'POST', body });
+    setBusy(false);
+    if (!result.ok) return setForumError(result.message);
+    setForumName('');
+    setDescription('');
+    setParentId('');
+    await onChanged();
+  }
+
+  return (
+    <>
+      <h2>Administración</h2>
+      <form className="card form" onSubmit={createCategory}>
+        <label>
+          Nueva categoría
+          <input required maxLength={100} value={categoryName} onChange={(e) => setCategoryName(e.target.value)} />
+        </label>
+        {categoryError && <p className="error">{categoryError}</p>}
+        <button type="submit" disabled={busy}>
+          Crear categoría
+        </button>
+      </form>
+
+      {categories.length > 0 && (
+        <form className="card form" onSubmit={createForum} style={{ marginTop: 16 }}>
+          <label>
+            Categoría
+            <select value={selected} onChange={(e) => setCategoryId(e.target.value)}>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Dentro del foro <span className="muted">(opcional, para crear un subforo)</span>
+            <select value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">— ninguno, foro de primer nivel —</option>
+              {parents.map((forum) => (
+                <option key={forum.id} value={forum.id}>
+                  {forum.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Nombre del foro
+            <input required maxLength={100} value={forumName} onChange={(e) => setForumName(e.target.value)} />
+          </label>
+          <label>
+            Descripción <span className="muted">(opcional)</span>
+            <input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </label>
+          {forumError && <p className="error">{forumError}</p>}
+          <button type="submit" disabled={busy}>
+            Crear foro
+          </button>
+        </form>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,161 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CommunityShell } from '../../../components/CommunityShell';
+import { api, type Forum, type Topic } from '../../../lib/api';
+import { authorLabel, formatDate } from '../../../lib/format';
+
+const PAGE = 30;
+
+export default function ForumPage() {
+  const { id } = useParams<{ id: string }>();
+  return <CommunityShell>{() => <ForumTopics forumId={id} />}</CommunityShell>;
+}
+
+function ForumTopics({ forumId }: { forumId: string }) {
+  const router = useRouter();
+  const [forums, setForums] = useState<Forum[] | undefined>();
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [formError, setFormError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [list, page] = await Promise.all([
+        api<{ forums: Forum[] }>('/forums'),
+        api<{ topics: Topic[] }>(`/forums/${forumId}/topics?limit=${PAGE}`),
+      ]);
+      if (cancelled) return;
+      if (!list.ok) return setError(list.message);
+      setForums(list.data.forums);
+      if (!page.ok) return setError(page.message);
+      setTopics(page.data.topics);
+      setHasMore(page.data.topics.length === PAGE);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [forumId]);
+
+  const loadMore = useCallback(async () => {
+    setLoadingMore(true);
+    const page = await api<{ topics: Topic[] }>(`/forums/${forumId}/topics?limit=${PAGE}&offset=${topics.length}`);
+    setLoadingMore(false);
+    if (!page.ok) return setError(page.message);
+    setTopics((current) => [...current, ...page.data.topics]);
+    setHasMore(page.data.topics.length === PAGE);
+  }, [forumId, topics.length]);
+
+  async function createTopic(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setFormError(undefined);
+    const result = await api<{ topic: Topic }>(`/forums/${forumId}/topics`, { method: 'POST', body: { title, body } });
+    if (!result.ok) {
+      setBusy(false);
+      return setFormError(result.message);
+    }
+    router.push(`/topics/${result.data.topic.id}`);
+  }
+
+  const forum = forums?.find((candidate) => candidate.id === forumId);
+  // Migas de pan: de este foro hacia arriba por sus foros padre.
+  const trail: Forum[] = [];
+  for (let current = forum; current; current = forums?.find((f) => f.id === current!.parentForumId)) {
+    trail.unshift(current);
+    if (trail.length > 20) break;
+  }
+
+  if (error) {
+    return (
+      <>
+        <p className="crumbs">
+          <Link href="/">Inicio</Link>
+        </p>
+        <p className="error">{error}</p>
+      </>
+    );
+  }
+  if (!forums) return <p className="notice">Cargando…</p>;
+
+  return (
+    <>
+      <p className="crumbs">
+        <Link href="/">Inicio</Link>
+        {trail.map((step) => (
+          <span key={step.id}>
+            {' › '}
+            {step.id === forumId ? step.name : <Link href={`/forums/${step.id}`}>{step.name}</Link>}
+          </span>
+        ))}
+      </p>
+      <h2 className="page-title">
+        {forum?.name ?? 'Foro'}
+        {forum?.isLocked && <span className="badge suspended">bloqueado</span>}
+      </h2>
+      {forum?.description && <p className="muted">{forum.description}</p>}
+
+      <div className="card forum-card">
+        {topics.length === 0 ? (
+          <p className="notice">Todavía no hay temas. Crea el primero.</p>
+        ) : (
+          <ul className="forum-list">
+            {topics.map((topic) => (
+              <li key={topic.id} className="forum-row">
+                <div>
+                  <Link href={`/topics/${topic.id}`}>{topic.title}</Link>
+                  {topic.isPinned && <span className="badge active">fijado</span>}
+                  {topic.isLocked && <span className="badge suspended">cerrado</span>}
+                  <p className="muted">
+                    por {authorLabel(topic.authorName)} · {formatDate(topic.createdAt)}
+                  </p>
+                </div>
+                <span className="muted count">
+                  {topic.replyCount} {topic.replyCount === 1 ? 'respuesta' : 'respuestas'}
+                  <br />
+                  {formatDate(topic.lastPostAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {hasMore && (
+        <p>
+          <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Cargando…' : 'Cargar más temas'}
+          </button>
+        </p>
+      )}
+
+      <h2>Nuevo tema</h2>
+      {forum?.isLocked ? (
+        <p className="notice">Este foro está bloqueado: no se pueden crear temas.</p>
+      ) : (
+        <form className="card form" onSubmit={createTopic}>
+          <label>
+            Título
+            <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            Mensaje
+            <textarea required rows={6} maxLength={50000} value={body} onChange={(e) => setBody(e.target.value)} />
+          </label>
+          {formError && <p className="error">{formError}</p>}
+          <button type="submit" disabled={busy}>
+            {busy ? 'Publicando…' : 'Publicar tema'}
+          </button>
+        </form>
+      )}
+    </>
+  );
+}

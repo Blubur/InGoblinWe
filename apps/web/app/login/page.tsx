@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { useCommunityName } from '../../components/useCommunityName';
 import { api, setCsrfToken, type Me } from '../../lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
+  const communityName = useCommunityName();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -23,13 +25,16 @@ export default function LoginPage() {
       return;
     }
     setCsrfToken(result.data.csrfToken);
-    router.push('/panel');
+    // En una comunidad se entra al foro; en el panel central, al panel.
+    router.push(result.data.user.role === 'admin' || result.data.user.role === 'member' ? '/' : '/panel');
   }
 
   return (
     <main>
-      <h1>Panel central</h1>
-      <p className="subtitle">Entra con tu cuenta para gestionar tus comunidades</p>
+      <h1>{communityName ?? 'Panel central'}</h1>
+      <p className="subtitle">
+        {communityName ? 'Entra con tu cuenta para participar' : 'Entra con tu cuenta para gestionar tus comunidades'}
+      </p>
 
       <form className="card form" onSubmit={submit}>
         <label>

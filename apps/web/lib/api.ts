@@ -44,6 +44,54 @@ export interface CreatedCommunity {
   host: string;
 }
 
+// ---------- Foro (dentro de una comunidad) ----------
+
+/** Lo que devuelve GET /tenant: a qué parte de Goblins va dirigido el host. */
+export type TenantInfo = { kind: 'platform' } | { kind: 'community'; community: { name: string; slug: string } };
+
+export interface Category {
+  id: string;
+  name: string;
+  position: number;
+  /** false = se lista pero no se puede entrar (privado). */
+  accessible: boolean;
+}
+
+export interface Forum {
+  id: string;
+  categoryId: string;
+  parentForumId: string | null;
+  name: string;
+  description: string;
+  position: number;
+  isLocked: boolean;
+  topicCount: number;
+  accessible: boolean;
+}
+
+export interface Topic {
+  id: string;
+  forumId: string;
+  authorId: string | null;
+  authorName: string | null;
+  title: string;
+  isPinned: boolean;
+  isLocked: boolean;
+  replyCount: number;
+  lastPostAt: string;
+  createdAt: string;
+}
+
+export interface Post {
+  id: string;
+  topicId: string;
+  authorId: string | null;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+}
+
 let csrfToken: string | undefined;
 
 export function setCsrfToken(token: string | undefined): void {
@@ -71,7 +119,7 @@ function messageFrom(body: unknown, status: number): string {
 
 export async function api<T = unknown>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown } = {},
 ): Promise<ApiResult<T>> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { accept: 'application/json' };

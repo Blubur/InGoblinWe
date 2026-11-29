@@ -6,9 +6,10 @@ import { ForumModule } from './forum/forum.module';
 import { HealthController } from './health/health.controller';
 import { InfraModule } from './infra/infra.module';
 import { PlatformModule } from './platform/platform.module';
+import { TenantController } from './tenant/tenant.controller';
 
 @Module({
   imports: [InfraModule, AuthModule, AccountModule, CommunitiesModule, PlatformModule, ForumModule],
-  controllers: [HealthController],
+  controllers: [HealthController, TenantController],
 })
 export class AppModule {}
