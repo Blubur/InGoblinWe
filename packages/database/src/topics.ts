@@ -217,3 +217,82 @@ export async function listPosts(
   );
   return result.rows;
 }
+
+// ---------- Contenido de una persona (perfil) ----------
+
+export interface UserTopic extends Topic {
+  forumName: string;
+}
+
+export interface UserPost {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  forumId: string;
+  createdAt: Date;
+  /** Primeros caracteres del mensaje, para listados. */
+  excerpt: string;
+}
+
+/**
+ * Temas escritos por una persona, los más recientes primero. excludeTopicIds son los que quien
+ * mira no puede leer (ver listBlockedTopicIds): no aparecen ni cuentan.
+ */
+export async function listTopicsByAuthor(
+  db: Queryable,
+  communityId: string,
+  authorId: string,
+  options?: PageOptions & { excludeTopicIds?: string[] },
+): Promise<UserTopic[]> {
+  const { limit, offset } = page(options, 30);
+  const result = await db.query<UserTopic>(
+    `SELECT ${TOPIC_COLUMNS}, f.name AS "forumName"
+       FROM topics t
+       JOIN forums f ON f.community_id = t.community_id AND f.id = t.forum_id
+       LEFT JOIN users u ON u.id = t.author_id
+      WHERE t.community_id = $1 AND t.author_id = $2 AND t.id <> ALL($5::uuid[])
+      ORDER BY t.created_at DESC, t.id
+      LIMIT $3 OFFSET $4`,
+    [communityId, authorId, limit, offset, options?.excludeTopicIds ?? []],
+  );
+  return result.rows;
+}
+
+/** Mensajes escritos por una persona, los más recientes primero. */
+export async function listPostsByAuthor(
+  db: Queryable,
+  communityId: string,
+  authorId: string,
+  options?: PageOptions & { excludeTopicIds?: string[] },
+): Promise<UserPost[]> {
+  const { limit, offset } = page(options, 20);
+  const result = await db.query<UserPost>(
+    `SELECT p.id, p.topic_id AS "topicId", t.title AS "topicTitle", t.forum_id AS "forumId",
+            p.created_at AS "createdAt", left(p.body, 300) AS excerpt
+       FROM posts p
+       JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
+      WHERE p.community_id = $1 AND p.author_id = $2 AND p.topic_id <> ALL($5::uuid[])
+      ORDER BY p.seq DESC
+      LIMIT $3 OFFSET $4`,
+    [communityId, authorId, limit, offset, options?.excludeTopicIds ?? []],
+  );
+  return result.rows;
+}
+
+/** Número de temas y de mensajes de una persona en la comunidad, sin contar los excluidos. */
+export async function countContentByAuthor(
+  db: Queryable,
+  communityId: string,
+  authorId: string,
+  excludeTopicIds: string[] = [],
+): Promise<{ topics: number; posts: number }> {
+  const result = await db.query<{ topics: number; posts: number }>(
+    `SELECT
+       (SELECT count(*)::int FROM topics t
+         WHERE t.community_id = $1 AND t.author_id = $2 AND t.id <> ALL($3::uuid[])) AS topics,
+       (SELECT count(*)::int FROM posts p
+         WHERE p.community_id = $1 AND p.author_id = $2 AND p.topic_id <> ALL($3::uuid[])) AS posts`,
+    [communityId, authorId, excludeTopicIds],
+  );
+  return result.rows[0]!;
+}

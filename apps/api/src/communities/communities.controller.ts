@@ -56,7 +56,7 @@ export class CommunitiesController {
     if (auth.role !== 'owner' && input.adminEmail !== undefined && input.adminEmail !== auth.email.toLowerCase()) {
       throw new ForbiddenException('Solo el propietario de la plataforma puede asignar otro administrador');
     }
-    const community = await this.communities.create(input, auth.email);
+    const community = await this.communities.create(input, { email: auth.email, userId: auth.userId });
     return { community };
   }
 

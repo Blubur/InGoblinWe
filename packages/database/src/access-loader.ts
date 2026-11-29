@@ -73,3 +73,26 @@ export async function setAccess(
   );
   return (result.rowCount ?? 0) > 0;
 }
+
+/**
+ * Temas que esta persona NO puede leer: los privados sin acceso y todos los que están dentro de
+ * un foro, subforo o categoría a los que no puede entrar. Sirve para filtrar listas que cruzan
+ * foros (temas y mensajes de una persona) y sus contadores. A diferencia de
+ * listUnlistedTopicIds, que solo oculta lo secreto en los listados de un foro, aquí se excluye
+ * todo lo que no se puede abrir.
+ */
+export async function listBlockedTopicIds(
+  db: Queryable,
+  communityId: string,
+  resolver: AccessResolver,
+): Promise<string[]> {
+  const forums = await db.query<{ id: string }>(`SELECT id FROM forums WHERE community_id = $1`, [communityId]);
+  const openForumIds = forums.rows.filter((forum) => resolver.forumAccess(forum.id)?.allowed).map((forum) => forum.id);
+  const result = await db.query<TopicNode>(
+    `SELECT id, forum_id AS "forumId", author_id AS "authorId", access, visibility
+       FROM topics
+      WHERE community_id = $1 AND (access = 'private' OR NOT (forum_id = ANY($2::uuid[])))`,
+    [communityId, openForumIds],
+  );
+  return result.rows.filter((topic) => !resolver.topicAccess(topic)?.allowed).map((topic) => topic.id);
+}

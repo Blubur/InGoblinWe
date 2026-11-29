@@ -1,0 +1,18 @@
+import { Module } from '@nestjs/common';
+import type { Pool } from '@goblins/database';
+import { PasswordHasher } from '../auth/password';
+import { DB_POOL } from '../infra/tokens';
+import { AccountController, UsersController } from './account.controller';
+import { AccountService } from './account.service';
+
+@Module({
+  controllers: [AccountController, UsersController],
+  providers: [
+    {
+      provide: AccountService,
+      inject: [DB_POOL],
+      useFactory: (pool: Pool) => new AccountService(pool, new PasswordHasher()),
+    },
+  ],
+})
+export class AccountModule {}

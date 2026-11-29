@@ -1,0 +1,145 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  changeEmail,
+  changePasswordHash,
+  countContentByAuthor,
+  deleteOtherSessions,
+  findAccount,
+  findActiveUserById,
+  findMemberProfile,
+  listBlockedTopicIds,
+  listPostsByAuthor,
+  listProfileCommunities,
+  listTopicsByAuthor,
+  loadResolver,
+  updateProfile,
+  type Account,
+  type MemberProfile,
+  type PageOptions,
+  type Pool,
+  type ProfileCommunities,
+  type UserPost,
+  type UserTopic,
+} from '@goblins/database';
+import type { PasswordHasher } from '../auth/password';
+import type { Viewer } from '../forum/viewer';
+import type { ChangeEmailInput, ChangePasswordInput, UpdateProfileInput } from './schemas';
+
+export interface PublicProfile {
+  id: string;
+  displayName: string;
+  bio: string;
+  signature: string;
+  /** Rol en la comunidad actual. */
+  role: MemberProfile['role'];
+  joinedAt: Date;
+  isSelf: boolean;
+  /** Solo cuenta lo que quien mira puede abrir: los secretos no engordan el número. */
+  stats: { topics: number; posts: number };
+  communities: ProfileCommunities;
+}
+
+/**
+ * Cuenta y perfil. La cuenta es global: se edita igual desde el panel central que desde
+ * cualquier comunidad. El perfil público se ve dentro de una comunidad y solo el de sus miembros;
+ * el email nunca forma parte de él.
+ */
+export class AccountService {
+  constructor(
+    private readonly pool: Pool,
+    private readonly hasher: PasswordHasher,
+  ) {}
+
+  // ---------- Mi cuenta ----------
+
+  async getAccount(userId: string): Promise<Account> {
+    const account = await findAccount(this.pool, userId);
+    if (!account) throw new NotFoundException('La cuenta no existe');
+    return account;
+  }
+
+  async updateProfile(userId: string, changes: UpdateProfileInput): Promise<Account> {
+    const account = await updateProfile(this.pool, userId, changes);
+    if (!account) throw new NotFoundException('La cuenta no existe');
+    return account;
+  }
+
+  /** Pide la contraseña actual (403 si falla: un 401 haría creer que la sesión ha caducado). */
+  private async requirePassword(userId: string, password: string): Promise<void> {
+    const user = await findActiveUserById(this.pool, userId);
+    if (!user) throw new NotFoundException('La cuenta no existe');
+    if (!(await this.hasher.verify(user.passwordHash, password))) {
+      throw new ForbiddenException('La contraseña actual no es correcta');
+    }
+  }
+
+  /**
+   * Cambia la contraseña y cierra todas las demás sesiones de la cuenta (en todos los foros y en
+   * el panel), para que quien la tuviera robada pierda el acceso. La sesión actual continúa.
+   */
+  async changePassword(userId: string, currentTokenHash: string, input: ChangePasswordInput): Promise<void> {
+    await this.requirePassword(userId, input.currentPassword);
+    await changePasswordHash(this.pool, userId, await this.hasher.hash(input.newPassword));
+    await deleteOtherSessions(this.pool, userId, currentTokenHash);
+  }
+
+  /**
+   * Cambia el email. Todavía no hay verificación por correo (no hay envío de emails): por eso se
+   * exige la contraseña, y la respuesta ante un email ya usado no distingue el motivo.
+   */
+  async changeEmail(userId: string, input: ChangeEmailInput): Promise<Account> {
+    await this.requirePassword(userId, input.currentPassword);
+    const current = await findAccount(this.pool, userId);
+    if (current?.email === input.email) throw new BadRequestException('Ese ya es tu email');
+    if (!(await changeEmail(this.pool, userId, input.email))) {
+      throw new ConflictException('No se pudo cambiar el email: puede que ya esté en uso');
+    }
+    return this.getAccount(userId);
+  }
+
+  // ---------- Perfil público dentro de una comunidad ----------
+
+  private async memberOr404(viewer: Viewer, userId: string): Promise<MemberProfile> {
+    const profile = await findMemberProfile(this.pool, viewer.communityId, userId);
+    if (!profile) throw new NotFoundException('Esa persona no es miembro de esta comunidad');
+    return profile;
+  }
+
+  /** Los temas que quien mira no puede abrir, para que no aparezcan ni cuenten. */
+  private async blockedFor(viewer: Viewer): Promise<string[]> {
+    const resolver = await loadResolver(this.pool, viewer.communityId, viewer.userId, viewer.isAdmin);
+    return listBlockedTopicIds(this.pool, viewer.communityId, resolver);
+  }
+
+  async getProfile(viewer: Viewer, userId: string): Promise<PublicProfile> {
+    const member = await this.memberOr404(viewer, userId);
+    const blocked = await this.blockedFor(viewer);
+    const [stats, communities] = await Promise.all([
+      countContentByAuthor(this.pool, viewer.communityId, userId, blocked),
+      listProfileCommunities(this.pool, userId),
+    ]);
+    return {
+      id: member.id,
+      displayName: member.displayName,
+      bio: member.bio,
+      signature: member.signature,
+      role: member.role,
+      joinedAt: member.joinedAt,
+      isSelf: viewer.userId === member.id,
+      stats,
+      communities,
+    };
+  }
+
+  async listTopics(viewer: Viewer, userId: string, page: PageOptions): Promise<UserTopic[]> {
+    await this.memberOr404(viewer, userId);
+    const excludeTopicIds = await this.blockedFor(viewer);
+    return listTopicsByAuthor(this.pool, viewer.communityId, userId, { ...page, excludeTopicIds });
+  }
+
+  async listPosts(viewer: Viewer, userId: string, page: PageOptions): Promise<UserPost[]> {
+    await this.memberOr404(viewer, userId);
+    const excludeTopicIds = await this.blockedFor(viewer);
+    return listPostsByAuthor(this.pool, viewer.communityId, userId, { ...page, excludeTopicIds });
+  }
+}

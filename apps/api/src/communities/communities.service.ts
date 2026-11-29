@@ -27,8 +27,8 @@ export class CommunitiesService {
    * Crea una comunidad con su subdominio. La cuenta administradora se comprueba
    * antes de crear nada, para no dejar una comunidad sin nadie que la administre.
    */
-  async create(input: CreateCommunityInput, ownerEmail: string): Promise<CreatedCommunity> {
-    const adminEmail = input.adminEmail ?? ownerEmail;
+  async create(input: CreateCommunityInput, creator: { email: string; userId: string }): Promise<CreatedCommunity> {
+    const adminEmail = input.adminEmail ?? creator.email;
     const admin = await findUserByEmail(this.pool, adminEmail);
     if (!admin || admin.status !== 'active') {
       throw new BadRequestException('No hay ninguna cuenta activa con el email del administrador');
@@ -40,6 +40,7 @@ export class CommunitiesService {
       name: input.name,
       host,
       adminUserId: admin.id,
+      createdBy: creator.userId,
     });
     if (!result.ok) {
       throw new ConflictException('Ya existe una comunidad con ese identificador');

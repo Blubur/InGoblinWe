@@ -147,7 +147,7 @@ test('controlador: una cuenta con permiso crea y es su propia administradora', a
   const controller = new CommunitiesController(service);
   await controller.create(requestOf(platform, creatorAuth), { slug: 'foro', name: 'X' });
   assert.equal(calls[0]?.method, 'create');
-  assert.equal(calls[0]?.args[1], creatorAuth.email);
+  assert.deepEqual(calls[0]?.args[1], { email: creatorAuth.email, userId: creatorAuth.userId });
   // Indicar su propio email como administrador es redundante, pero no es un error (da igual mayúsculas).
   await controller.create(requestOf(platform, creatorAuth), { slug: 'foro', name: 'X', adminEmail: 'amigo@example.com' });
   assert.equal(calls.length, 2);
@@ -229,6 +229,9 @@ after(async () => {
   await temp?.drop();
 });
 
+/** Quien crea, tal como lo pasa el controlador. */
+const creator = () => ({ email: 'dueno@example.com', userId: ownerId });
+
 function skipIfNoDb(t: TestContext): boolean {
   if (!skipReason) return false;
   t.skip(skipReason);
@@ -237,10 +240,12 @@ function skipIfNoDb(t: TestContext): boolean {
 
 test('servicio: crea la comunidad en <slug>.<dominio base> con el propietario como admin', async (t) => {
   if (skipIfNoDb(t)) return;
-  const created = await service.create({ slug: 'primero', name: 'Primero' }, 'dueno@example.com');
+  const created = await service.create({ slug: 'primero', name: 'Primero' }, creator());
   assert.equal(created.host, 'primero.goblins.test');
   const role = await pool.query(`SELECT role FROM memberships WHERE community_id = $1 AND user_id = $2`, [created.id, ownerId]);
   assert.equal(role.rows[0].role, 'admin');
+  const createdBy = await pool.query(`SELECT created_by FROM communities WHERE id = $1`, [created.id]);
+  assert.equal(createdBy.rows[0].created_by, ownerId);
 });
 
 test('servicio: con adminEmail, esa cuenta es la administradora', async (t) => {
@@ -248,11 +253,14 @@ test('servicio: con adminEmail, esa cuenta es la administradora', async (t) => {
   const other = await pool.query(
     `INSERT INTO users (email, display_name, password_hash) VALUES ('amigo@example.com', 'Amigo', 'x') RETURNING id`,
   );
-  const created = await service.create({ slug: 'del-amigo', name: 'Del amigo', adminEmail: 'amigo@example.com' }, 'dueno@example.com');
+  const created = await service.create({ slug: 'del-amigo', name: 'Del amigo', adminEmail: 'amigo@example.com' }, creator());
   const members = await pool.query(`SELECT user_id, role FROM memberships WHERE community_id = $1`, [created.id]);
   assert.equal(members.rowCount, 1);
   assert.equal(members.rows[0].user_id, other.rows[0].id);
   assert.equal(members.rows[0].role, 'admin');
+  // La administradora es el amigo, pero quien la creó es el propietario.
+  const createdBy = await pool.query(`SELECT created_by FROM communities WHERE id = $1`, [created.id]);
+  assert.equal(createdBy.rows[0].created_by, ownerId);
 });
 
 test('servicio: un adminEmail inexistente o desactivado da 400 y no crea nada', async (t) => {
@@ -262,7 +270,7 @@ test('servicio: un adminEmail inexistente o desactivado da 400 y no crea nada', 
   );
   for (const adminEmail of ['nadie@example.com', 'baja@example.com']) {
     await assert.rejects(
-      service.create({ slug: 'no-se-crea', name: 'X', adminEmail }, 'dueno@example.com'),
+      service.create({ slug: 'no-se-crea', name: 'X', adminEmail }, creator()),
       (e) => e instanceof BadRequestException,
     );
   }
@@ -271,13 +279,13 @@ test('servicio: un adminEmail inexistente o desactivado da 400 y no crea nada', 
 
 test('servicio: un slug repetido da 409', async (t) => {
   if (skipIfNoDb(t)) return;
-  await service.create({ slug: 'duplicado', name: 'A' }, 'dueno@example.com');
-  await assert.rejects(service.create({ slug: 'duplicado', name: 'B' }, 'dueno@example.com'), (e) => e instanceof ConflictException);
+  await service.create({ slug: 'duplicado', name: 'A' }, creator());
+  await assert.rejects(service.create({ slug: 'duplicado', name: 'B' }, creator()), (e) => e instanceof ConflictException);
 });
 
 test('servicio: suspender y reactivar; id inexistente da 404', async (t) => {
   if (skipIfNoDb(t)) return;
-  const created = await service.create({ slug: 'suspendible', name: 'S' }, 'dueno@example.com');
+  const created = await service.create({ slug: 'suspendible', name: 'S' }, creator());
   const asOwner = { userId: ownerId, isOwner: true };
   assert.equal((await service.setStatus(created.id, 'suspended', asOwner)).status, 'suspended');
   assert.equal((await service.setStatus(created.id, 'active', asOwner)).status, 'active');
@@ -289,7 +297,7 @@ test('servicio: suspender y reactivar; id inexistente da 404', async (t) => {
 
 test('servicio: list incluye las comunidades creadas', async (t) => {
   if (skipIfNoDb(t)) return;
-  await service.create({ slug: 'para-listar', name: 'L' }, 'dueno@example.com');
+  await service.create({ slug: 'para-listar', name: 'L' }, creator());
   const slugs = (await service.list()).map((c) => c.slug);
   assert.ok(slugs.includes('para-listar'));
 });
@@ -300,8 +308,8 @@ test('servicio: una cuenta normal solo cambia el estado de las comunidades que a
     (await pool.query(`INSERT INTO users (email, display_name, password_hash) VALUES ($1, 'P', 'x') RETURNING id`, [email])).rows[0].id as string;
   const ana = await mk('ana-estado@example.com');
   const beto = await mk('beto-estado@example.com');
-  const deAna = await service.create({ slug: 'estado-de-ana', name: 'A' }, 'ana-estado@example.com');
-  const deBeto = await service.create({ slug: 'estado-de-beto', name: 'B' }, 'beto-estado@example.com');
+  const deAna = await service.create({ slug: 'estado-de-ana', name: 'A' }, { email: 'ana-estado@example.com', userId: ana });
+  const deBeto = await service.create({ slug: 'estado-de-beto', name: 'B' }, { email: 'beto-estado@example.com', userId: beto });
   const asAna = { userId: ana, isOwner: false };
 
   assert.equal((await service.setStatus(deAna.id, 'suspended', asAna)).status, 'suspended');
@@ -324,8 +332,8 @@ test('servicio: listAdministeredBy devuelve solo las comunidades que administra 
   const u = await pool.query(
     `INSERT INTO users (email, display_name, password_hash) VALUES ('lista-mias@example.com', 'L', 'x') RETURNING id`,
   );
-  await service.create({ slug: 'mia-1', name: 'M1' }, 'lista-mias@example.com');
-  await service.create({ slug: 'mia-2', name: 'M2' }, 'lista-mias@example.com');
+  await service.create({ slug: 'mia-1', name: 'M1' }, { email: 'lista-mias@example.com', userId: u.rows[0].id });
+  await service.create({ slug: 'mia-2', name: 'M2' }, { email: 'lista-mias@example.com', userId: u.rows[0].id });
   const mine = (await service.listAdministeredBy(u.rows[0].id)).map((c) => c.slug).sort();
   assert.deepEqual(mine, ['mia-1', 'mia-2']);
 });

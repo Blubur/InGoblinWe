@@ -31,8 +31,34 @@ export {
   deleteForum,
 } from './forums';
 export type { Category, Forum, DeleteResult, CreateForumResult } from './forums';
-export { createTopic, createPost, findTopic, listTopics, listPosts } from './topics';
-export type { Topic, Post, PageOptions, CreateTopicResult, CreatePostResult } from './topics';
+export {
+  createTopic,
+  createPost,
+  findTopic,
+  listTopics,
+  listPosts,
+  listTopicsByAuthor,
+  listPostsByAuthor,
+  countContentByAuthor,
+} from './topics';
+export type {
+  Topic,
+  Post,
+  PageOptions,
+  CreateTopicResult,
+  CreatePostResult,
+  UserTopic,
+  UserPost,
+} from './topics';
+export {
+  findAccount,
+  findMemberProfile,
+  updateProfile,
+  changeEmail,
+  changePasswordHash,
+  listProfileCommunities,
+} from './profiles';
+export type { Account, MemberProfile, Profile, ProfileCommunity, ProfileCommunities } from './profiles';
 export { AccessResolver, PERMISSIONS, COMMUNITY_ONLY_PERMISSIONS, isPermission } from './access';
 export type {
   AccessMode,
@@ -44,7 +70,7 @@ export type {
   TopicNode,
   VisibilityMode,
 } from './access';
-export { loadResolver, listUnlistedTopicIds, setAccess } from './access-loader';
+export { loadResolver, listUnlistedTopicIds, listBlockedTopicIds, setAccess } from './access-loader';
 export {
   createGroup,
   listGroups,
@@ -69,7 +95,13 @@ export type {
 } from './groups';
 export { addMembership, findMembershipRole } from './memberships';
 export type { MembershipRole } from './memberships';
-export { createSession, findActiveSession, deleteSession, deleteExpiredSessions } from './sessions';
+export {
+  createSession,
+  findActiveSession,
+  deleteSession,
+  deleteExpiredSessions,
+  deleteOtherSessions,
+} from './sessions';
 export type { ActiveSession, NewSession } from './sessions';
 export { withTransaction } from './transaction';
 export { createTempDatabase } from './testing';

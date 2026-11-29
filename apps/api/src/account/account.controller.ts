@@ -1,0 +1,100 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Put,
+  Query,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { AppConfig } from '@goblins/core';
+import type { AuthContext, AuthRequest } from '../auth/auth';
+import { readCookie, sessionCookieName } from '../auth/session-cookie';
+import { hashToken } from '../auth/tokens';
+import { parse } from '../common/parse';
+import { requireViewer } from '../forum/forum.controller';
+import { idSchema, pageSchema } from '../forum/schemas';
+import { APP_CONFIG } from '../infra/tokens';
+import { AccountService } from './account.service';
+import { changeEmailSchema, changePasswordSchema, updateProfileSchema } from './schemas';
+
+/** Cualquier sesión válida, en el panel central o en una comunidad. */
+function requireSession(req: AuthRequest): AuthContext {
+  if (!req.auth) throw new UnauthorizedException('No has iniciado sesión');
+  return req.auth;
+}
+
+/**
+ * Mi cuenta. La cuenta es global, así que estas rutas valen en cualquier sitio donde haya
+ * sesión. Siempre actúan sobre quien hace la petición: ningún id viene del cliente.
+ */
+@Controller('account')
+export class AccountController {
+  private readonly cookieName: string;
+
+  constructor(
+    @Inject(AccountService) private readonly account: AccountService,
+    @Inject(APP_CONFIG) config: AppConfig,
+  ) {
+    this.cookieName = sessionCookieName(config.NODE_ENV === 'production');
+  }
+
+  @Get()
+  async get(@Req() req: AuthRequest) {
+    return { account: await this.account.getAccount(requireSession(req).userId) };
+  }
+
+  @Patch('profile')
+  async updateProfile(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireSession(req);
+    return { account: await this.account.updateProfile(auth.userId, parse(updateProfileSchema, body)) };
+  }
+
+  @Put('password')
+  @HttpCode(204)
+  async changePassword(@Req() req: AuthRequest, @Body() body: unknown): Promise<void> {
+    const auth = requireSession(req);
+    const token = readCookie(req.headers.cookie, this.cookieName);
+    if (!token) throw new UnauthorizedException('No has iniciado sesión');
+    await this.account.changePassword(auth.userId, hashToken(token), parse(changePasswordSchema, body));
+  }
+
+  @Put('email')
+  async changeEmail(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireSession(req);
+    return { account: await this.account.changeEmail(auth.userId, parse(changeEmailSchema, body)) };
+  }
+}
+
+/**
+ * Perfil público de un miembro, dentro de una comunidad. Quien mira debe ser miembro y la
+ * persona consultada también (si no, 404). Las listas y los contadores solo incluyen lo que
+ * quien mira puede abrir.
+ */
+@Controller('users')
+export class UsersController {
+  constructor(@Inject(AccountService) private readonly account: AccountService) {}
+
+  @Get(':id')
+  async profile(@Req() req: AuthRequest, @Param('id') id: string) {
+    const viewer = requireViewer(req);
+    return { profile: await this.account.getProfile(viewer, parse(idSchema, id)) };
+  }
+
+  @Get(':id/topics')
+  async topics(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
+    const viewer = requireViewer(req);
+    return { topics: await this.account.listTopics(viewer, parse(idSchema, id), parse(pageSchema, query)) };
+  }
+
+  @Get(':id/posts')
+  async posts(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
+    const viewer = requireViewer(req);
+    return { posts: await this.account.listPosts(viewer, parse(idSchema, id), parse(pageSchema, query)) };
+  }
+}
+

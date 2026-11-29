@@ -44,3 +44,15 @@ export async function deleteExpiredSessions(db: Queryable): Promise<number> {
   const result = await db.query(`DELETE FROM sessions WHERE expires_at <= now()`);
   return result.rowCount ?? 0;
 }
+
+/**
+ * Cierra todas las sesiones de una cuenta salvo la indicada (por ejemplo, tras cambiar la
+ * contraseña: la sesión actual sigue, las demás dejan de valer). Devuelve cuántas cerró.
+ */
+export async function deleteOtherSessions(db: Queryable, userId: string, keepTokenHash: string): Promise<number> {
+  const result = await db.query(`DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, [
+    userId,
+    keepTokenHash,
+  ]);
+  return result.rowCount ?? 0;
+}

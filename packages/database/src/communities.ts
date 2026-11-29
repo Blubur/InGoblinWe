@@ -36,6 +36,8 @@ export interface NewCommunity {
   host: string;
   /** Si se indica, esa cuenta pasa a ser administradora de la comunidad al crearla. */
   adminUserId?: string;
+  /** Cuenta que la crea (puede no ser la administradora, si el propietario nombra a otra). */
+  createdBy?: string;
 }
 
 export type CreateCommunityResult =
@@ -54,11 +56,11 @@ export async function createCommunity(pool: Pool, input: NewCommunity): Promise<
   try {
     return await withTransaction(pool, async (client): Promise<CreateCommunityResult> => {
       const inserted = await client.query<CommunityRef>(
-        `INSERT INTO communities (slug, name)
-         VALUES ($1, $2)
+        `INSERT INTO communities (slug, name, created_by)
+         VALUES ($1, $2, $3)
          ON CONFLICT (slug) DO NOTHING
          RETURNING id, slug, name, status`,
-        [input.slug, input.name],
+        [input.slug, input.name, input.createdBy ?? null],
       );
       const community = inserted.rows[0];
       if (!community) return { ok: false, reason: 'slug_taken' };
