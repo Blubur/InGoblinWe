@@ -16,7 +16,7 @@ import {
   setRule,
   updateGroup,
 } from './groups';
-import { addMembership } from './memberships';
+import { addMembership, listCommunityMembers } from './memberships';
 import { createTempDatabase, type TempDatabase } from './testing';
 import { createTopic, listTopics } from './topics';
 
@@ -265,4 +265,28 @@ test('acceso real: el aislamiento entre comunidades se mantiene en el resolutor'
   const inA = await loadResolver(pool, a.communityId, a.memberId, false);
   assert.equal(inA.forumAccess(b.forumId), null);
   assert.equal(inA.categoryAccess(b.categoryId), null);
+});
+
+test('miembros de la comunidad: solo activos, por nombre y sin email', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const w = await world();
+  const pool = temp!.pool;
+  const members = await listCommunityMembers(pool, w.communityId);
+  assert.equal(members.length, 3);
+  assert.deepEqual(
+    members.map((m) => m.role).sort(),
+    ['admin', 'member', 'member'],
+  );
+  assert.ok(members.every((m) => Object.keys(m).sort().join() === 'displayName,role,userId'));
+  const names = members.map((m) => m.displayName.toLowerCase());
+  assert.deepEqual(names, [...names].sort());
+
+  await pool.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [w.otherId]);
+  assert.equal((await listCommunityMembers(pool, w.communityId)).length, 2);
+
+  // Otra comunidad no ve a estos miembros.
+  const n = ++counter;
+  const other = await createCommunity(pool, { slug: `ajena-${n}`, name: `Ajena ${n}`, host: `ajena-${n}.test` });
+  assert.ok(other.ok);
+  assert.deepEqual(await listCommunityMembers(pool, other.community.id), []);
 });

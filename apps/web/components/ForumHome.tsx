@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, type Category, type Forum } from '../lib/api';
+import { AccessSelect } from './AccessSelect';
 import { CommunityShell, type Session } from './CommunityShell';
 
 /** Portada del foro: categorías con sus foros y subforos. Los administradores pueden crearlos. */
@@ -47,14 +48,28 @@ function Index({ session }: { session: Session }) {
         const top = forums.filter((forum) => forum.categoryId === category.id && forum.parentForumId === null);
         return (
           <section key={category.id} className="category">
-            <h2>{category.name}</h2>
+            <h2>
+              {category.name}
+              {isAdmin && category.access && category.visibility && (
+                <>
+                  {' '}
+                  <AccessSelect
+                    kind="categories"
+                    id={category.id}
+                    access={category.access}
+                    visibility={category.visibility}
+                    onSaved={() => void load()}
+                  />
+                </>
+              )}
+            </h2>
             <div className="card forum-card">
               {top.length === 0 ? (
                 <p className="notice">Sin foros todavía.</p>
               ) : (
                 <ul className="forum-list">
                   {top.map((forum) => (
-                    <ForumRow key={forum.id} forum={forum} all={forums} depth={0} />
+                    <ForumRow key={forum.id} forum={forum} all={forums} depth={0} admin={isAdmin} onChanged={load} />
                   ))}
                 </ul>
               )}
@@ -68,7 +83,19 @@ function Index({ session }: { session: Session }) {
   );
 }
 
-function ForumRow({ forum, all, depth }: { forum: Forum; all: Forum[]; depth: number }) {
+function ForumRow({
+  forum,
+  all,
+  depth,
+  admin,
+  onChanged,
+}: {
+  forum: Forum;
+  all: Forum[];
+  depth: number;
+  admin: boolean;
+  onChanged: () => Promise<void>;
+}) {
   const children = all.filter((other) => other.parentForumId === forum.id);
   return (
     <li>
@@ -78,6 +105,17 @@ function ForumRow({ forum, all, depth }: { forum: Forum; all: Forum[]; depth: nu
           {!forum.accessible && <span className="badge neutral">privado</span>}
           {forum.isLocked && <span className="badge suspended">bloqueado</span>}
           {forum.description && <p className="muted">{forum.description}</p>}
+          {admin && forum.access && forum.visibility && (
+            <p>
+              <AccessSelect
+                kind="forums"
+                id={forum.id}
+                access={forum.access}
+                visibility={forum.visibility}
+                onSaved={() => void onChanged()}
+              />
+            </p>
+          )}
         </div>
         <span className="muted count">
           {forum.topicCount} {forum.topicCount === 1 ? 'tema' : 'temas'}
@@ -86,7 +124,7 @@ function ForumRow({ forum, all, depth }: { forum: Forum; all: Forum[]; depth: nu
       {children.length > 0 && (
         <ul className="forum-list">
           {children.map((child) => (
-            <ForumRow key={child.id} forum={child} all={all} depth={depth + 1} />
+            <ForumRow key={child.id} forum={child} all={all} depth={depth + 1} admin={admin} onChanged={onChanged} />
           ))}
         </ul>
       )}

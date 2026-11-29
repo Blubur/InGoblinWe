@@ -93,8 +93,8 @@ export type {
   AddGroupMemberResult,
   SetRuleResult,
 } from './groups';
-export { addMembership, findMembershipRole } from './memberships';
-export type { MembershipRole } from './memberships';
+export { addMembership, findMembershipRole, listCommunityMembers } from './memberships';
+export type { CommunityMember, MembershipRole } from './memberships';
 export {
   createSession,
   findActiveSession,

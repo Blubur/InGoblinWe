@@ -31,3 +31,25 @@ export async function addMembership(
   );
   return (result.rowCount ?? 0) > 0;
 }
+
+export interface CommunityMember {
+  userId: string;
+  displayName: string;
+  role: MembershipRole;
+}
+
+/**
+ * Miembros de la comunidad con cuenta activa, por nombre. Solo identificador, nombre y rol:
+ * nunca el email. Sirve para elegir a quién añadir a un grupo o dar una regla.
+ */
+export async function listCommunityMembers(db: Queryable, communityId: string): Promise<CommunityMember[]> {
+  const result = await db.query<CommunityMember>(
+    `SELECT m.user_id AS "userId", u.display_name AS "displayName", m.role
+       FROM memberships m
+       JOIN users u ON u.id = m.user_id
+      WHERE m.community_id = $1 AND u.status = 'active'
+      ORDER BY lower(u.display_name), m.user_id`,
+    [communityId],
+  );
+  return result.rows;
+}

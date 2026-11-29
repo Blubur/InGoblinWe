@@ -143,5 +143,5 @@ En desarrollo cada comunidad vive en `<slug>.localhost:3000` (los navegadores re
 4. Como administrador, en la portada crea una categoría y un foro. Entra en el foro, crea un tema y responde.
 5. Para ver cómo lo ve otra persona: en una ventana privada abre `http://pruebas.localhost:3000/register`, crea otra cuenta y participa.
 
-La misma dirección `/` es el estado de la plataforma en `localhost:3000` y la portada del foro en el host de una comunidad: la web le pregunta a la API (`GET /api/v1/tenant`). Páginas del foro: `/` (categorías y foros), `/forums/:id` (temas y nuevo tema) y `/topics/:id` (mensajes y responder). Pendiente: cuenta y perfil, administración de grupos y acceso, editar y borrar mensajes.
+La misma dirección `/` es el estado de la plataforma en `localhost:3000` y la portada del foro en el host de una comunidad: la web le pregunta a la API (`GET /api/v1/tenant`). Páginas del foro: `/` (categorías y foros), `/forums/:id` (temas y nuevo tema) y `/topics/:id` (mensajes y responder). Perfil (`/users/:id`) y cuenta (`/account`). Los administradores gestionan grupos en `/admin/groups` y reglas de permiso en `/admin/permissions`, y fijan el acceso (público, privado, secreto) de categorías, foros y temas desde su propia página. Pendiente: editar y borrar mensajes.
 

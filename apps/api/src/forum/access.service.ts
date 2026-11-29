@@ -5,12 +5,14 @@ import {
   deleteGroup,
   deleteRule,
   listGroupMembers,
+  listCommunityMembers,
   listGroups,
   listRules,
   removeGroupMember,
   setAccess,
   setRule,
   updateGroup,
+  type CommunityMember,
   type Group,
   type GroupMember,
   type PermissionRule,
@@ -30,6 +32,19 @@ export class AccessService {
   private async need(viewer: Viewer, permission: Permission, message: string): Promise<void> {
     const resolver = await resolverFor(this.pool, viewer);
     requirePermission(resolver.can(permission), message);
+  }
+
+  /**
+   * Quién puede elegirse al montar grupos o reglas. Basta con uno de los dos permisos de gestión;
+   * solo se devuelven identificador, nombre y rol (nunca el email).
+   */
+  async listCommunityMembers(viewer: Viewer): Promise<CommunityMember[]> {
+    const resolver = await resolverFor(this.pool, viewer);
+    requirePermission(
+      resolver.can('groups.manage') || resolver.can('access.manage'),
+      'No tienes permiso para ver los miembros de la comunidad',
+    );
+    return listCommunityMembers(this.pool, viewer.communityId);
   }
 
   // ---------- Grupos ----------

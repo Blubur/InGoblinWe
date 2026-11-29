@@ -93,6 +93,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
           </p>
         </div>
         <nav className="topnav">
+          {session.role === 'admin' && <Link href="/admin/groups">Grupos</Link>}
+          {session.role === 'admin' && <Link href="/admin/permissions">Permisos</Link>}
           <Link href={`/users/${session.id}`}>Mi perfil</Link>
           <Link href="/account">Mi cuenta</Link>
           <button type="button" className="secondary" onClick={logout}>

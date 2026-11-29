@@ -49,12 +49,17 @@ export interface CreatedCommunity {
 /** Lo que devuelve GET /tenant: a qué parte de Goblins va dirigido el host. */
 export type TenantInfo = { kind: 'platform' } | { kind: 'community'; community: { name: string; slug: string } };
 
+export type AccessMode = 'public' | 'private';
+export type VisibilityMode = 'visible' | 'secret';
+
 export interface Category {
   id: string;
   name: string;
   position: number;
   /** false = se lista pero no se puede entrar (privado). */
   accessible: boolean;
+  access?: AccessMode;
+  visibility?: VisibilityMode;
 }
 
 export interface Forum {
@@ -67,6 +72,8 @@ export interface Forum {
   isLocked: boolean;
   topicCount: number;
   accessible: boolean;
+  access?: AccessMode;
+  visibility?: VisibilityMode;
 }
 
 export interface Topic {
@@ -80,6 +87,8 @@ export interface Topic {
   replyCount: number;
   lastPostAt: string;
   createdAt: string;
+  access?: AccessMode;
+  visibility?: VisibilityMode;
 }
 
 export interface Post {
@@ -90,6 +99,58 @@ export interface Post {
   body: string;
   createdAt: string;
   editedAt: string | null;
+}
+
+// ---------- Grupos, reglas y acceso (administración) ----------
+
+export interface Group {
+  id: string;
+  name: string;
+  description: string;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface GroupMember {
+  userId: string;
+  displayName: string;
+  createdAt: string;
+}
+
+/** Miembro de la comunidad, para elegirlo en grupos y reglas (nunca incluye el email). */
+export interface CommunityMember {
+  userId: string;
+  displayName: string;
+  role: 'admin' | 'member';
+}
+
+export interface PermissionRule {
+  id: string;
+  groupId: string | null;
+  userId: string | null;
+  categoryId: string | null;
+  forumId: string | null;
+  topicId: string | null;
+  permission: string;
+  allowed: boolean;
+}
+
+/** Permisos en el mismo orden que el servidor; communityOnly = solo valen para toda la comunidad. */
+export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }[] = [
+  { key: 'forum.read', label: 'Leer', communityOnly: false },
+  { key: 'forum.create_topic', label: 'Crear temas', communityOnly: false },
+  { key: 'forum.reply', label: 'Responder', communityOnly: false },
+  { key: 'forum.lock', label: 'Bloquear foros y temas', communityOnly: false },
+  { key: 'forum.delete', label: 'Borrar foros y temas', communityOnly: false },
+  { key: 'forum.create', label: 'Crear foros', communityOnly: false },
+  { key: 'category.create', label: 'Crear categorías', communityOnly: true },
+  { key: 'category.delete', label: 'Borrar categorías', communityOnly: false },
+  { key: 'groups.manage', label: 'Gestionar grupos', communityOnly: true },
+  { key: 'access.manage', label: 'Gestionar permisos y acceso', communityOnly: true },
+];
+
+export function permissionLabel(key: string): string {
+  return PERMISSIONS.find((permission) => permission.key === key)?.label ?? key;
 }
 
 // ---------- Cuenta y perfil ----------

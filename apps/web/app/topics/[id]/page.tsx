@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CommunityShell } from '../../../components/CommunityShell';
+import { AccessSelect } from '../../../components/AccessSelect';
+import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
 
@@ -11,10 +12,10 @@ const PAGE = 20;
 
 export default function TopicPage() {
   const { id } = useParams<{ id: string }>();
-  return <CommunityShell>{() => <TopicThread topicId={id} />}</CommunityShell>;
+  return <CommunityShell>{(session) => <TopicThread topicId={id} session={session} />}</CommunityShell>;
 }
 
-function TopicThread({ topicId }: { topicId: string }) {
+function TopicThread({ topicId, session }: { topicId: string; session: Session }) {
   const [topic, setTopic] = useState<Topic | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -110,6 +111,17 @@ function TopicThread({ topicId }: { topicId: string }) {
         {topic.isPinned && <span className="badge active">fijado</span>}
         {topic.isLocked && <span className="badge suspended">cerrado</span>}
       </h2>
+      {session.role === 'admin' && topic.access && topic.visibility && (
+        <p>
+          <AccessSelect
+            kind="topics"
+            id={topic.id}
+            access={topic.access}
+            visibility={topic.visibility}
+            onSaved={(access, visibility) => setTopic((current) => (current ? { ...current, access, visibility } : current))}
+          />
+        </p>
+      )}
 
       {posts.map((post) => (
         <article key={post.id} className="card post">

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CommunityShell } from '../../../components/CommunityShell';
+import { AccessSelect } from '../../../components/AccessSelect';
+import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type Forum, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
 
@@ -11,10 +12,10 @@ const PAGE = 30;
 
 export default function ForumPage() {
   const { id } = useParams<{ id: string }>();
-  return <CommunityShell>{() => <ForumTopics forumId={id} />}</CommunityShell>;
+  return <CommunityShell>{(session) => <ForumTopics forumId={id} session={session} />}</CommunityShell>;
 }
 
-function ForumTopics({ forumId }: { forumId: string }) {
+function ForumTopics({ forumId, session }: { forumId: string; session: Session }) {
   const router = useRouter();
   const [forums, setForums] = useState<Forum[] | undefined>();
   const [topics, setTopics] = useState<Topic[]>([]);
@@ -103,6 +104,19 @@ function ForumTopics({ forumId }: { forumId: string }) {
         {forum?.isLocked && <span className="badge suspended">bloqueado</span>}
       </h2>
       {forum?.description && <p className="muted">{forum.description}</p>}
+      {session.role === 'admin' && forum?.access && forum.visibility && (
+        <p>
+          <AccessSelect
+            kind="forums"
+            id={forum.id}
+            access={forum.access}
+            visibility={forum.visibility}
+            onSaved={(access, visibility) =>
+              setForums((current) => current?.map((f) => (f.id === forum.id ? { ...f, access, visibility } : f)))
+            }
+          />
+        </p>
+      )}
 
       <div className="card forum-card">
         {topics.length === 0 ? (

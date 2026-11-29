@@ -411,3 +411,47 @@ a.plain {
 .stats {
   margin: 16px 0;
 }
+
+.access-select {
+  font-size: 0.85rem;
+  font-weight: normal;
+}
+
+.access-select select {
+  width: auto;
+}
+
+.group-card {
+  margin-bottom: 12px;
+  color: var(--text-card);
+}
+
+.group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.group-head p {
+  margin: 2px 0 0;
+}
+
+.group-members {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+button.small {
+  padding: 2px 8px;
+  font-size: 0.8rem;
+}

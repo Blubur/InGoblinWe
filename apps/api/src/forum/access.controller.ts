@@ -13,6 +13,12 @@ import { requireViewer } from './forum.controller';
 export class AccessController {
   constructor(@Inject(AccessService) private readonly access: AccessService) {}
 
+  /** Miembros de la comunidad (nombre y rol) para elegir a quién añadir a un grupo o dar una regla. */
+  @Get('members')
+  async listCommunityMembers(@Req() req: AuthRequest) {
+    return { members: await this.access.listCommunityMembers(requireViewer(req)) };
+  }
+
   // ---------- Grupos ----------
 
   @Get('groups')
