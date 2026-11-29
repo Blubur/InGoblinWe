@@ -385,3 +385,23 @@ a.plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.profile h2:first-child {
+  margin-top: 0;
+}
+
+.stats {
+  margin: 16px 0;
+}

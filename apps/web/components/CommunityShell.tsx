@@ -92,9 +92,13 @@ export function CommunityShell({ children }: { children: (session: Session) => R
             {session.displayName} · {session.role === 'admin' ? 'administrador' : 'miembro'}
           </p>
         </div>
-        <button type="button" className="secondary" onClick={logout}>
-          Salir
-        </button>
+        <nav className="topnav">
+          <Link href={`/users/${session.id}`}>Mi perfil</Link>
+          <Link href="/account">Mi cuenta</Link>
+          <button type="button" className="secondary" onClick={logout}>
+            Salir
+          </button>
+        </nav>
       </header>
       {children(session)}
     </main>

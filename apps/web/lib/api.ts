@@ -92,6 +92,51 @@ export interface Post {
   editedAt: string | null;
 }
 
+// ---------- Cuenta y perfil ----------
+
+/** Mi cuenta (GET /account). El email solo lo ve su dueño. */
+export interface Account {
+  id: string;
+  displayName: string;
+  bio: string;
+  signature: string;
+  createdAt: string;
+  email: string;
+}
+
+export interface ProfileCommunity {
+  id: string;
+  slug: string;
+  name: string;
+  host: string | null;
+}
+
+/** Perfil público de un miembro (GET /users/:id), visible solo dentro de una comunidad. */
+export interface PublicProfile {
+  id: string;
+  displayName: string;
+  bio: string;
+  signature: string;
+  role: 'admin' | 'member';
+  joinedAt: string;
+  isSelf: boolean;
+  stats: { topics: number; posts: number };
+  communities: { created: ProfileCommunity[]; memberOf: ProfileCommunity[] };
+}
+
+export interface UserTopic extends Topic {
+  forumName: string;
+}
+
+export interface UserPost {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  forumId: string;
+  createdAt: string;
+  excerpt: string;
+}
+
 let csrfToken: string | undefined;
 
 export function setCsrfToken(token: string | undefined): void {

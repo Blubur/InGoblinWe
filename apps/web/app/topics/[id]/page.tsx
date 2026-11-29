@@ -114,7 +114,10 @@ function TopicThread({ topicId }: { topicId: string }) {
       {posts.map((post) => (
         <article key={post.id} className="card post">
           <p className="post-meta">
-            <strong>{authorLabel(post.authorName)}</strong> · {formatDate(post.createdAt)}
+            <strong>
+              {post.authorId ? <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName)}
+            </strong>{' '}
+            · {formatDate(post.createdAt)}
             {post.editedAt && ' · editado'}
           </p>
           {/* React escapa el texto: lo que se escribió se muestra tal cual, sin interpretar HTML. */}

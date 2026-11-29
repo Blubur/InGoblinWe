@@ -116,7 +116,9 @@ function ForumTopics({ forumId }: { forumId: string }) {
                   {topic.isPinned && <span className="badge active">fijado</span>}
                   {topic.isLocked && <span className="badge suspended">cerrado</span>}
                   <p className="muted">
-                    por {authorLabel(topic.authorName)} · {formatDate(topic.createdAt)}
+                    por{' '}
+                    {topic.authorId ? <Link href={`/users/${topic.authorId}`}>{authorLabel(topic.authorName)}</Link> : authorLabel(topic.authorName)}{' '}
+                    · {formatDate(topic.createdAt)}
                   </p>
                 </div>
                 <span className="muted count">

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
@@ -135,9 +136,12 @@ export default function PanelPage() {
           <h1>{isOwner ? 'Panel central' : 'Mis comunidades'}</h1>
           <p className="subtitle">Sesión de {me.displayName}</p>
         </div>
-        <button type="button" className="secondary" onClick={logout}>
-          Salir
-        </button>
+        <nav className="topnav">
+          <Link href="/account">Mi cuenta</Link>
+          <button type="button" className="secondary" onClick={logout}>
+            Salir
+          </button>
+        </nav>
       </header>
 
       <section>
