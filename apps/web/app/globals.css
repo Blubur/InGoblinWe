@@ -1,12 +1,14 @@
 :root {
   --bg: #F9F5EB;
-  --card: #64305b;
+  --card: #a26f99;
   --text: #111111;
-  --text-card: #eeeeee;
+  --text-card: #ffffff;
   --muted: #d1d1d1;
   --ok: #3fa865;
   --fail: #EA5455;
   --unknown: #c3693c;
+  --button-bg: #7a3768;
+  --button-text: #ffffff;
 }
 
 * {
@@ -172,8 +174,8 @@ button {
   padding: 10px 16px;
   border: 0;
   border-radius: 8px;
-  background: var(--ok);
-  color: #0f1a14;
+  background: var(--button-bg);
+  color: var(--button-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -239,14 +241,21 @@ code {
 }
 
 .badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.8rem;
+      border-radius: .4em;
+    padding: 2px 8px;
+    font-size: .8rem;
 }
 
 .badge.active {
-  background: rgba(74, 222, 128, 0.15);
-  color: var(--ok);
+     color: var(--text-card);
+    background: var(--ok);
+    text-transform: uppercase;
+    font-weight: bolder;
+    padding: .6em;
+    line-height: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .badge.suspended {
