@@ -213,7 +213,9 @@ table {
   border-collapse: collapse;
   font-size: 0.9rem;
 }
-
+tbody {
+  background: var(--bg);
+}
 th,
 td {
   padding: 10px 8px;
@@ -226,9 +228,12 @@ tbody tr:last-child td {
 }
 
 th {
-  color: var(--muted);
-  font-weight: 600;
-  font-size: 0.8rem;
+  color: var(--text-card);
+    font-size: .9rem;
+    text-transform: uppercase;
+    font-weight: 600;
+    font-family: arial;
+    letter-spacing: 2px;
 }
 
 td.actions {
