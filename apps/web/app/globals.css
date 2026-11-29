@@ -82,9 +82,15 @@ h1 {
 }
 
 .error {
-  margin-top: 16px;
-  color: var(--fail);
-  font-size: 0.9rem;
+    color: #ffffff;
+    background: var(--fail);
+    margin-top: 16px;
+    font-size: .9rem;
+    display: flex;
+    padding: .5em;
+    width: fit-content;
+    border-radius: .2em;
+    font-weight: 700;
 }
 
 .summary {
