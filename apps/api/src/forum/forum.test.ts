@@ -51,7 +51,9 @@ test('esquemas: los cambios deben traer al menos un campo y los ids deben ser uu
   assert.equal(updateTopicSchema.safeParse({}).success, false);
   assert.equal(updateTopicSchema.safeParse({ isPinned: true }).success, true);
   assert.equal(updateTopicSchema.safeParse({ isLocked: 1 }).success, false);
-  assert.deepEqual(Object.keys(updateTopicSchema.parse({ isLocked: true, title: 'x' })), ['isLocked']);
+  assert.equal(updateTopicSchema.safeParse({ title: '   ' }).success, false);
+  assert.equal(updateTopicSchema.safeParse({ title: 'x'.repeat(201) }).success, false);
+  assert.deepEqual(Object.keys(updateTopicSchema.parse({ isLocked: true, forumId: 'x' })), ['isLocked']);
   assert.equal(createForumSchema.safeParse({ categoryId: 'no-es-uuid', name: 'x' }).success, false);
   assert.equal(createForumSchema.safeParse({ categoryId: randomUUID(), name: 'x', position: 1.5 }).success, false);
 });
@@ -506,6 +508,42 @@ test('fijar y cerrar temas: administradores y moderadores (forum.lock); cerrar c
   assert.equal((await s.controller.updateTopic(member, topic.id, { isPinned: false })).topic.isPinned, false);
   await s.access.setRule(admin, { groupId: group.id, forumId, permission: 'forum.lock', allowed: false });
   await assert.rejects(s.controller.updateTopic(member, topic.id, { isPinned: true }), FORBIDDEN);
+});
+
+test('título del tema: su autor mientras esté abierto; moderadores y administradores siempre', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const { topic } = await s.controller.createTopic(other, forumId, { title: 'Titulo con erata', body: 'Texto' });
+
+  // El autor lo cambia (se recortan los espacios) y la web lo sabe por canEditTitle.
+  assert.equal((await s.controller.getTopic(other, topic.id)).topic.canEditTitle, true);
+  assert.equal((await s.controller.updateTopic(other, topic.id, { title: '  Título corregido ' })).topic.title, 'Título corregido');
+  // Otro miembro no, ni puede colar un cierre junto al título.
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.canEditTitle, false);
+  await assert.rejects(s.controller.updateTopic(member, topic.id, { title: 'Mío' }), FORBIDDEN);
+  await assert.rejects(s.controller.updateTopic(other, topic.id, { title: 'Otro', isLocked: true }), FORBIDDEN);
+  assert.equal((await s.controller.getTopic(admin, topic.id)).topic.isLocked, false);
+
+  // Cerrado: el autor ya no; el administrador sí.
+  await s.controller.updateTopic(admin, topic.id, { isLocked: true });
+  assert.equal((await s.controller.getTopic(other, topic.id)).topic.canEditTitle, false);
+  await assert.rejects(s.controller.updateTopic(other, topic.id, { title: 'Tarde' }), FORBIDDEN);
+  assert.equal((await s.controller.updateTopic(admin, topic.id, { title: 'Del admin' })).topic.title, 'Del admin');
+
+  // Un moderador (forum.lock) también, aunque esté cerrado.
+  const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
+  assert.equal((await s.controller.updateTopic(member, topic.id, { title: 'Del moderador' })).topic.title, 'Del moderador');
+
+  // Con el tema abierto pero el foro bloqueado, el autor tampoco.
+  await s.controller.updateTopic(admin, topic.id, { isLocked: false });
+  await s.controller.updateForum(admin, forumId, { isLocked: true });
+  await assert.rejects(s.controller.updateTopic(other, topic.id, { title: 'Foro cerrado' }), FORBIDDEN);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

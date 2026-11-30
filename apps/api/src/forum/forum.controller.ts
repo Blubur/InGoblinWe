@@ -128,7 +128,7 @@ export class ForumController {
     return { topic: await this.forum.getTopic(viewer, parse(idSchema, id)) };
   }
 
-  /** Fijar/desfijar y cerrar/abrir ({ isPinned?, isLocked? }): administradores y moderadores (forum.lock). */
+  /** Cambiar un tema ({ title?, isPinned?, isLocked? }): ver ForumService.updateTopic. */
   @Patch('topics/:id')
   async updateTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     const viewer = requireViewer(req);

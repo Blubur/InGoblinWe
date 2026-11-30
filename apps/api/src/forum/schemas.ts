@@ -43,8 +43,10 @@ export const updateForumSchema = z
   })
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
+const topicTitle = z.string().trim().min(1, 'El título es obligatorio').max(200, 'Máximo 200 caracteres');
+
 export const createTopicSchema = z.object({
-  title: z.string().trim().min(1, 'El título es obligatorio').max(200, 'Máximo 200 caracteres'),
+  title: topicTitle,
   body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
 });
 
@@ -52,9 +54,13 @@ export const createPostSchema = z.object({
   body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
 });
 
-/** Fijar/desfijar y cerrar/abrir un tema (moderadores: forum.lock, y administradores). */
+/**
+ * Cambiar un tema: el título (su autor mientras esté abierto, moderadores y administradores) y
+ * fijar/cerrar (moderadores con forum.lock y administradores).
+ */
 export const updateTopicSchema = z
   .object({
+    title: topicTitle.optional(),
     isPinned: z.boolean('isPinned debe ser verdadero o falso').optional(),
     isLocked: z.boolean('isLocked debe ser verdadero o falso').optional(),
   })

@@ -25,13 +25,22 @@ import {
   listPosts,
   listPostsByAuthor,
   listTopics,
-  setTopicFlags,
+  updateTopic,
   softDeletePost,
   updatePostBody,
 } from './topics';
 import { createTempDatabase, type TempDatabase } from './testing';
 
 loadRootEnv();
+
+async function sqlCodeOf(promise: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await promise;
+    return undefined;
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+}
 
 let temp: TempDatabase | undefined;
 let skipReason: string | undefined;
@@ -355,7 +364,7 @@ test('listado de temas: fijados primero, luego por actividad; la paginación tie
   assert.equal((await listTopics(temp!.pool, w.communityId, w.forum.id, { limit: -5, offset: -5 })).length, 1);
 });
 
-test('fijar y cerrar: solo cambia lo indicado, no toca la actividad y respeta la comunidad', async (t) => {
+test('título, fijar y cerrar: solo cambia lo indicado, no toca la actividad y respeta la comunidad', async (t) => {
   if (skipIfNoDb(t)) return;
   const w = await world();
   const other = await world();
@@ -368,12 +377,12 @@ test('fijar y cerrar: solo cambia lo indicado, no toca la actividad y respeta la
   assert.ok(created.ok);
   const id = created.topic.id;
 
-  const pinned = await setTopicFlags(temp!.pool, w.communityId, id, { isPinned: true });
+  const pinned = await updateTopic(temp!.pool, w.communityId, id, { isPinned: true });
   assert.equal(pinned?.isPinned, true);
   assert.equal(pinned?.isLocked, false);
   assert.equal(pinned?.lastPostAt.getTime(), created.topic.lastPostAt.getTime());
 
-  const locked = await setTopicFlags(temp!.pool, w.communityId, id, { isLocked: true });
+  const locked = await updateTopic(temp!.pool, w.communityId, id, { isLocked: true });
   assert.equal(locked?.isPinned, true);
   assert.equal(locked?.isLocked, true);
   assert.deepEqual(
@@ -381,12 +390,20 @@ test('fijar y cerrar: solo cambia lo indicado, no toca la actividad y respeta la
     { ok: false, reason: 'topic_locked' },
   );
 
-  const both = await setTopicFlags(temp!.pool, w.communityId, id, { isPinned: false, isLocked: false });
+  const both = await updateTopic(temp!.pool, w.communityId, id, { isPinned: false, isLocked: false });
   assert.equal(both?.isPinned, false);
   assert.equal(both?.isLocked, false);
 
+  const renamed = await updateTopic(temp!.pool, w.communityId, id, { title: 'Nuevo título' });
+  assert.equal(renamed?.title, 'Nuevo título');
+  assert.equal(renamed?.lastPostAt.getTime(), created.topic.lastPostAt.getTime());
+  assert.equal(
+    await sqlCodeOf(temp!.pool.query(`UPDATE topics SET title = $2 WHERE id = $1`, [id, 'x'.repeat(201)])),
+    '23514',
+  );
+
   // Desde otra comunidad no existe.
-  assert.equal(await setTopicFlags(temp!.pool, other.communityId, id, { isPinned: true }), null);
+  assert.equal(await updateTopic(temp!.pool, other.communityId, id, { isPinned: true }), null);
   assert.equal((await findTopic(temp!.pool, w.communityId, id))?.isPinned, false);
 });
 

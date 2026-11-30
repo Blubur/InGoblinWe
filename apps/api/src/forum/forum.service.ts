@@ -15,7 +15,7 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
-  setTopicFlags,
+  updateTopic,
   softDeletePost,
   updateCategory,
   updateForum,
@@ -43,8 +43,8 @@ import { requireEntry, requirePermission, resolverFor, type Viewer } from './vie
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
 export type PostView = Post & { canEdit: boolean; canDelete: boolean };
 
-/** Tema tal como lo ve quien pregunta: si puede responder y si puede fijarlo y cerrarlo. */
-export type TopicView = Topic & { canReply: boolean; canLock: boolean };
+/** Tema tal como lo ve quien pregunta: si puede responder, fijarlo y cerrarlo, y cambiar su título. */
+export type TopicView = Topic & { canReply: boolean; canLock: boolean; canEditTitle: boolean };
 
 export type DeletePostResult = { deleted: 'post'; post: PostView } | { deleted: 'topic'; forumId: string };
 
@@ -74,8 +74,19 @@ function postRights(viewer: Viewer, moderator: boolean, facts: PostFacts): { can
   };
 }
 
-function topicView(topic: Topic, resolver: AccessResolver): TopicView {
-  return { ...topic, canReply: resolver.can('forum.reply', { topic }), canLock: resolver.can('forum.lock', { topic }) };
+/**
+ * El título lo cambian administradores y moderadores (forum.lock) siempre, y el autor del tema
+ * mientras el tema y su foro estén abiertos.
+ */
+function topicView(viewer: Viewer, topic: Topic, resolver: AccessResolver, forumLocked: boolean): TopicView {
+  const canLock = resolver.can('forum.lock', { topic });
+  const isAuthor = topic.authorId !== null && topic.authorId === viewer.userId;
+  return {
+    ...topic,
+    canReply: resolver.can('forum.reply', { topic }),
+    canLock,
+    canEditTitle: canLock || (isAuthor && !topic.isLocked && !forumLocked),
+  };
 }
 
 function isModerator(viewer: Viewer, resolver: AccessResolver, topic: Topic): boolean {
@@ -224,19 +235,36 @@ export class ForumService {
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    return topicView(topic, resolver);
+    return topicView(viewer, topic, resolver, await this.forumLocked(viewer, topic));
   }
 
-  /** Fijar/desfijar y cerrar/abrir: administradores y moderadores (forum.lock en el tema). */
+  private async forumLocked(viewer: Viewer, topic: Topic): Promise<boolean> {
+    return (await findForum(this.pool, viewer.communityId, topic.forumId))?.isLocked ?? false;
+  }
+
+  /**
+   * Cambiar un tema. Fijar/desfijar y cerrar/abrir: administradores y moderadores (forum.lock).
+   * El título: además, su autor mientras el tema y el foro estén abiertos.
+   */
   async updateTopic(viewer: Viewer, topicId: string, changes: UpdateTopicInput): Promise<TopicView> {
     const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    requirePermission(resolver.can('forum.lock', { topic }), 'No tienes permiso para fijar ni cerrar temas');
-    const updated = await setTopicFlags(this.pool, viewer.communityId, topicId, changes);
+    const forumLocked = await this.forumLocked(viewer, topic);
+    const rights = topicView(viewer, topic, resolver, forumLocked);
+    if (changes.isPinned !== undefined || changes.isLocked !== undefined) {
+      requirePermission(rights.canLock, 'No tienes permiso para fijar ni cerrar temas');
+    }
+    if (changes.title !== undefined && !rights.canEditTitle) {
+      const isAuthor = topic.authorId !== null && topic.authorId === viewer.userId;
+      throw new ForbiddenException(
+        isAuthor ? 'El tema está cerrado: ya no se puede cambiar el título' : 'Solo puedes cambiar el título de tus temas',
+      );
+    }
+    const updated = await updateTopic(this.pool, viewer.communityId, topicId, changes);
     if (!updated) throw new NotFoundException('El tema no existe');
-    return topicView(updated, resolver);
+    return topicView(viewer, updated, resolver, forumLocked);
   }
 
   async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<PostView[]> {

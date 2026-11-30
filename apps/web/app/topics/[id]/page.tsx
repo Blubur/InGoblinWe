@@ -81,6 +81,20 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [modBusy, setModBusy] = useState(false);
   const [modError, setModError] = useState<string | undefined>();
 
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+
+  async function saveTitle(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setModBusy(true);
+    setModError(undefined);
+    const result = await api<{ topic: Topic }>(`/topics/${topicId}`, { method: 'PATCH', body: { title: titleDraft } });
+    setModBusy(false);
+    if (!result.ok) return setModError(result.message);
+    setTopic((current) => ({ ...current, ...result.data.topic }));
+    setEditingTitle(false);
+  }
+
   /** Fijar/desfijar o cerrar/reabrir. Después se recargan los mensajes: cerrar cambia quién puede editar o borrar. */
   async function moderate(changes: { isPinned?: boolean; isLocked?: boolean }) {
     setModBusy(true);
@@ -128,19 +142,63 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           </span>
         ))}
       </p>
-      <h2 className="page-title">
-        {topic.title}
-        {topic.isPinned && <span className="badge active">fijado</span>}
-        {topic.isLocked && <span className="badge suspended">cerrado</span>}
-      </h2>
-      {topic.canLock && (
+      {editingTitle ? (
+        <form className="form title-form" onSubmit={saveTitle}>
+          <label>
+            Título
+            <input required maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} />
+          </label>
+          {modError && <p className="error">{modError}</p>}
+          <div className="row-actions">
+            <button type="submit" className="small" disabled={modBusy}>
+              {modBusy ? 'Guardando…' : 'Guardar título'}
+            </button>
+            <button
+              type="button"
+              className="secondary small"
+              disabled={modBusy}
+              onClick={() => {
+                setEditingTitle(false);
+                setModError(undefined);
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : (
+        <h2 className="page-title">
+          {topic.title}
+          {topic.isPinned && <span className="badge active">fijado</span>}
+          {topic.isLocked && <span className="badge suspended">cerrado</span>}
+        </h2>
+      )}
+      {(topic.canLock || topic.canEditTitle) && !editingTitle && (
         <div className="row-actions">
-          <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isPinned: !topic.isPinned })}>
-            {topic.isPinned ? 'Desfijar' : 'Fijar'}
-          </button>
-          <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isLocked: !topic.isLocked })}>
-            {topic.isLocked ? 'Reabrir tema' : 'Cerrar tema'}
-          </button>
+          {topic.canEditTitle && (
+            <button
+              type="button"
+              className="secondary small"
+              disabled={modBusy}
+              onClick={() => {
+                setTitleDraft(topic.title);
+                setModError(undefined);
+                setEditingTitle(true);
+              }}
+            >
+              Editar título
+            </button>
+          )}
+          {topic.canLock && (
+            <>
+              <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isPinned: !topic.isPinned })}>
+                {topic.isPinned ? 'Desfijar' : 'Fijar'}
+              </button>
+              <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isLocked: !topic.isLocked })}>
+                {topic.isLocked ? 'Reabrir tema' : 'Cerrar tema'}
+              </button>
+            </>
+          )}
           {modError && <span className="error">{modError}</span>}
         </div>
       )}
