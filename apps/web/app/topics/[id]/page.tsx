@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
 import { Avatar } from '../../../components/Avatar';
 import { PostBody } from '../../../components/PostBody';
 import { PostEditor } from '../../../components/PostEditor';
+import { quoteHtml } from '../../../lib/quote';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -28,6 +29,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [loadingMore, setLoadingMore] = useState(false);
 
   const [body, setBody] = useState('');
+  const replyForm = useRef<HTMLFormElement>(null);
   const [formError, setFormError] = useState<string | undefined>();
   const [sent, setSent] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,14 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       cancelled = true;
     };
   }, [topicId]);
+
+  // Los enlaces de las citas llevan #post-<id>: al cargar, se baja hasta ese mensaje.
+  const scrolledToHash = useRef(false);
+  useEffect(() => {
+    if (scrolledToHash.current || posts.length === 0 || !window.location.hash.startsWith('#post-')) return;
+    scrolledToHash.current = true;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [posts]);
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true);
@@ -127,6 +137,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   if (!topic) return <p className="notice">Cargando…</p>;
 
   const forum = forums.find((candidate) => candidate.id === topic.forumId);
+  const canWrite = !topic.isLocked && !forum?.isLocked && topic.canReply !== false;
+
+  /** Añade el mensaje citado al final de la respuesta y lleva hasta el formulario. */
+  function quote(post: Post) {
+    setBody((current) => current + quoteHtml(post));
+    replyForm.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   const trail: Forum[] = [];
   for (let current = forum; current; current = forums.find((f) => f.id === current!.parentForumId)) {
     trail.unshift(current);
@@ -220,6 +237,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         <PostCard
           key={post.id}
           post={post}
+          onQuote={canWrite ? quote : undefined}
           onChanged={(updated) => setPosts((current) => current.map((p) => (p.id === updated.id ? updated : p)))}
           onTopicDeleted={(forumId) => router.push(`/forums/${forumId}`)}
         />
@@ -232,13 +250,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </p>
       )}
 
-      <h2>Responder</h2>
+      <h2 id="responder">Responder</h2>
       {topic.isLocked || forum?.isLocked ? (
         <p className="notice">Este tema está cerrado: no admite respuestas.</p>
       ) : topic.canReply === false ? (
         <p className="notice">No tienes permiso para responder en este tema.</p>
       ) : (
-        <form className="card form" onSubmit={reply}>
+        <form ref={replyForm} className="card form" onSubmit={reply}>
           <div className="field">
             <span>Mensaje</span>
             <PostEditor value={body} onChange={setBody} disabled={busy} />
@@ -257,10 +275,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 /** Un mensaje: texto, o editor si se está editando, o el hueco si está borrado. */
 function PostCard({
   post,
+  onQuote,
   onChanged,
   onTopicDeleted,
 }: {
   post: Post;
+  /** Si se puede responder: añade el mensaje citado a la respuesta. */
+  onQuote?: (post: Post) => void;
   onChanged: (post: Post) => void;
   onTopicDeleted: (forumId: string) => void;
 }) {
@@ -309,7 +330,7 @@ function PostCard({
   }
 
   return (
-    <article className="card post">
+    <article className="card post" id={`post-${post.id}`}>
       <p className="post-meta">
         <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <strong>{author}</strong> · {formatDate(post.createdAt)}
@@ -342,8 +363,13 @@ function PostCard({
           {/* HTML ya limpio por la API; con scripts va en una caja aislada (ver PostBody). */}
           <PostBody html={post.body} hasScripts={post.hasScripts} />
           {error && <p className="error">{error}</p>}
-          {(post.canEdit || post.canDelete) && (
+          {(post.canEdit || post.canDelete || onQuote) && (
             <div className="row-actions post-actions">
+              {onQuote && (
+                <button type="button" className="secondary small" onClick={() => onQuote(post)}>
+                  Citar
+                </button>
+              )}
               {post.canEdit && (
                 <button
                   type="button"

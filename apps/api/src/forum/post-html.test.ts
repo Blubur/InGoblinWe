@@ -108,6 +108,20 @@ test('HTML de mensajes: los id se conservan en la caja aislada y llevan prefijo 
   );
 });
 
+test('HTML de mensajes: las citas conservan su enlace interno, que se abre en la misma pestaña', () => {
+  const cita =
+    '<blockquote class="cita"><p class="cita-autor"><a href="/topics/abc#post-def">Blu</a> escribió:</p><p>hola</p></blockquote>';
+  assert.equal(clean(cita), cita);
+  assert.equal(clean('<a href="/x" target="_blank">x</a>'), '<a href="/x">x</a>');
+  // Un enlace que parece interno pero va a otro sitio (//malo.es) no pasa.
+  assert.equal(clean('<a href="//malo.es">x</a>'), '<a target="_blank" rel="nofollow ugc noopener noreferrer">x</a>');
+});
+
+test('HTML de mensajes: los bloques de código se conservan tal cual', () => {
+  const code = '<pre><code>const a = 1;\n  if (a &lt; 2) {}\n</code></pre><p>texto con <code>x</code></p>';
+  assert.equal(clean(code), code);
+});
+
 test('HTML de mensajes: vacío si no queda texto ni imágenes', () => {
   assert.equal(cleanPostHtml('<p>&nbsp;</p><p> </p>', false).isEmpty, true);
   assert.equal(cleanPostHtml('<script>x</script>', false).isEmpty, true);

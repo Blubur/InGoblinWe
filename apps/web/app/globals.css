@@ -942,10 +942,59 @@ main.auth {
 }
 
 .post-html pre {
+  margin: 0;
   overflow-x: auto;
-  padding: 10px 12px;
+  padding: 12px 14px;
+  padding-right: 84px;
+  border: 1px solid var(--sage-line);
   border-radius: var(--radius-sm);
-  background: #f3efe6;
+  background: #f6f3ec;
+  color: var(--ink);
+  font: 13px/1.5 ui-monospace, 'Cascadia Code', 'Fira Code', Consolas, Menlo, monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.post-html :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #efeadd;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.post-html .code-box {
+  position: relative;
+  margin: 8px 0;
+}
+
+.post-html .code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--sage-line);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--moss-d);
+  font: 12px var(--font);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.post-html .code-copy:hover {
+  background: var(--sage);
+}
+
+.post-html blockquote.cita {
+  margin: 8px 0 12px;
+}
+
+.post-html .cita-autor {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink-soft);
 }
 
 .post-html table {

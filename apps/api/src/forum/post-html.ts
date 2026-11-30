@@ -157,10 +157,16 @@ function options(allowScripts: boolean): sanitizeHtml.IOptions {
       ((frame.tag === 'script' || frame.tag === 'img') && !frame.attribs.src) ||
       (frame.tag === 'link' && (!frame.attribs.href || frame.attribs.rel?.toLowerCase().trim() !== 'stylesheet')),
     transformTags: {
-      a: (tagName, attribs) => ({
-        tagName,
-        attribs: { ...attribs, target: '_blank', rel: 'nofollow ugc noopener noreferrer' },
-      }),
+      // Enlaces de fuera: pestaña nueva y marcados como contenido de usuario. Los internos del
+      // propio foro (empiezan por una sola /, como los de las citas) se abren en la misma pestaña.
+      a: (tagName, attribs) => {
+        const internal = /^\/(?!\/)/.test(attribs.href ?? '');
+        const { target: _target, rel: _rel, ...rest } = attribs;
+        return {
+          tagName,
+          attribs: internal ? rest : { ...rest, target: '_blank', rel: 'nofollow ugc noopener noreferrer' },
+        };
+      },
       img: (tagName, attribs) => ({
         tagName,
         attribs: { ...attribs, loading: 'lazy', referrerpolicy: 'no-referrer' },

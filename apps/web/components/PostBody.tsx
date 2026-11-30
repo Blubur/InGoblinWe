@@ -18,8 +18,60 @@ export function PostBody({ html, hasScripts }: { html: string; hasScripts?: bool
   // Con hojas de estilo externas (<link rel="stylesheet">, ya filtradas por la API) también va
   // aislado: así su CSS solo afecta a este mensaje y no a la página.
   if (/<link\b/i.test(html)) return <SandboxedHtml html={html} />;
+  return <PlainHtml html={html} />;
+}
+
+/** Copia al portapapeles. true si se pudo. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Marca el botón como «Copiado» un momento (o «No se pudo copiar»). */
+function flash(button: HTMLButtonElement, ok: boolean) {
+  button.textContent = ok ? 'Copiado' : 'No se pudo copiar';
+  window.setTimeout(() => {
+    button.textContent = 'Copiar';
+  }, 1500);
+}
+
+/**
+ * HTML en la propia página, dentro de .post-html (contain: paint; overflow: hidden). A cada bloque
+ * de código (<pre>) se le añade un botón «Copiar» que copia su texto.
+ */
+function PlainHtml({ html }: { html: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = root.current;
+    if (!container) return;
+    const added: HTMLElement[] = [];
+    container.querySelectorAll('pre').forEach((pre) => {
+      const box = document.createElement('div');
+      box.className = 'code-box';
+      pre.replaceWith(box);
+      box.appendChild(pre);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'code-copy';
+      button.textContent = 'Copiar';
+      button.addEventListener('click', async () => flash(button, await copyText(pre.innerText)));
+      box.appendChild(button);
+      added.push(box);
+    });
+    return () => {
+      // Deja el HTML como estaba (por si React vuelve a usar el mismo nodo).
+      added.forEach((box) => {
+        const pre = box.querySelector('pre');
+        if (pre) box.replaceWith(pre);
+      });
+    };
+  }, [html]);
   // eslint-disable-next-line react/no-danger -- HTML limpiado por la API con lista blanca.
-  return <div className="post-html" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={root} className="post-html" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 const FRAME_MAX_HEIGHT = 20_000;
@@ -47,9 +99,15 @@ html,body{margin:0;padding:0;background:transparent}
 body{color:${look.color};font:${look.font};overflow:hidden;overflow-wrap:anywhere}
 img{max-width:100%;height:auto}
 #post{contain:paint;overflow:hidden;position:relative}
+.code-box{position:relative;margin:8px 0}
+pre{margin:0;padding:12px 14px;padding-right:84px;overflow-x:auto;white-space:pre;border:1px solid #b6d6bb;border-radius:10px;background:#f6f3ec;color:#24382c;font:13px/1.5 ui-monospace,'Cascadia Code','Fira Code',Consolas,Menlo,monospace;tab-size:2}
+:not(pre)>code{padding:1px 5px;border-radius:6px;background:#efeadd;font-family:ui-monospace,'Cascadia Code',Consolas,Menlo,monospace;font-size:.9em}
+.code-copy{position:absolute;top:6px;right:6px;padding:3px 10px;border:1px solid #b6d6bb;border-radius:999px;background:#fff;color:#2f5440;font:12px system-ui,sans-serif;cursor:pointer}
 #post>:first-child{margin-top:0}#post>:last-child{margin-bottom:0}
 </style></head><body><div id="post">${html}</div>
-<script nonce="goblins-alto">(function(){var last=0;function send(){var h=Math.ceil(document.documentElement.scrollHeight);if(h!==last){last=h;parent.postMessage({goblinsPostHeight:h},'*');}}
+<script nonce="goblins-alto">(function(){
+document.querySelectorAll('#post pre').forEach(function(pre){var box=document.createElement('div');box.className='code-box';pre.parentNode.insertBefore(box,pre);box.appendChild(pre);var b=document.createElement('button');b.type='button';b.className='code-copy';b.textContent='Copiar';b.addEventListener('click',function(){parent.postMessage({goblinsCopy:pre.innerText},'*');b.textContent='Copiado';setTimeout(function(){b.textContent='Copiar';},1500);});box.appendChild(b);});
+var last=0;function send(){var h=Math.ceil(document.documentElement.scrollHeight);if(h!==last){last=h;parent.postMessage({goblinsPostHeight:h},'*');}}
 try{new ResizeObserver(send).observe(document.body);}catch(e){}window.addEventListener('load',send);setInterval(send,1000);send();})();</script>
 </body></html>`;
 }
@@ -73,11 +131,19 @@ export function SandboxedHtml({ html, allowScripts = false }: { html: string; al
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      // Solo se hace caso a nuestro iframe, y solo a un número.
+      // Solo se hace caso a nuestro iframe: su altura (un número) y el texto de un bloque de código
+      // para copiarlo (desde el iframe aislado no se puede usar el portapapeles directamente).
       if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const value = (event.data as { goblinsPostHeight?: unknown } | null)?.goblinsPostHeight;
+      const data = event.data as { goblinsPostHeight?: unknown; goblinsCopy?: unknown } | null;
+      const value = data?.goblinsPostHeight;
       if (typeof value === 'number' && Number.isFinite(value)) {
         setHeight(Math.min(Math.max(Math.round(value), 20), FRAME_MAX_HEIGHT));
+      }
+      // Solo justo después de un clic (activación del usuario) y con un tamaño razonable: un script
+      // del mensaje no puede cambiar el portapapeles cuando quiera.
+      const text = data?.goblinsCopy;
+      if (typeof text === 'string' && text.length <= 200_000 && navigator.userActivation?.isActive !== false) {
+        void copyText(text);
       }
     }
     window.addEventListener('message', onMessage);

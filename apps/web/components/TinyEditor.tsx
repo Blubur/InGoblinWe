@@ -73,6 +73,12 @@ export default function TinyEditor({
         relative_urls: false,
         browser_spellcheck: true,
         contextmenu: false,
+        // Dentro del editor, los bloques de código y las citas se ven como en el mensaje publicado.
+        content_style:
+          "pre{padding:12px 14px;border:1px solid #b6d6bb;border-radius:10px;background:#f6f3ec;font:13px/1.5 ui-monospace,'Cascadia Code',Consolas,Menlo,monospace;white-space:pre-wrap}" +
+          "code{font-family:ui-monospace,'Cascadia Code',Consolas,Menlo,monospace;background:#efeadd;padding:1px 4px;border-radius:5px}" +
+          'blockquote{margin:8px 0;padding:6px 14px;border-left:4px solid #b6d6bb;background:#dff0e0}' +
+          '.cita-autor{font-weight:700;font-size:.85em;color:#5b7566;margin:0 0 4px}',
       }}
     />
   );
