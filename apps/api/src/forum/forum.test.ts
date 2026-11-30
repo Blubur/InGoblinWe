@@ -26,6 +26,7 @@ import {
   pageSchema,
   updateCategorySchema,
   updateForumSchema,
+  updateTopicSchema,
 } from './schemas';
 
 loadRootEnv();
@@ -47,6 +48,10 @@ test('esquemas: los cambios deben traer al menos un campo y los ids deben ser uu
   assert.equal(updateForumSchema.safeParse({}).success, false);
   assert.equal(updateForumSchema.safeParse({ isLocked: false }).success, true);
   assert.equal(updateForumSchema.safeParse({ isLocked: 'si' }).success, false);
+  assert.equal(updateTopicSchema.safeParse({}).success, false);
+  assert.equal(updateTopicSchema.safeParse({ isPinned: true }).success, true);
+  assert.equal(updateTopicSchema.safeParse({ isLocked: 1 }).success, false);
+  assert.deepEqual(Object.keys(updateTopicSchema.parse({ isLocked: true, title: 'x' })), ['isLocked']);
   assert.equal(createForumSchema.safeParse({ categoryId: 'no-es-uuid', name: 'x' }).success, false);
   assert.equal(createForumSchema.safeParse({ categoryId: randomUUID(), name: 'x', position: 1.5 }).success, false);
 });
@@ -107,6 +112,7 @@ const operations: Operation[] = [
   ['listTopics', (c, r) => c.listTopics(r, ID, {})],
   ['createTopic', (c, r) => c.createTopic(r, ID, { title: 'T', body: 'B' })],
   ['getTopic', (c, r) => c.getTopic(r, ID)],
+  ['updateTopic', (c, r) => c.updateTopic(r, ID, { isPinned: true })],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -448,6 +454,57 @@ test('delegar: una regla de comunidad da a un grupo permisos de gestión y de mo
   assert.ok(members.every((m) => !('email' in m)));
   // Gestionar grupos no da acceso a las reglas.
   await assert.rejects(s.access.listRules(member), FORBIDDEN);
+});
+
+test('fijar y cerrar temas: administradores y moderadores (forum.lock); cerrar congela al autor', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const { topic } = await s.controller.createTopic(other, forumId, { title: 'Viejo', body: 'Primero' });
+  const { topic: second } = await s.controller.createTopic(other, forumId, { title: 'Nuevo', body: 'Segundo' });
+  const { post } = await s.controller.createPost(other, topic.id, { body: 'Mi respuesta' });
+
+  // Un miembro normal no puede, y la web lo sabe por canLock.
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.canLock, false);
+  await assert.rejects(s.controller.updateTopic(member, topic.id, { isPinned: true }), FORBIDDEN);
+  await assert.rejects(s.controller.updateTopic(other, topic.id, { isLocked: true }), FORBIDDEN);
+  // Un tema inexistente da 404.
+  await assert.rejects(s.controller.updateTopic(admin, randomUUID(), { isPinned: true }), NOT_FOUND);
+
+  // El administrador fija: el tema fijado sale primero aunque sea más antiguo.
+  const pinned = await s.controller.updateTopic(admin, topic.id, { isPinned: true });
+  assert.equal(pinned.topic.isPinned, true);
+  assert.equal(pinned.topic.isLocked, false);
+  assert.equal(pinned.topic.canLock, true);
+  const order = (await s.controller.listTopics(member, forumId, {})).topics.map((x) => x.id);
+  assert.deepEqual(order, [topic.id, second.id]);
+
+  // Un moderador (grupo con forum.lock) cierra: nadie responde y el autor ya no edita ni borra.
+  const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.canLock, true);
+  const locked = await s.controller.updateTopic(member, topic.id, { isLocked: true });
+  assert.equal(locked.topic.isLocked, true);
+  assert.equal(locked.topic.isPinned, true, 'cerrar no cambia el fijado');
+  await assert.rejects(s.controller.createPost(other, topic.id, { body: 'x' }), FORBIDDEN);
+  await assert.rejects(s.controller.editPost(other, post.id, { body: 'x' }), FORBIDDEN);
+  await assert.rejects(s.controller.deletePost(other, post.id), FORBIDDEN);
+  const { posts } = await s.controller.listPosts(other, topic.id, {});
+  assert.ok(posts.every((p) => !p.canEdit && !p.canDelete));
+
+  // Al reabrir, todo vuelve.
+  await s.controller.updateTopic(member, topic.id, { isLocked: false });
+  await s.controller.editPost(other, post.id, { body: 'Editado' });
+  await s.controller.createPost(other, topic.id, { body: 'Otra' });
+
+  // El moderador también desfija; una regla que niega forum.lock en el foro se lo quita ahí.
+  assert.equal((await s.controller.updateTopic(member, topic.id, { isPinned: false })).topic.isPinned, false);
+  await s.access.setRule(admin, { groupId: group.id, forumId, permission: 'forum.lock', allowed: false });
+  await assert.rejects(s.controller.updateTopic(member, topic.id, { isPinned: true }), FORBIDDEN);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

@@ -15,6 +15,7 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  setTopicFlags,
   softDeletePost,
   updateCategory,
   updateForum,
@@ -35,11 +36,15 @@ import type {
   UpdateCategoryInput,
   UpdateForumInput,
   UpdatePostInput,
+  UpdateTopicInput,
 } from './schemas';
 import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
 export type PostView = Post & { canEdit: boolean; canDelete: boolean };
+
+/** Tema tal como lo ve quien pregunta: si puede responder y si puede fijarlo y cerrarlo. */
+export type TopicView = Topic & { canReply: boolean; canLock: boolean };
 
 export type DeletePostResult = { deleted: 'post'; post: PostView } | { deleted: 'topic'; forumId: string };
 
@@ -67,6 +72,10 @@ function postRights(viewer: Viewer, moderator: boolean, facts: PostFacts): { can
     canEdit: viewer.isAdmin || authorMayChange,
     canDelete: moderator || (authorMayChange && (!facts.isFirst || facts.replyCount === 0)),
   };
+}
+
+function topicView(topic: Topic, resolver: AccessResolver): TopicView {
+  return { ...topic, canReply: resolver.can('forum.reply', { topic }), canLock: resolver.can('forum.lock', { topic }) };
 }
 
 function isModerator(viewer: Viewer, resolver: AccessResolver, topic: Topic): boolean {
@@ -206,13 +215,28 @@ export class ForumService {
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
 
-  /** canReply dice a la web si debe ofrecer el formulario de respuesta (la API lo comprueba igual al responder). */
-  async getTopic(viewer: Viewer, topicId: string): Promise<Topic & { canReply: boolean }> {
+  /**
+   * canReply dice a la web si debe ofrecer el formulario de respuesta y canLock si debe ofrecer
+   * fijar y cerrar (la API lo vuelve a comprobar en cada caso).
+   */
+  async getTopic(viewer: Viewer, topicId: string): Promise<TopicView> {
     const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    return { ...topic, canReply: resolver.can('forum.reply', { topic }) };
+    return topicView(topic, resolver);
+  }
+
+  /** Fijar/desfijar y cerrar/abrir: administradores y moderadores (forum.lock en el tema). */
+  async updateTopic(viewer: Viewer, topicId: string, changes: UpdateTopicInput): Promise<TopicView> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    requirePermission(resolver.can('forum.lock', { topic }), 'No tienes permiso para fijar ni cerrar temas');
+    const updated = await setTopicFlags(this.pool, viewer.communityId, topicId, changes);
+    if (!updated) throw new NotFoundException('El tema no existe');
+    return topicView(updated, resolver);
   }
 
   async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<PostView[]> {

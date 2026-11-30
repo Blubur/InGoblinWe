@@ -77,6 +77,26 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     }
   }
 
+  const [modBusy, setModBusy] = useState(false);
+  const [modError, setModError] = useState<string | undefined>();
+
+  /** Fijar/desfijar o cerrar/reabrir. Después se recargan los mensajes: cerrar cambia quién puede editar o borrar. */
+  async function moderate(changes: { isPinned?: boolean; isLocked?: boolean }) {
+    setModBusy(true);
+    setModError(undefined);
+    const result = await api<{ topic: Topic }>(`/topics/${topicId}`, { method: 'PATCH', body: changes });
+    if (!result.ok) {
+      setModBusy(false);
+      return setModError(result.message);
+    }
+    setTopic((current) => ({ ...current, ...result.data.topic }));
+    if (changes.isLocked !== undefined) {
+      const page = await api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${Math.max(posts.length, PAGE)}`);
+      if (page.ok) setPosts(page.data.posts);
+    }
+    setModBusy(false);
+  }
+
   if (error) {
     return (
       <>
@@ -112,6 +132,17 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         {topic.isPinned && <span className="badge active">fijado</span>}
         {topic.isLocked && <span className="badge suspended">cerrado</span>}
       </h2>
+      {topic.canLock && (
+        <div className="row-actions">
+          <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isPinned: !topic.isPinned })}>
+            {topic.isPinned ? 'Desfijar' : 'Fijar'}
+          </button>
+          <button type="button" className="secondary small" disabled={modBusy} onClick={() => moderate({ isLocked: !topic.isLocked })}>
+            {topic.isLocked ? 'Reabrir tema' : 'Cerrar tema'}
+          </button>
+          {modError && <span className="error">{modError}</span>}
+        </div>
+      )}
       {session.role === 'admin' && topic.access && topic.visibility && (
         <p>
           <AccessSelect

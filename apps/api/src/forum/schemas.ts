@@ -52,6 +52,14 @@ export const createPostSchema = z.object({
   body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
 });
 
+/** Fijar/desfijar y cerrar/abrir un tema (moderadores: forum.lock, y administradores). */
+export const updateTopicSchema = z
+  .object({
+    isPinned: z.boolean('isPinned debe ser verdadero o falso').optional(),
+    isLocked: z.boolean('isLocked debe ser verdadero o falso').optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE);
+
 /** Editar un mensaje: mismas reglas que al escribirlo. */
 export const updatePostSchema = createPostSchema;
 
@@ -116,6 +124,7 @@ export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 export type CreateForumInput = z.infer<typeof createForumSchema>;
 export type UpdateForumInput = z.infer<typeof updateForumSchema>;
 export type CreateTopicInput = z.infer<typeof createTopicSchema>;
+export type UpdateTopicInput = z.infer<typeof updateTopicSchema>;
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;

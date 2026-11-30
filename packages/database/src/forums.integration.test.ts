@@ -25,6 +25,7 @@ import {
   listPosts,
   listPostsByAuthor,
   listTopics,
+  setTopicFlags,
   softDeletePost,
   updatePostBody,
 } from './topics';
@@ -352,6 +353,41 @@ test('listado de temas: fijados primero, luego por actividad; la paginación tie
   // Un límite absurdo se recorta y uno negativo se corrige: no hay error ni listados enormes.
   assert.equal((await listTopics(temp!.pool, w.communityId, w.forum.id, { limit: 1_000_000 })).length, 3);
   assert.equal((await listTopics(temp!.pool, w.communityId, w.forum.id, { limit: -5, offset: -5 })).length, 1);
+});
+
+test('fijar y cerrar: solo cambia lo indicado, no toca la actividad y respeta la comunidad', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const w = await world();
+  const other = await world();
+  const created = await createTopic(temp!.pool, w.communityId, {
+    forumId: w.forum.id,
+    authorId: w.userId,
+    title: 'Banderas',
+    body: 'texto',
+  });
+  assert.ok(created.ok);
+  const id = created.topic.id;
+
+  const pinned = await setTopicFlags(temp!.pool, w.communityId, id, { isPinned: true });
+  assert.equal(pinned?.isPinned, true);
+  assert.equal(pinned?.isLocked, false);
+  assert.equal(pinned?.lastPostAt.getTime(), created.topic.lastPostAt.getTime());
+
+  const locked = await setTopicFlags(temp!.pool, w.communityId, id, { isLocked: true });
+  assert.equal(locked?.isPinned, true);
+  assert.equal(locked?.isLocked, true);
+  assert.deepEqual(
+    await createPost(temp!.pool, w.communityId, { topicId: id, authorId: w.userId, body: 'x' }),
+    { ok: false, reason: 'topic_locked' },
+  );
+
+  const both = await setTopicFlags(temp!.pool, w.communityId, id, { isPinned: false, isLocked: false });
+  assert.equal(both?.isPinned, false);
+  assert.equal(both?.isLocked, false);
+
+  // Desde otra comunidad no existe.
+  assert.equal(await setTopicFlags(temp!.pool, other.communityId, id, { isPinned: true }), null);
+  assert.equal((await findTopic(temp!.pool, w.communityId, id))?.isPinned, false);
 });
 
 test('si alguien deja la comunidad, sus mensajes se conservan sin autor; borrar la comunidad lo arrastra todo', async (t) => {

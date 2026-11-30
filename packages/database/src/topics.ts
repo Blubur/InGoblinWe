@@ -225,6 +225,29 @@ export async function listPosts(
   return result.rows;
 }
 
+// ---------- Fijar y cerrar ----------
+
+/**
+ * Fija/desfija y cierra/abre un tema. Solo cambia lo que se indique. No toca last_post_at, así
+ * que el orden por actividad se mantiene. Devuelve null si el tema no existe en esa comunidad.
+ */
+export async function setTopicFlags(
+  db: Queryable,
+  communityId: string,
+  topicId: string,
+  changes: { isPinned?: boolean; isLocked?: boolean },
+): Promise<Topic | null> {
+  const result = await db.query(
+    `UPDATE topics
+        SET is_pinned = COALESCE($3, is_pinned),
+            is_locked = COALESCE($4, is_locked),
+            updated_at = now()
+      WHERE community_id = $1 AND id = $2`,
+    [communityId, topicId, changes.isPinned ?? null, changes.isLocked ?? null],
+  );
+  return result.rowCount ? findTopic(db, communityId, topicId) : null;
+}
+
 // ---------- Editar y borrar ----------
 
 /** Un mensaje con lo necesario para decidir si se puede editar o borrar. */

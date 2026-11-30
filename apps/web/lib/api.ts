@@ -91,6 +91,8 @@ export interface Topic {
   createdAt: string;
   /** Solo en GET /topics/:id: si el usuario puede responder (la API lo vuelve a comprobar al responder). */
   canReply?: boolean;
+  /** Solo en GET/PATCH /topics/:id: si puede fijarlo y cerrarlo (administradores y moderadores). */
+  canLock?: boolean;
   access?: AccessMode;
   visibility?: VisibilityMode;
 }

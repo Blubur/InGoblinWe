@@ -44,6 +44,7 @@ export {
   updatePostBody,
   softDeletePost,
   deleteTopic,
+  setTopicFlags,
 } from './topics';
 export type {
   Topic,

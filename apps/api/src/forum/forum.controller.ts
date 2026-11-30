@@ -27,6 +27,7 @@ import {
   updateCategorySchema,
   updateForumSchema,
   updatePostSchema,
+  updateTopicSchema,
 } from './schemas';
 
 /**
@@ -125,6 +126,13 @@ export class ForumController {
   async getTopic(@Req() req: AuthRequest, @Param('id') id: string) {
     const viewer = requireViewer(req);
     return { topic: await this.forum.getTopic(viewer, parse(idSchema, id)) };
+  }
+
+  /** Fijar/desfijar y cerrar/abrir ({ isPinned?, isLocked? }): administradores y moderadores (forum.lock). */
+  @Patch('topics/:id')
+  async updateTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { topic: await this.forum.updateTopic(viewer, parse(idSchema, id), parse(updateTopicSchema, body)) };
   }
 
   // ---------- Mensajes ----------
