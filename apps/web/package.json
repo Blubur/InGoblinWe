@@ -9,9 +9,14 @@
     "start": "next start --port 3000"
   },
   "dependencies": {
+    "@codemirror/lang-html": "^6.4.12",
+    "@tinymce/tinymce-react": "^6.3.1",
+    "codemirror": "^6.0.2",
     "next": "^16.4.6",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tinymce": "^7.9.3",
+    "tinymce-i18n": "^26.11.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.7",
