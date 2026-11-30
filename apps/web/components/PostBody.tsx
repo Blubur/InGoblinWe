@@ -19,6 +19,16 @@ export function PostBody({ html, hasScripts }: { html: string; hasScripts?: bool
 
 const FRAME_MAX_HEIGHT = 20_000;
 
+/** Huella corta de un texto (FNV-1a), para usarla como key del iframe. */
+function hashOf(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 /** Documento del iframe: CSP estricta, el HTML del mensaje y un script nuestro que solo envía la altura. */
 function frameDocument(html: string, look: { color: string; font: string }, allowScripts: boolean): string {
   const csp = allowScripts
@@ -71,15 +81,20 @@ export function SandboxedHtml({ html, allowScripts = false }: { html: string; al
 
   // Para la altura hace falta nuestro script, así que la vista previa también lleva allow-scripts;
   // la CSP de dentro solo deja correr ese script (con nonce) cuando allowScripts es false.
+  //
+  // Cada contenido nuevo monta un iframe nuevo (key): cambiar el srcdoc de un iframe aislado ya
+  // cargado deja en Chromium la caja en blanco aunque el documento se cargue (lo que le pasaba a la
+  // vista previa del editor, que cambia mientras se escribe).
+  const doc = frameDocument(html, look, allowScripts);
   return (
     <div ref={holder} className="post-frame">
       <iframe
+        key={hashOf(doc)}
         ref={frame}
         title="Contenido del mensaje"
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
-        loading="lazy"
-        srcDoc={frameDocument(html, look, allowScripts)}
+        srcDoc={doc}
         style={{ height }}
       />
     </div>
