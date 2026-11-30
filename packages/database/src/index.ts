@@ -40,6 +40,10 @@ export {
   listTopicsByAuthor,
   listPostsByAuthor,
   countContentByAuthor,
+  findPostContext,
+  updatePostBody,
+  softDeletePost,
+  deleteTopic,
 } from './topics';
 export type {
   Topic,
@@ -49,6 +53,7 @@ export type {
   CreatePostResult,
   UserTopic,
   UserPost,
+  PostContext,
 } from './topics';
 export {
   findAccount,

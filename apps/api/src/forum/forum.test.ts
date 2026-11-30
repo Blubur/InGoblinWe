@@ -109,6 +109,8 @@ const operations: Operation[] = [
   ['getTopic', (c, r) => c.getTopic(r, ID)],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
+  ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
+  ['deletePost', (c, r) => c.deletePost(r, ID)],
 ];
 
 test('controlador: fuera de una comunidad no se puede nada, ni siendo owner', async () => {
@@ -571,4 +573,63 @@ test('canCreateTopic y canReply: reflejan las reglas para que la web oculte los 
   // En un foro privado y visible no se puede crear nada aunque aparezca listado.
   await s.access.setForumAccess(admin, forumId, { access: 'private', visibility: 'visible' });
   assert.equal(await createFlag('other'), false);
+});
+
+test('editar y borrar mensajes: autor, moderador y administrador; el primer mensaje borra el tema', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const FORBIDDEN_ = (e: unknown) => e instanceof ForbiddenException;
+
+  const { topic, post: first } = await s.controller.createTopic(member, forumId, { title: 'Hilo', body: 'Abro' });
+  const { post: reply } = await s.controller.createPost(member, topic.id, { body: 'Respondo' });
+  assert.deepEqual([reply.canEdit, reply.canDelete], [true, true]);
+
+  // Cada uno ve lo que puede hacer con cada mensaje.
+  type Flags = { posts: { id: string; canEdit: boolean; canDelete: boolean }[] };
+  const flags = async (who: AuthRequest) =>
+    ((await s.controller.listPosts(who, topic.id, {})) as Flags).posts.map((p) => [p.canEdit, p.canDelete]);
+  // El autor no puede borrar el primero porque el tema ya tiene respuestas.
+  assert.deepEqual(await flags(member), [[true, false], [true, true]]);
+  assert.deepEqual(await flags(other), [[false, false], [false, false]]);
+  assert.deepEqual(await flags(admin), [[true, true], [true, true]]);
+
+  // Editar: el autor sí, otro miembro no.
+  const edited = await s.controller.editPost(member, reply.id, { body: '  Respondo, corregido  ' });
+  assert.equal(edited.post.body, 'Respondo, corregido');
+  assert.ok(edited.post.editedAt);
+  await assert.rejects(s.controller.editPost(other, reply.id, { body: 'x' }), FORBIDDEN_);
+  await assert.rejects(s.controller.deletePost(other, reply.id), FORBIDDEN_);
+  await assert.rejects(s.controller.deletePost(member, first.id), FORBIDDEN_);
+
+  // Con el tema cerrado el autor ya no puede; el administrador sí edita.
+  await temp!.pool.query(`UPDATE topics SET is_locked = true WHERE id = $1`, [topic.id]);
+  await assert.rejects(s.controller.editPost(member, reply.id, { body: 'y' }), FORBIDDEN_);
+  await assert.rejects(s.controller.deletePost(member, reply.id), FORBIDDEN_);
+  assert.equal((await s.controller.editPost(admin, reply.id, { body: 'Moderado' })).post.body, 'Moderado');
+  await temp!.pool.query(`UPDATE topics SET is_locked = false WHERE id = $1`, [topic.id]);
+
+  // Quien tiene forum.delete borra mensajes ajenos: queda el hueco.
+  await s.access.setRule(admin, { userId: s.otherId, forumId, permission: 'forum.delete', allowed: true });
+  const removed = await s.controller.deletePost(other, reply.id);
+  assert.equal(removed.deleted, 'post');
+  const after = await s.controller.listPosts(member, topic.id, {});
+  assert.deepEqual(after.posts.map((p) => [p.body, p.deletedAt !== null]), [['Abro', false], ['', true]]);
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.replyCount, 1);
+  await assert.rejects(s.controller.deletePost(admin, reply.id), (e) => e instanceof ConflictException);
+  await assert.rejects(s.controller.editPost(member, reply.id, { body: 'z' }), (e) => e instanceof ConflictException);
+
+  // El moderador borra el primer mensaje aunque haya respuestas: se va el tema entero.
+  const gone = await s.controller.deletePost(other, first.id);
+  assert.deepEqual(gone, { deleted: 'topic', forumId });
+  await assert.rejects(s.controller.getTopic(member, topic.id), NOT_FOUND);
+
+  // Un tema sin respuestas lo puede borrar su autor desde el primer mensaje.
+  const solo = await s.controller.createTopic(member, forumId, { title: 'Solo', body: 'Nadie contesta' });
+  assert.deepEqual(await s.controller.deletePost(member, solo.post.id), { deleted: 'topic', forumId });
+  // Mensajes de temas que no se pueden ver: 404, igual que si no existieran.
+  await assert.rejects(s.controller.deletePost(member, '00000000-0000-4000-8000-000000000000'), NOT_FOUND);
 });

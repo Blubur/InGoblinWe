@@ -26,6 +26,7 @@ import {
   pageSchema,
   updateCategorySchema,
   updateForumSchema,
+  updatePostSchema,
 } from './schemas';
 
 /**
@@ -140,5 +141,24 @@ export class ForumController {
     const viewer = requireViewer(req);
     const post = await this.forum.createPost(viewer, parse(idSchema, id), parse(createPostSchema, body));
     return { post };
+  }
+
+  /** Editar un mensaje: su autor (con el tema abierto) o el administrador. */
+  @Patch('posts/:id')
+  async editPost(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    const post = await this.forum.editPost(viewer, parse(idSchema, id), parse(updatePostSchema, body));
+    return { post };
+  }
+
+  /**
+   * Borrar un mensaje: deja un hueco «Mensaje borrado». Si es el primero del tema, borra el tema
+   * entero y responde { deleted: 'topic', forumId } para que la web vuelva al foro.
+   */
+  @Delete('posts/:id')
+  @HttpCode(200)
+  async deletePost(@Req() req: AuthRequest, @Param('id') id: string) {
+    const viewer = requireViewer(req);
+    return this.forum.deletePost(viewer, parse(idSchema, id));
   }
 }

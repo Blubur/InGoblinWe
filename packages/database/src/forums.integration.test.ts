@@ -15,7 +15,19 @@ import {
   type Forum,
 } from './forums';
 import { addMembership } from './memberships';
-import { createPost, createTopic, findTopic, listPosts, listTopics } from './topics';
+import {
+  countContentByAuthor,
+  createPost,
+  createTopic,
+  deleteTopic,
+  findPostContext,
+  findTopic,
+  listPosts,
+  listPostsByAuthor,
+  listTopics,
+  softDeletePost,
+  updatePostBody,
+} from './topics';
 import { createTempDatabase, type TempDatabase } from './testing';
 
 loadRootEnv();
@@ -368,4 +380,55 @@ test('si alguien deja la comunidad, sus mensajes se conservan sin autor; borrar 
     ]);
     assert.equal(left.rows[0].n, 0, `${table} debería quedar vacía`);
   }
+});
+
+test('editar y borrar mensajes: el borrado deja hueco y no cuenta en el perfil; borrar el tema arrastra sus mensajes', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const w = await world();
+  const created = await createTopic(temp!.pool, w.communityId, { forumId: w.forum.id, authorId: w.userId, title: 'Hilo', body: 'uno' });
+  assert.ok(created.ok);
+  assert.equal(created.post.isFirst, true);
+  assert.equal(created.post.deletedAt, null);
+  const reply = await createPost(temp!.pool, w.communityId, { topicId: created.topic.id, authorId: w.userId, body: 'dos' });
+  assert.ok(reply.ok);
+  assert.equal(reply.post.isFirst, false);
+
+  // Contexto para decidir permisos.
+  const context = await findPostContext(temp!.pool, w.communityId, reply.post.id);
+  assert.deepEqual(
+    { first: context?.isFirst, deleted: context?.isDeleted, author: context?.authorId, topic: context?.topicId },
+    { first: false, deleted: false, author: w.userId, topic: created.topic.id },
+  );
+  assert.equal(await findPostContext(temp!.pool, w.communityId, '00000000-0000-0000-0000-000000000000'), null);
+
+  // Editar cambia el texto y marca la fecha.
+  const edited = await updatePostBody(temp!.pool, w.communityId, reply.post.id, 'dos (corregido)');
+  assert.equal(edited?.body, 'dos (corregido)');
+  assert.ok(edited?.editedAt instanceof Date);
+
+  // Borrar deja un hueco: la fila sigue, sin texto, y el contador del tema no cambia.
+  const deleted = await softDeletePost(temp!.pool, w.communityId, reply.post.id);
+  assert.equal(deleted?.body, '');
+  assert.ok(deleted?.deletedAt instanceof Date);
+  assert.equal((await findTopic(temp!.pool, w.communityId, created.topic.id))?.replyCount, 1);
+  assert.deepEqual((await listPosts(temp!.pool, w.communityId, created.topic.id)).map((p) => [p.body, p.deletedAt !== null]), [
+    ['uno', false],
+    ['', true],
+  ]);
+  // Un mensaje borrado no se vuelve a borrar ni a editar.
+  assert.equal(await softDeletePost(temp!.pool, w.communityId, reply.post.id), null);
+  assert.equal(await updatePostBody(temp!.pool, w.communityId, reply.post.id, 'otra vez'), null);
+  // Ni el perfil lo lista ni lo cuenta.
+  assert.deepEqual((await listPostsByAuthor(temp!.pool, w.communityId, w.userId)).map((p) => p.excerpt), ['uno']);
+  assert.equal((await countContentByAuthor(temp!.pool, w.communityId, w.userId)).posts, 1);
+
+  // La base de datos no admite texto vacío en un mensaje vivo ni texto en uno borrado.
+  assert.equal(await sqlCode(temp!.pool.query(`UPDATE posts SET body = '' WHERE id = $1`, [created.post.id])), '23514');
+  assert.equal(await sqlCode(temp!.pool.query(`UPDATE posts SET body = 'x' WHERE id = $1`, [reply.post.id])), '23514');
+
+  // Borrar el tema se lleva todos sus mensajes.
+  assert.equal(await deleteTopic(temp!.pool, w.communityId, created.topic.id), true);
+  assert.equal(await findTopic(temp!.pool, w.communityId, created.topic.id), null);
+  assert.equal((await temp!.pool.query(`SELECT 1 FROM posts WHERE topic_id = $1`, [created.topic.id])).rowCount, 0);
+  assert.equal(await deleteTopic(temp!.pool, w.communityId, created.topic.id), false);
 });

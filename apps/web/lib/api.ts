@@ -100,10 +100,20 @@ export interface Post {
   topicId: string;
   authorId: string | null;
   authorName: string | null;
+  /** Vacío si el mensaje está borrado. */
   body: string;
   createdAt: string;
   editedAt: string | null;
+  /** Si no es null, el mensaje está borrado: se muestra como hueco. */
+  deletedAt: string | null;
+  /** Si abre el tema: borrarlo borra el tema entero. */
+  isFirst: boolean;
+  /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
+
+export type DeletePostResult = { deleted: 'post'; post: Post } | { deleted: 'topic'; forumId: string };
 
 // ---------- Grupos, reglas y acceso (administración) ----------
 

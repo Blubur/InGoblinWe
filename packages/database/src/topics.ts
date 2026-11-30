@@ -38,9 +38,14 @@ export interface Post {
   topicId: string;
   authorId: string | null;
   authorName: string | null;
+  /** Vacío si el mensaje está borrado. */
   body: string;
   createdAt: Date;
   editedAt: Date | null;
+  /** Si no es null, el mensaje está borrado y se muestra como hueco. */
+  deletedAt: Date | null;
+  /** Si es el mensaje que abre el tema (borrarlo borra el tema). */
+  isFirst: boolean;
 }
 
 export interface PageOptions {
@@ -61,7 +66,9 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
   t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt"`;
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
-  u.display_name AS "authorName", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt"`;
+  u.display_name AS "authorName", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
+  p.deleted_at AS "deletedAt",
+  p.seq = (SELECT min(f.seq) FROM posts f WHERE f.community_id = p.community_id AND f.topic_id = p.topic_id) AS "isFirst"`;
 
 export type CreateTopicResult =
   | { ok: true; topic: Topic; post: Post }
@@ -218,6 +225,69 @@ export async function listPosts(
   return result.rows;
 }
 
+// ---------- Editar y borrar ----------
+
+/** Un mensaje con lo necesario para decidir si se puede editar o borrar. */
+export interface PostContext {
+  id: string;
+  topicId: string;
+  authorId: string | null;
+  isFirst: boolean;
+  isDeleted: boolean;
+  topicLocked: boolean;
+  forumLocked: boolean;
+}
+
+export async function findPostContext(db: Queryable, communityId: string, postId: string): Promise<PostContext | null> {
+  const result = await db.query<PostContext>(
+    `SELECT p.id, p.topic_id AS "topicId", p.author_id AS "authorId",
+            p.seq = (SELECT min(x.seq) FROM posts x WHERE x.community_id = p.community_id AND x.topic_id = p.topic_id) AS "isFirst",
+            p.deleted_at IS NOT NULL AS "isDeleted",
+            t.is_locked AS "topicLocked", f.is_locked AS "forumLocked"
+       FROM posts p
+       JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
+       JOIN forums f ON f.community_id = t.community_id AND f.id = t.forum_id
+      WHERE p.community_id = $1 AND p.id = $2`,
+    [communityId, postId],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function findPost(db: Queryable, communityId: string, postId: string): Promise<Post | null> {
+  const result = await db.query<Post>(
+    `SELECT ${POST_COLUMNS} FROM posts p LEFT JOIN users u ON u.id = p.author_id
+      WHERE p.community_id = $1 AND p.id = $2`,
+    [communityId, postId],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** Cambia el texto de un mensaje y marca edited_at. null si no existe o está borrado. */
+export async function updatePostBody(db: Queryable, communityId: string, postId: string, body: string): Promise<Post | null> {
+  const result = await db.query(
+    `UPDATE posts SET body = $3, edited_at = now()
+      WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [communityId, postId, body],
+  );
+  return result.rowCount ? findPost(db, communityId, postId) : null;
+}
+
+/** Deja el mensaje como hueco: vacía el texto y marca deleted_at. null si no existe o ya estaba borrado. */
+export async function softDeletePost(db: Queryable, communityId: string, postId: string): Promise<Post | null> {
+  const result = await db.query(
+    `UPDATE posts SET body = '', deleted_at = now()
+      WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [communityId, postId],
+  );
+  return result.rowCount ? findPost(db, communityId, postId) : null;
+}
+
+/** Borra un tema con todos sus mensajes y sus reglas de permiso. false si no existía. */
+export async function deleteTopic(db: Queryable, communityId: string, topicId: string): Promise<boolean> {
+  const result = await db.query(`DELETE FROM topics WHERE community_id = $1 AND id = $2`, [communityId, topicId]);
+  return (result.rowCount ?? 0) > 0;
+}
+
 // ---------- Contenido de una persona (perfil) ----------
 
 export interface UserTopic extends Topic {
@@ -271,7 +341,7 @@ export async function listPostsByAuthor(
             p.created_at AS "createdAt", left(p.body, 300) AS excerpt
        FROM posts p
        JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
-      WHERE p.community_id = $1 AND p.author_id = $2 AND p.topic_id <> ALL($5::uuid[])
+      WHERE p.community_id = $1 AND p.author_id = $2 AND p.deleted_at IS NULL AND p.topic_id <> ALL($5::uuid[])
       ORDER BY p.seq DESC
       LIMIT $3 OFFSET $4`,
     [communityId, authorId, limit, offset, options?.excludeTopicIds ?? []],
@@ -291,7 +361,8 @@ export async function countContentByAuthor(
        (SELECT count(*)::int FROM topics t
          WHERE t.community_id = $1 AND t.author_id = $2 AND t.id <> ALL($3::uuid[])) AS topics,
        (SELECT count(*)::int FROM posts p
-         WHERE p.community_id = $1 AND p.author_id = $2 AND p.topic_id <> ALL($3::uuid[])) AS posts`,
+         WHERE p.community_id = $1 AND p.author_id = $2 AND p.deleted_at IS NULL
+           AND p.topic_id <> ALL($3::uuid[])) AS posts`,
     [communityId, authorId, excludeTopicIds],
   );
   return result.rows[0]!;

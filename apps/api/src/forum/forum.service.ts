@@ -6,15 +6,20 @@ import {
   createTopic,
   deleteCategory,
   deleteForum,
+  deleteTopic,
   findForum,
+  findPostContext,
   findTopic,
   listCategories,
   listForums,
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  softDeletePost,
   updateCategory,
   updateForum,
+  updatePostBody,
+  type AccessResolver,
   type Category,
   type Forum,
   type PageOptions,
@@ -29,8 +34,44 @@ import type {
   CreateTopicInput,
   UpdateCategoryInput,
   UpdateForumInput,
+  UpdatePostInput,
 } from './schemas';
 import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
+
+/** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
+export type PostView = Post & { canEdit: boolean; canDelete: boolean };
+
+export type DeletePostResult = { deleted: 'post'; post: PostView } | { deleted: 'topic'; forumId: string };
+
+interface PostFacts {
+  authorId: string | null;
+  isFirst: boolean;
+  isDeleted: boolean;
+  locked: boolean;
+  replyCount: number;
+}
+
+/**
+ * Quién puede editar y borrar un mensaje:
+ * - Editar: su autor mientras el tema y el foro estén abiertos; el administrador, siempre.
+ * - Borrar: su autor con las mismas condiciones; quien tenga forum.delete (y el administrador),
+ *   cualquiera. Borrar el primer mensaje borra el tema entero, así que el autor solo puede si el
+ *   tema no tiene respuestas.
+ * Un mensaje ya borrado no se edita ni se vuelve a borrar.
+ */
+function postRights(viewer: Viewer, moderator: boolean, facts: PostFacts): { canEdit: boolean; canDelete: boolean } {
+  if (facts.isDeleted) return { canEdit: false, canDelete: false };
+  const isAuthor = facts.authorId !== null && facts.authorId === viewer.userId;
+  const authorMayChange = isAuthor && !facts.locked;
+  return {
+    canEdit: viewer.isAdmin || authorMayChange,
+    canDelete: moderator || (authorMayChange && (!facts.isFirst || facts.replyCount === 0)),
+  };
+}
+
+function isModerator(viewer: Viewer, resolver: AccessResolver, topic: Topic): boolean {
+  return viewer.isAdmin || resolver.can('forum.delete', { topic });
+}
 
 /**
  * Lógica del foro. Recibe siempre el Viewer (la comunidad la resolvió el middleware a partir del
@@ -174,19 +215,96 @@ export class ForumService {
     return { ...topic, canReply: resolver.can('forum.reply', { topic }) };
   }
 
-  async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<Post[]> {
-    await this.getTopic(viewer, topicId);
-    return listPosts(this.pool, viewer.communityId, topicId, page);
+  async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<PostView[]> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    const [posts, forum] = await Promise.all([
+      listPosts(this.pool, viewer.communityId, topicId, page),
+      findForum(this.pool, viewer.communityId, topic.forumId),
+    ]);
+    const moderator = isModerator(viewer, resolver, topic);
+    const locked = topic.isLocked || (forum?.isLocked ?? false);
+    return posts.map((post) => ({
+      ...post,
+      ...postRights(viewer, moderator, {
+        authorId: post.authorId,
+        isFirst: post.isFirst,
+        isDeleted: post.deletedAt !== null,
+        locked,
+        replyCount: topic.replyCount,
+      }),
+    }));
   }
 
-  async createPost(viewer: Viewer, topicId: string, input: CreatePostInput): Promise<Post> {
+  /** Busca el mensaje y su tema, comprueba que quien pregunta puede verlo y calcula sus derechos. */
+  private async postForChange(viewer: Viewer, postId: string) {
+    const context = await findPostContext(this.pool, viewer.communityId, postId);
+    if (!context) throw new NotFoundException('El mensaje no existe');
+    const topic = await findTopic(this.pool, viewer.communityId, context.topicId);
+    if (!topic) throw new NotFoundException('El mensaje no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El mensaje no existe');
+    if (context.isDeleted) throw new ConflictException('El mensaje ya está borrado');
+    const moderator = isModerator(viewer, resolver, topic);
+    const facts: PostFacts = {
+      authorId: context.authorId,
+      isFirst: context.isFirst,
+      isDeleted: false,
+      locked: context.topicLocked || context.forumLocked,
+      replyCount: topic.replyCount,
+    };
+    const isAuthor = context.authorId !== null && context.authorId === viewer.userId;
+    return { context, topic, moderator, facts, isAuthor, rights: postRights(viewer, moderator, facts) };
+  }
+
+  async editPost(viewer: Viewer, postId: string, input: UpdatePostInput): Promise<PostView> {
+    const { moderator, facts, isAuthor, rights } = await this.postForChange(viewer, postId);
+    if (!rights.canEdit) {
+      if (isAuthor && facts.locked) throw new ForbiddenException('El tema está cerrado: ya no se puede editar');
+      throw new ForbiddenException('Solo puedes editar tus propios mensajes');
+    }
+    const post = await updatePostBody(this.pool, viewer.communityId, postId, input.body);
+    if (!post) throw new ConflictException('El mensaje ya está borrado');
+    return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }) };
+  }
+
+  async deletePost(viewer: Viewer, postId: string): Promise<DeletePostResult> {
+    const { context, topic, moderator, facts, isAuthor, rights } = await this.postForChange(viewer, postId);
+    if (!rights.canDelete) {
+      if (isAuthor && facts.locked) throw new ForbiddenException('El tema está cerrado: ya no se puede borrar');
+      if (isAuthor && context.isFirst) {
+        throw new ForbiddenException('El tema tiene respuestas: solo un moderador puede borrarlo');
+      }
+      throw new ForbiddenException('Solo puedes borrar tus propios mensajes');
+    }
+    if (context.isFirst) {
+      await deleteTopic(this.pool, viewer.communityId, topic.id);
+      return { deleted: 'topic', forumId: topic.forumId };
+    }
+    const post = await softDeletePost(this.pool, viewer.communityId, postId);
+    if (!post) throw new ConflictException('El mensaje ya está borrado');
+    return { deleted: 'post', post: { ...post, canEdit: false, canDelete: false } };
+  }
+
+  async createPost(viewer: Viewer, topicId: string, input: CreatePostInput): Promise<PostView> {
     const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
     const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...input });
-    if (result.ok) return result.post;
+    if (result.ok) {
+      const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
+        authorId: result.post.authorId,
+        isFirst: result.post.isFirst,
+        isDeleted: false,
+        locked: false,
+        replyCount: topic.replyCount + 1,
+      });
+      return { ...result.post, ...rights };
+    }
     if (result.reason === 'topic_not_found') throw new NotFoundException('El tema no existe');
     if (result.reason === 'topic_locked') throw new ForbiddenException('El tema está cerrado');
     if (result.reason === 'forum_locked') throw new ForbiddenException('El foro está bloqueado');

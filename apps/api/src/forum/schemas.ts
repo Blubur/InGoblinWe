@@ -52,6 +52,9 @@ export const createPostSchema = z.object({
   body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
 });
 
+/** Editar un mensaje: mismas reglas que al escribirlo. */
+export const updatePostSchema = createPostSchema;
+
 /** Paginación por query string (?limit=20&offset=40): llega como texto, así que se convierte. */
 export const pageSchema = z.object({
   limit: z.coerce.number().int().min(1, 'limit debe ser al menos 1').max(100, 'limit admite como máximo 100').optional(),
@@ -114,6 +117,7 @@ export type CreateForumInput = z.infer<typeof createForumSchema>;
 export type UpdateForumInput = z.infer<typeof updateForumSchema>;
 export type CreateTopicInput = z.infer<typeof createTopicSchema>;
 export type CreatePostInput = z.infer<typeof createPostSchema>;
+export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 export type AccessInput = z.infer<typeof accessSchema>;

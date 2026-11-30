@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
-import { api, type Forum, type Post, type Topic } from '../../../lib/api';
+import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
 
 const PAGE = 20;
@@ -16,6 +16,7 @@ export default function TopicPage() {
 }
 
 function TopicThread({ topicId, session }: { topicId: string; session: Session }) {
+  const router = useRouter();
   const [topic, setTopic] = useState<Topic | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -124,17 +125,12 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       )}
 
       {posts.map((post) => (
-        <article key={post.id} className="card post">
-          <p className="post-meta">
-            <strong>
-              {post.authorId ? <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName)}
-            </strong>{' '}
-            · {formatDate(post.createdAt)}
-            {post.editedAt && ' · editado'}
-          </p>
-          {/* React escapa el texto: lo que se escribió se muestra tal cual, sin interpretar HTML. */}
-          <p className="post-body">{post.body}</p>
-        </article>
+        <PostCard
+          key={post.id}
+          post={post}
+          onChanged={(updated) => setPosts((current) => current.map((p) => (p.id === updated.id ? updated : p)))}
+          onTopicDeleted={(forumId) => router.push(`/forums/${forumId}`)}
+        />
       ))}
       {hasMore && (
         <p>
@@ -163,5 +159,119 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </form>
       )}
     </>
+  );
+}
+
+/** Un mensaje: texto, o editor si se está editando, o el hueco si está borrado. */
+function PostCard({
+  post,
+  onChanged,
+  onTopicDeleted,
+}: {
+  post: Post;
+  onChanged: (post: Post) => void;
+  onTopicDeleted: (forumId: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(post.body);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const author = post.authorId ? <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName);
+
+  if (post.deletedAt) {
+    return (
+      <article className="card post post-deleted">
+        <p className="post-meta">
+          <strong>{author}</strong> · {formatDate(post.createdAt)}
+        </p>
+        <p className="post-body muted">Mensaje borrado.</p>
+      </article>
+    );
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    const result = await api<{ post: Post }>(`/posts/${post.id}`, { method: 'PATCH', body: { body: draft } });
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    setEditing(false);
+    onChanged(result.data.post);
+  }
+
+  async function remove() {
+    const question = post.isFirst
+      ? 'Es el mensaje que abre el tema: se borrará el tema entero con todas sus respuestas. ¿Seguir?'
+      : '¿Borrar este mensaje? Quedará un aviso de «Mensaje borrado» en su lugar.';
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setError(undefined);
+    const result = await api<DeletePostResult>(`/posts/${post.id}`, { method: 'DELETE' });
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    if (result.data.deleted === 'topic') return onTopicDeleted(result.data.forumId);
+    onChanged(result.data.post);
+  }
+
+  return (
+    <article className="card post">
+      <p className="post-meta">
+        <strong>{author}</strong> · {formatDate(post.createdAt)}
+        {post.editedAt && <span title={`Editado el ${formatDate(post.editedAt)}`}> · editado</span>}
+      </p>
+      {editing ? (
+        <form className="form" onSubmit={save}>
+          <textarea required rows={5} maxLength={50000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          {error && <p className="error">{error}</p>}
+          <div className="row-actions">
+            <button type="submit" className="small" disabled={busy}>
+              {busy ? 'Guardando…' : 'Guardar'}
+            </button>
+            <button
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setDraft(post.body);
+                setError(undefined);
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {/* React escapa el texto: lo que se escribió se muestra tal cual, sin interpretar HTML. */}
+          <p className="post-body">{post.body}</p>
+          {error && <p className="error">{error}</p>}
+          {(post.canEdit || post.canDelete) && (
+            <div className="row-actions post-actions">
+              {post.canEdit && (
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(post.body);
+                    setEditing(true);
+                  }}
+                >
+                  Editar
+                </button>
+              )}
+              {post.canDelete && (
+                <button type="button" className="secondary small" disabled={busy} onClick={remove}>
+                  {post.isFirst ? 'Borrar tema' : 'Borrar'}
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </article>
   );
 }
