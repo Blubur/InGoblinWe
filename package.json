@@ -14,6 +14,7 @@
     "docker:up": "docker compose up -d --wait",
     "docker:down": "docker compose down",
     "db:migrate": "pnpm --filter @goblins/database run migrate",
+    "db:clean-test": "node scripts/limpiar-bases-de-prueba.mjs",
     "owner:create": "pnpm --filter @goblins/api run build && pnpm --filter @goblins/api run owner:create"
   }
 }

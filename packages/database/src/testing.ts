@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Pool } from 'pg';
+import { isLocalDatabaseUrl } from './local-url';
 import { runMigrations } from './migrate';
 
 export interface TempDatabase {
@@ -9,12 +10,22 @@ export interface TempDatabase {
 
 /**
  * Crea una base de datos temporal con todas las migraciones aplicadas, para
- * pruebas de integración. Devuelve null (o la razón) si no hay PostgreSQL.
+ * pruebas de integración. Devuelve la razón si no hay PostgreSQL.
+ *
+ * Solo trabaja contra un PostgreSQL de esta misma máquina: si DATABASE_URL apunta a un servidor
+ * remoto (por ejemplo Neon, que es producción) las pruebas de base de datos se saltan en vez de
+ * llenarlo de bases temporales. Para forzarlo a propósito, GOBLINS_TEST_ALLOW_REMOTE=1.
  */
 export async function createTempDatabase(
   adminUrl: string | undefined,
 ): Promise<{ db: TempDatabase; skipReason?: undefined } | { db?: undefined; skipReason: string }> {
   if (!adminUrl) return { skipReason: 'DATABASE_URL no definida' };
+  if (!isLocalDatabaseUrl(adminUrl) && process.env.GOBLINS_TEST_ALLOW_REMOTE !== '1') {
+    return {
+      skipReason:
+        'DATABASE_URL apunta a un servidor remoto: las pruebas solo usan PostgreSQL local (pnpm docker:up). Para forzarlo: GOBLINS_TEST_ALLOW_REMOTE=1',
+    };
+  }
   const name = `goblins_test_${randomBytes(4).toString('hex')}`;
   const admin = new Pool({ connectionString: adminUrl, max: 1, connectionTimeoutMillis: 2_000 });
   let pool: Pool | undefined;
