@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, type Category, type Forum } from '../lib/api';
 import { AccessSelect } from './AccessSelect';
+import { StatCard } from './AppShell';
 import { CommunityShell, type Session } from './CommunityShell';
 
 /** Portada del foro: categorías con sus foros y subforos. Los administradores pueden crearlos. */
@@ -36,8 +37,18 @@ function Index({ session }: { session: Session }) {
   if (error) return <p className="error">{error}</p>;
   if (!categories) return <p className="notice">Cargando…</p>;
 
+  const topicTotal = forums.reduce((sum, forum) => sum + forum.topicCount, 0);
+
   return (
     <>
+      <h1 className="hero-title">Hola, {session.displayName}</h1>
+      <p className="subtitle">Esto es lo que hay hoy sobre la mesa.</p>
+      <div className="stats-row">
+        <StatCard label="Categorías" value={categories.length} note="para organizarlo todo" tone="lilac" />
+        <StatCard label="Foros" value={forums.length} note="para charlar" tone="orchid" />
+        <StatCard label="Temas" value={topicTotal} note="conversaciones" tone="periwinkle" />
+      </div>
+
       {categories.length === 0 && (
         <p className="notice">
           {isAdmin ? 'Todavía no hay nada. Crea la primera categoría aquí abajo.' : 'Este foro aún está vacío.'}
@@ -49,7 +60,7 @@ function Index({ session }: { session: Session }) {
         return (
           <section key={category.id} className="category">
             <h2>
-              {category.name}
+              <span className="hl">{category.name}</span>
               {isAdmin && category.access && category.visibility && (
                 <>
                   {' '}

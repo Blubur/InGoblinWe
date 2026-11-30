@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AppShell, StatCard, type NavItem } from '../../components/AppShell';
 import {
   api,
   setCsrfToken,
@@ -121,28 +122,36 @@ export default function PanelPage() {
 
   if (!me) {
     return (
-      <main className="wide">
-        <p className="subtitle">Cargando…</p>
+      <main>
+        <p className="notice">Cargando…</p>
       </main>
     );
   }
 
   const isOwner = me.role === 'owner';
+  const nav: NavItem[] = [
+    { href: '/panel', label: isOwner ? 'Panel central' : 'Mis comunidades' },
+    { href: '/account', label: 'Mi cuenta' },
+  ];
+  const activeCount = communities.filter((community) => community.status === 'active').length;
+  const memberTotal = communities.reduce((sum, community) => sum + community.memberCount, 0);
 
   return (
-    <main className="wide">
-      <header className="topbar">
-        <div>
-          <h1>{isOwner ? 'Panel central' : 'Mis comunidades'}</h1>
-          <p className="subtitle">Sesión de {me.displayName}</p>
-        </div>
-        <nav className="topnav">
-          <Link href="/account">Mi cuenta</Link>
-          <button type="button" className="secondary" onClick={logout}>
-            Salir
-          </button>
-        </nav>
-      </header>
+    <AppShell
+      brand="Goblins"
+      tagline={isOwner ? 'panel central' : 'tus comunidades'}
+      user={{ name: me.displayName, role: isOwner ? 'propietario' : 'administrador' }}
+      nav={nav}
+      onLogout={logout}
+    >
+      <h1 className="hero-title">{isOwner ? 'Panel central' : 'Mis comunidades'}</h1>
+      <p className="subtitle">Hola, {me.displayName}. Desde aquí cuidas de tus foros.</p>
+
+      <div className="stats-row">
+        <StatCard label="Comunidades" value={communities.length} note="en total" tone="lilac" />
+        <StatCard label="Activas" value={activeCount} note="abiertas ahora" tone="orchid" />
+        <StatCard label="Miembros" value={memberTotal} note="sumando todas" tone="periwinkle" />
+      </div>
 
       <section>
         <h2>Nueva comunidad</h2>
@@ -278,6 +287,6 @@ export default function PanelPage() {
           )}
         </section>
       )}
-    </main>
+    </AppShell>
   );
 }

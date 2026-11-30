@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AccountForms } from '../../components/AccountForms';
+import { AppShell } from '../../components/AppShell';
 import { CommunityShell } from '../../components/CommunityShell';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../../lib/api';
 
@@ -96,20 +97,17 @@ function PlatformAccount() {
   }
 
   return (
-    <main className="wide">
-      <header className="topbar">
-        <div>
-          <h1>Panel central</h1>
-          <p className="subtitle">Sesión de {me.displayName}</p>
-        </div>
-        <nav className="topnav">
-          <Link href="/panel">Volver al panel</Link>
-          <button type="button" className="secondary" onClick={logout}>
-            Salir
-          </button>
-        </nav>
-      </header>
+    <AppShell
+      brand="Goblins"
+      tagline="panel central"
+      user={{ name: me.displayName, role: me.role === 'owner' ? 'propietario' : 'administrador' }}
+      nav={[
+        { href: '/panel', label: me.role === 'owner' ? 'Panel central' : 'Mis comunidades' },
+        { href: '/account', label: 'Mi cuenta' },
+      ]}
+      onLogout={logout}
+    >
       <AccountForms />
-    </main>
+    </AppShell>
   );
 }

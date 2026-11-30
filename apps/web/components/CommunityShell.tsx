@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
+import { AppShell, type NavItem } from './AppShell';
 
 export type Session = Me['user'];
 
@@ -79,30 +80,24 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     );
   }
 
+  const nav: NavItem[] = [
+    { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
+    { href: `/users/${session.id}`, label: 'Mi perfil' },
+    { href: '/account', label: 'Mi cuenta' },
+  ];
+  if (session.role === 'admin') {
+    nav.push({ href: '/admin/groups', label: 'Grupos' }, { href: '/admin/permissions', label: 'Permisos' });
+  }
+
   return (
-    <main className="wide">
-      <header className="topbar">
-        <div>
-          <h1>
-            <Link href="/" className="plain">
-              {communityName}
-            </Link>
-          </h1>
-          <p className="subtitle">
-            {session.displayName} · {session.role === 'admin' ? 'administrador' : 'miembro'}
-          </p>
-        </div>
-        <nav className="topnav">
-          {session.role === 'admin' && <Link href="/admin/groups">Grupos</Link>}
-          {session.role === 'admin' && <Link href="/admin/permissions">Permisos</Link>}
-          <Link href={`/users/${session.id}`}>Mi perfil</Link>
-          <Link href="/account">Mi cuenta</Link>
-          <button type="button" className="secondary" onClick={logout}>
-            Salir
-          </button>
-        </nav>
-      </header>
+    <AppShell
+      brand={communityName}
+      tagline="comunidad"
+      user={{ name: session.displayName, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
+      nav={nav}
+      onLogout={logout}
+    >
       {children(session)}
-    </main>
+    </AppShell>
   );
 }

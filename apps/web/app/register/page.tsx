@@ -31,7 +31,10 @@ export default function RegisterPage() {
   }
 
   return (
-    <main>
+    <main className="auth">
+      <span className="logo hex auth-logo" aria-hidden="true">
+        G
+      </span>
       <h1>Crear cuenta</h1>
       <p className="subtitle">
         {communityName

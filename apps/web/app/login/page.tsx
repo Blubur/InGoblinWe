@@ -30,7 +30,10 @@ export default function LoginPage() {
   }
 
   return (
-    <main>
+    <main className="auth">
+      <span className="logo hex auth-logo" aria-hidden="true">
+        G
+      </span>
       <h1>{communityName ?? 'Panel central'}</h1>
       <p className="subtitle">
         {communityName ? 'Entra con tu cuenta para participar' : 'Entra con tu cuenta para gestionar tus comunidades'}
