@@ -1,42 +1,32 @@
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { loadRootEnv } from '@goblins/core';
 import { findCommunityByHost } from './communities';
-import { runMigrations } from './migrate';
+import { createTempDatabase, type TempDatabase } from './testing';
 
 /**
  * Prueba contra PostgreSQL real en una base temporal. Si no hay base de datos
- * disponible, se omite (el resumen de pruebas lo mostrará como "skipped").
+ * disponible (o DATABASE_URL es remota), se omite (el resumen de pruebas lo
+ * mostrará como "skipped").
  */
 loadRootEnv();
-const adminUrl = process.env.DATABASE_URL;
-const tempName = `goblins_test_${randomBytes(4).toString('hex')}`;
-let admin: Pool | undefined;
+let temp: TempDatabase | undefined;
 let pool: Pool | undefined;
-let skipReason: string | undefined = adminUrl ? undefined : 'DATABASE_URL no definida';
+let skipReason: string | undefined;
 
 before(async () => {
-  if (!adminUrl) return;
-  try {
-    admin = new Pool({ connectionString: adminUrl, max: 1, connectionTimeoutMillis: 2_000 });
-    await admin.query(`CREATE DATABASE ${tempName}`);
-    const url = new URL(adminUrl);
-    url.pathname = `/${tempName}`;
-    pool = new Pool({ connectionString: url.toString(), max: 2 });
-    await runMigrations(pool);
-  } catch (error) {
-    skipReason = `PostgreSQL no disponible: ${(error as Error).message}`;
+  const created = await createTempDatabase(process.env.DATABASE_URL);
+  if (created.db) {
+    temp = created.db;
+    pool = created.db.pool;
+  } else {
+    skipReason = created.skipReason;
   }
 });
 
 after(async () => {
-  await pool?.end();
-  if (admin) {
-    await admin.query(`DROP DATABASE IF EXISTS ${tempName}`).catch(() => undefined);
-    await admin.end();
-  }
+  await temp?.drop();
 });
 
 /** Omite la prueba (en tiempo de ejecución, cuando ya se sabe si hay base de datos). */
