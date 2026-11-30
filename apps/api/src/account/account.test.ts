@@ -40,6 +40,24 @@ test('esquema de perfil: recorta, admite vaciar y pide al menos un campo', () =>
   assert.equal(updateProfileSchema.safeParse({ bio: 'x'.repeat(1000), signature: 'y'.repeat(300) }).success, true);
 });
 
+test('esquema de perfil: el avatar es un enlace https o vacío', () => {
+  const url = 'https://i.imgur.com/abc123.png';
+  assert.deepEqual(updateProfileSchema.parse({ avatarUrl: `  ${url} ` }), { avatarUrl: url });
+  assert.deepEqual(updateProfileSchema.parse({ avatarUrl: '' }), { avatarUrl: '' });
+  for (const bad of [
+    'http://i.imgur.com/a.png',
+    'javascript:alert(1)',
+    'data:image/png;base64,AAAA',
+    '//i.imgur.com/a.png',
+    'https://usuario:clave@ejemplo.com/a.png',
+    'https://ejemplo.com/a b.png',
+    `https://ejemplo.com/${'x'.repeat(500)}`,
+    'no es un enlace',
+  ]) {
+    assert.equal(updateProfileSchema.safeParse({ avatarUrl: bad }).success, false, bad);
+  }
+});
+
 test('esquema de perfil: los campos desconocidos se descartan (email, rol y estado no pasan)', () => {
   const parsed = updateProfileSchema.parse({ bio: 'x', email: 'a@b.es', role: 'owner', isPlatformOwner: true, id: randomUUID() });
   assert.deepEqual(Object.keys(parsed), ['bio']);
@@ -69,6 +87,7 @@ const auth = (role: AuthContext['role']): AuthContext => ({
   userId: `user-${role}`,
   email: `${role}@example.com`,
   displayName: role,
+  avatarUrl: '',
   role,
   canCreateCommunities: false,
   csrfToken: 'x',
@@ -281,6 +300,14 @@ test('mi cuenta: editar el perfil es global y se ve igual en cualquier comunidad
   assert.equal(((await s.account.get(inSecond)) as { account: { bio: string } }).account.bio, 'Mi biografía');
   const inPanel = requestOf(platform, { ...auth('user'), userId: s.memberId });
   assert.equal(((await s.account.get(inPanel)) as { account: { signature: string } }).account.signature, '-- firma');
+
+  // El avatar es un enlace que se guarda tal cual y se ve en el perfil público.
+  const avatar = 'https://i.imgur.com/goblin.png';
+  await s.account.updateProfile(s.as('member'), { avatarUrl: avatar });
+  const { profile } = (await s.users.profile(s.as('admin'), s.memberId)) as { profile: { avatarUrl: string } };
+  assert.equal(profile.avatarUrl, avatar);
+  await s.account.updateProfile(s.as('member'), { avatarUrl: '' });
+  assert.equal(((await s.account.get(inPanel)) as { account: { avatarUrl: string } }).account.avatarUrl, '');
 });
 
 test('contraseña: la actual debe ser correcta; al cambiarla se cierran las demás sesiones y sigue la actual', async (t) => {

@@ -7,11 +7,32 @@ const displayName = z.string().trim().min(1, 'El nombre es obligatorio').max(64,
 const bio = z.string().trim().max(1000, 'Máximo 1.000 caracteres');
 const signature = z.string().trim().max(300, 'Máximo 300 caracteres');
 
+/**
+ * Avatar: enlace a una imagen alojada fuera, o '' para quitarlo. Solo https (sin contenido mixto)
+ * y sin usuario ni contraseña en la dirección. El servidor no la descarga nunca.
+ */
+const avatarUrl = z
+  .string()
+  .trim()
+  .max(500, 'Máximo 500 caracteres')
+  .refine((value) => value === '' || isSafeImageUrl(value), 'El avatar debe ser un enlace https:// a una imagen');
+
+function isSafeImageUrl(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname !== '' && url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}
+
 export const updateProfileSchema = z
   .object({
     displayName: displayName.optional(),
     bio: bio.optional(),
     signature: signature.optional(),
+    avatarUrl: avatarUrl.optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), 'No hay nada que cambiar');
 

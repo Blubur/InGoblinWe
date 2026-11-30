@@ -96,6 +96,15 @@ test('perfil: biografía y firma empiezan vacías, se cambian por separado y tie
   assert.equal(await sqlCode(pool.query(`UPDATE users SET bio = $2 WHERE id = $1`, [id, 'x'.repeat(1001)])), '23514');
   assert.equal(await sqlCode(pool.query(`UPDATE users SET signature = $2 WHERE id = $1`, [id, 'x'.repeat(301)])), '23514');
   await pool.query(`UPDATE users SET bio = $2, signature = $3 WHERE id = $1`, [id, 'x'.repeat(1000), 'y'.repeat(300)]);
+  // Avatar: enlace https o vacío; la base rechaza lo demás aunque se salte la API.
+  assert.equal(first!.avatarUrl, '');
+  const url = 'https://i.imgur.com/ana.png';
+  assert.equal((await updateProfile(pool, id, { avatarUrl: url }))!.avatarUrl, url);
+  assert.equal((await updateProfile(pool, id, { bio: 'otra' }))!.avatarUrl, url, 'cambiar otra cosa no lo toca');
+  assert.equal((await updateProfile(pool, id, { avatarUrl: '' }))!.avatarUrl, '');
+  for (const bad of ['http://i.imgur.com/a.png', 'javascript:alert(1)', 'https://a.com/a b.png', `https://a.com/${'x'.repeat(500)}`]) {
+    assert.equal(await sqlCode(pool.query(`UPDATE users SET avatar_url = $2 WHERE id = $1`, [id, bad])), '23514', bad);
+  }
 });
 
 test('perfil: una cuenta desactivada no tiene perfil ni se puede editar', async (t) => {

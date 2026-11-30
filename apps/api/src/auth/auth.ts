@@ -11,6 +11,8 @@ export interface AuthContext {
   userId: string;
   email: string;
   displayName: string;
+  /** Enlace https al avatar, o '' si no tiene. */
+  avatarUrl: string;
   role: AuthRole;
   /**
    * Puede crear comunidades: el propietario siempre; el resto, si el propietario

@@ -38,6 +38,8 @@ export interface Post {
   topicId: string;
   authorId: string | null;
   authorName: string | null;
+  /** Avatar del autor ('' si no tiene o si ya no existe). */
+  authorAvatarUrl: string;
   /** Vacío si el mensaje está borrado. */
   body: string;
   createdAt: Date;
@@ -66,7 +68,7 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
   t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt"`;
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
-  u.display_name AS "authorName", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
+  u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
   p.deleted_at AS "deletedAt",
   p.seq = (SELECT min(f.seq) FROM posts f WHERE f.community_id = p.community_id AND f.topic_id = p.topic_id) AS "isFirst"`;
 

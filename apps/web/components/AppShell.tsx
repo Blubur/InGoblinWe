@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { Avatar } from './Avatar';
 
 export interface NavItem {
   href: string;
@@ -26,7 +27,7 @@ export function AppShell({
 }: {
   brand: string;
   tagline?: string;
-  user: { name: string; role: string };
+  user: { name: string; role: string; avatarUrl?: string };
   nav: NavItem[];
   onLogout: () => void;
   children: ReactNode;
@@ -34,7 +35,6 @@ export function AppShell({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const brandInitial = [...brand.trim()][0]?.toUpperCase() ?? 'G';
-  const userInitial = [...user.name.trim()][0]?.toUpperCase() ?? '?';
 
   function isActive(item: NavItem): boolean {
     if (pathname === item.href) return true;
@@ -68,9 +68,7 @@ export function AppShell({
 
         <div className="sidebar-body">
           <div className="usercard">
-            <span className="avatar hex" aria-hidden="true">
-              {userInitial}
-            </span>
+            <Avatar name={user.name} url={user.avatarUrl} />
             <div>
               <strong>{user.name}</strong>
               <small>{user.role}</small>

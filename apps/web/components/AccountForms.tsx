@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Account } from '../lib/api';
+import { Avatar } from './Avatar';
 
 const PASSWORD_MIN = 10;
 
@@ -69,6 +70,7 @@ function ProfileForm({ account, onSaved }: { account: Account; onSaved: (account
   const [displayName, setDisplayName] = useState(account.displayName);
   const [bio, setBio] = useState(account.bio);
   const [signature, setSignature] = useState(account.signature);
+  const [avatarUrl, setAvatarUrl] = useState(account.avatarUrl);
   const state = useFormState();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -76,13 +78,14 @@ function ProfileForm({ account, onSaved }: { account: Account; onSaved: (account
     state.start();
     const result = await api<{ account: Account }>('/account/profile', {
       method: 'PATCH',
-      body: { displayName, bio, signature },
+      body: { displayName, bio, signature, avatarUrl },
     });
     if (!result.ok) return state.fail(result.message);
     onSaved(result.data.account);
     setDisplayName(result.data.account.displayName);
     setBio(result.data.account.bio);
     setSignature(result.data.account.signature);
+    setAvatarUrl(result.data.account.avatarUrl);
     state.done('Perfil guardado.');
   }
 
@@ -94,6 +97,21 @@ function ProfileForm({ account, onSaved }: { account: Account; onSaved: (account
           Nombre público
           <input required maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         </label>
+        <div className="avatar-field">
+          <Avatar name={displayName} url={avatarUrl.trim().startsWith('https://') ? avatarUrl.trim() : ''} size="lg" />
+          <label>
+            URL del avatar
+            <input
+              type="url"
+              inputMode="url"
+              maxLength={500}
+              placeholder="https://… (vacío = sin avatar)"
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+            />
+            <small className="muted">Enlace a una imagen alojada fuera (por ejemplo, en Imgur). Se recorta en el hexágono.</small>
+          </label>
+        </div>
         <label>
           Biografía ({bio.length}/1000)
           <textarea rows={5} maxLength={1000} value={bio} onChange={(e) => setBio(e.target.value)} />

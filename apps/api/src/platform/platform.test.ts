@@ -35,7 +35,7 @@ const fakeService = {
   },
 } as unknown as PlatformService;
 
-const ownerAuth: AuthContext = { userId: 'u1', email: 'dueno@example.com', displayName: 'Dueño', role: 'owner', canCreateCommunities: true, csrfToken: 'x' };
+const ownerAuth: AuthContext = { userId: 'u1', email: 'dueno@example.com', displayName: 'Dueño', avatarUrl: '', role: 'owner', canCreateCommunities: true, csrfToken: 'x' };
 const userAuth: AuthContext = { ...ownerAuth, userId: 'u2', role: 'user', canCreateCommunities: true };
 const platform: Tenant = { kind: 'platform' };
 const inCommunity: Tenant = { kind: 'community', community: { id: 'c1', slug: 'foro', name: 'Foro', status: 'active' } };

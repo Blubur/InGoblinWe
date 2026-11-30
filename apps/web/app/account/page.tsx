@@ -100,7 +100,7 @@ function PlatformAccount() {
     <AppShell
       brand="Goblins"
       tagline="panel central"
-      user={{ name: me.displayName, role: me.role === 'owner' ? 'propietario' : 'administrador' }}
+      user={{ name: me.displayName, avatarUrl: me.avatarUrl, role: me.role === 'owner' ? 'propietario' : 'administrador' }}
       nav={[
         { href: '/panel', label: me.role === 'owner' ? 'Panel central' : 'Mis comunidades' },
         { href: '/account', label: 'Mi cuenta' },

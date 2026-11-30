@@ -79,6 +79,7 @@ const auth = (role: AuthContext['role']): AuthContext => ({
   userId: `user-${role}`,
   email: `${role}@example.com`,
   displayName: role,
+  avatarUrl: '',
   role,
   canCreateCommunities: false,
   csrfToken: 'x',

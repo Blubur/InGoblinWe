@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
+import { Avatar } from '../../../components/Avatar';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -214,6 +215,7 @@ function PostCard({
     return (
       <article className="card post post-deleted">
         <p className="post-meta">
+          <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
           <strong>{author}</strong> · {formatDate(post.createdAt)}
         </p>
         <p className="post-body muted">Mensaje borrado.</p>
@@ -249,6 +251,7 @@ function PostCard({
   return (
     <article className="card post">
       <p className="post-meta">
+        <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <strong>{author}</strong> · {formatDate(post.createdAt)}
         {post.editedAt && <span title={`Editado el ${formatDate(post.editedAt)}`}> · editado</span>}
       </p>

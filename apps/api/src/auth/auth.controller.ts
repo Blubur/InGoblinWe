@@ -26,6 +26,7 @@ function publicAuth(auth: AuthContext) {
       id: auth.userId,
       email: auth.email,
       displayName: auth.displayName,
+      avatarUrl: auth.avatarUrl,
       role: auth.role,
       canCreateCommunities: auth.canCreateCommunities,
     },

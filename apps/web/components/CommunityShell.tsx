@@ -93,7 +93,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     <AppShell
       brand={communityName}
       tagline="comunidad"
-      user={{ name: session.displayName, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
+      user={{ name: session.displayName, avatarUrl: session.avatarUrl, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
       nav={nav}
       onLogout={logout}
     >

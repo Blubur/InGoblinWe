@@ -9,6 +9,8 @@ const UNIQUE_VIOLATION = '23505';
 export interface Profile {
   id: string;
   displayName: string;
+  /** Enlace https a una imagen alojada fuera, o '' si no tiene. */
+  avatarUrl: string;
   bio: string;
   signature: string;
   createdAt: Date;
@@ -19,7 +21,7 @@ export interface Account extends Profile {
   email: string;
 }
 
-const PROFILE_COLUMNS = `u.id, u.display_name AS "displayName", u.bio, u.signature, u.created_at AS "createdAt"`;
+const PROFILE_COLUMNS = `u.id, u.display_name AS "displayName", u.avatar_url AS "avatarUrl", u.bio, u.signature, u.created_at AS "createdAt"`;
 
 /** Solo cuentas activas: una cuenta desactivada deja de tener perfil. */
 export async function findAccount(db: Queryable, userId: string): Promise<Account | null> {
@@ -51,21 +53,22 @@ export async function findMemberProfile(
   return result.rows[0] ?? null;
 }
 
-/** Cambia nombre público, biografía y/o firma. null si la cuenta no existe o no está activa. */
+/** Cambia nombre público, biografía, firma y/o avatar. null si la cuenta no existe o no está activa. */
 export async function updateProfile(
   db: Queryable,
   userId: string,
-  changes: { displayName?: string; bio?: string; signature?: string },
+  changes: { displayName?: string; bio?: string; signature?: string; avatarUrl?: string },
 ): Promise<Account | null> {
   const result = await db.query<{ id: string }>(
     `UPDATE users
         SET display_name = COALESCE($2, display_name),
             bio = COALESCE($3, bio),
             signature = COALESCE($4, signature),
+            avatar_url = COALESCE($5, avatar_url),
             updated_at = now()
       WHERE id = $1 AND status = 'active'
       RETURNING id`,
-    [userId, changes.displayName ?? null, changes.bio ?? null, changes.signature ?? null],
+    [userId, changes.displayName ?? null, changes.bio ?? null, changes.signature ?? null, changes.avatarUrl ?? null],
   );
   if (!result.rows[0]) return null;
   return findAccount(db, userId);

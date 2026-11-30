@@ -61,7 +61,7 @@ const unusedService = {
   },
 } as unknown as CommunitiesService;
 
-const ownerAuth: AuthContext = { userId: 'u1', email: 'dueno@example.com', displayName: 'Dueño', role: 'owner', canCreateCommunities: true, csrfToken: 'x' };
+const ownerAuth: AuthContext = { userId: 'u1', email: 'dueno@example.com', displayName: 'Dueño', avatarUrl: '', role: 'owner', canCreateCommunities: true, csrfToken: 'x' };
 const platform: Tenant = { kind: 'platform' };
 const inCommunity: Tenant = { kind: 'community', community: { id: 'c1', slug: 'foro', name: 'Foro', status: 'active' } };
 const requestOf = (tenant: Tenant | undefined, auth?: AuthContext) => ({ tenant, auth }) as unknown as AuthRequest;
@@ -104,7 +104,7 @@ test('controlador: el propietario con datos inválidos recibe 400', async () => 
 
 // ---------- Controlador: cuentas normales con y sin permiso de creador ----------
 
-const userAuth: AuthContext = { userId: 'u2', email: 'Amigo@example.com', displayName: 'Amigo', role: 'user', canCreateCommunities: false, csrfToken: 'x' };
+const userAuth: AuthContext = { userId: 'u2', email: 'Amigo@example.com', displayName: 'Amigo', avatarUrl: '', role: 'user', canCreateCommunities: false, csrfToken: 'x' };
 const creatorAuth: AuthContext = { ...userAuth, canCreateCommunities: true };
 
 function recordingService() {

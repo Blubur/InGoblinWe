@@ -28,6 +28,7 @@ import type { ChangeEmailInput, ChangePasswordInput, UpdateProfileInput } from '
 export interface PublicProfile {
   id: string;
   displayName: string;
+  avatarUrl: string;
   bio: string;
   signature: string;
   /** Rol en la comunidad actual. */
@@ -121,6 +122,7 @@ export class AccountService {
     return {
       id: member.id,
       displayName: member.displayName,
+      avatarUrl: member.avatarUrl,
       bio: member.bio,
       signature: member.signature,
       role: member.role,

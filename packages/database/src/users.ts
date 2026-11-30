@@ -8,6 +8,8 @@ export interface User {
   id: string;
   email: string;
   displayName: string;
+  /** Enlace https a la imagen del avatar, o '' si no tiene. */
+  avatarUrl: string;
   passwordHash: string;
   isPlatformOwner: boolean;
   canCreateCommunities: boolean;
@@ -18,19 +20,21 @@ interface UserRow {
   id: string;
   email: string;
   display_name: string;
+  avatar_url: string;
   password_hash: string;
   is_platform_owner: boolean;
   can_create_communities: boolean;
   status: UserStatus;
 }
 
-const COLUMNS = 'id, email, display_name, password_hash, is_platform_owner, can_create_communities, status';
+const COLUMNS = 'id, email, display_name, avatar_url, password_hash, is_platform_owner, can_create_communities, status';
 
 function toUser(row: UserRow): User {
   return {
     id: row.id,
     email: row.email,
     displayName: row.display_name,
+    avatarUrl: row.avatar_url,
     passwordHash: row.password_hash,
     isPlatformOwner: row.is_platform_owner,
     canCreateCommunities: row.can_create_communities,

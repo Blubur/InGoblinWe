@@ -8,6 +8,8 @@ export interface Me {
     id: string;
     email: string;
     displayName: string;
+    /** Enlace https al avatar, o '' si no tiene. */
+    avatarUrl: string;
     role: 'owner' | 'user' | 'admin' | 'member';
     canCreateCommunities: boolean;
   };
@@ -102,6 +104,8 @@ export interface Post {
   topicId: string;
   authorId: string | null;
   authorName: string | null;
+  /** Avatar del autor ('' si no tiene). */
+  authorAvatarUrl: string;
   /** Vacío si el mensaje está borrado. */
   body: string;
   createdAt: string;
@@ -175,6 +179,7 @@ export function permissionLabel(key: string): string {
 export interface Account {
   id: string;
   displayName: string;
+  avatarUrl: string;
   bio: string;
   signature: string;
   createdAt: string;
@@ -192,6 +197,7 @@ export interface ProfileCommunity {
 export interface PublicProfile {
   id: string;
   displayName: string;
+  avatarUrl: string;
   bio: string;
   signature: string;
   role: 'admin' | 'member';

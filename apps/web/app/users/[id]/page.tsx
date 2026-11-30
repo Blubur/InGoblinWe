@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Avatar } from '../../../components/Avatar';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -66,10 +67,13 @@ function Profile({ userId }: { userId: string }) {
         <Link href="/">Inicio</Link>
         {' › Perfil'}
       </p>
-      <h2 className="page-title">
-        {profile.displayName}
-        {profile.role === 'admin' && <span className="badge active">administrador</span>}
-      </h2>
+      <div className="profile-head">
+        <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+        <h2 className="page-title">
+          {profile.displayName}
+          {profile.role === 'admin' && <span className="badge active">administrador</span>}
+        </h2>
+      </div>
       <p className="muted">Miembro desde {formatDate(profile.joinedAt)}</p>
 
       <section className="card profile">

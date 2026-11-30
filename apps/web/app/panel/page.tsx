@@ -140,7 +140,7 @@ export default function PanelPage() {
     <AppShell
       brand="Goblins"
       tagline={isOwner ? 'panel central' : 'tus comunidades'}
-      user={{ name: me.displayName, role: isOwner ? 'propietario' : 'administrador' }}
+      user={{ name: me.displayName, avatarUrl: me.avatarUrl, role: isOwner ? 'propietario' : 'administrador' }}
       nav={nav}
       onLogout={logout}
     >
