@@ -27,6 +27,7 @@ export const PERMISSIONS = [
   'category.delete',
   'groups.manage',
   'access.manage',
+  'post.scripts',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

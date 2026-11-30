@@ -48,6 +48,8 @@ export interface Post {
   deletedAt: Date | null;
   /** Si es el mensaje que abre el tema (borrarlo borra el tema). */
   isFirst: boolean;
+  /** Si conserva algún <script src>: la web lo muestra en una caja aislada. */
+  hasScripts: boolean;
 }
 
 export interface PageOptions {
@@ -69,7 +71,7 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
-  p.deleted_at AS "deletedAt",
+  p.deleted_at AS "deletedAt", p.has_scripts AS "hasScripts",
   p.seq = (SELECT min(f.seq) FROM posts f WHERE f.community_id = p.community_id AND f.topic_id = p.topic_id) AS "isFirst"`;
 
 export type CreateTopicResult =
@@ -83,7 +85,7 @@ export type CreateTopicResult =
 export async function createTopic(
   pool: Pool,
   communityId: string,
-  input: { forumId: string; authorId: string; title: string; body: string },
+  input: { forumId: string; authorId: string; title: string; body: string; hasScripts?: boolean },
 ): Promise<CreateTopicResult> {
   try {
     return await withTransaction(pool, async (client): Promise<CreateTopicResult> => {
@@ -101,9 +103,9 @@ export async function createTopic(
       );
       const topicId = inserted.rows[0]!.id;
       const postRow = await client.query<{ id: string }>(
-        `INSERT INTO posts (community_id, topic_id, author_id, body)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [communityId, topicId, input.authorId, input.body],
+        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [communityId, topicId, input.authorId, input.body, input.hasScripts ?? false],
       );
       const topic = await client.query<Topic>(
         `SELECT ${TOPIC_COLUMNS} FROM topics t LEFT JOIN users u ON u.id = t.author_id
@@ -136,7 +138,7 @@ export type CreatePostResult =
 export async function createPost(
   pool: Pool,
   communityId: string,
-  input: { topicId: string; authorId: string; body: string },
+  input: { topicId: string; authorId: string; body: string; hasScripts?: boolean },
 ): Promise<CreatePostResult> {
   try {
     return await withTransaction(pool, async (client): Promise<CreatePostResult> => {
@@ -154,9 +156,9 @@ export async function createPost(
       if (row.forumLocked) throw new Abort('forum_locked');
 
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO posts (community_id, topic_id, author_id, body)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [communityId, input.topicId, input.authorId, input.body],
+        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [communityId, input.topicId, input.authorId, input.body, input.hasScripts ?? false],
       );
       await client.query(
         `UPDATE topics SET reply_count = reply_count + 1, last_post_at = now(), updated_at = now()
@@ -289,11 +291,17 @@ async function findPost(db: Queryable, communityId: string, postId: string): Pro
 }
 
 /** Cambia el texto de un mensaje y marca edited_at. null si no existe o está borrado. */
-export async function updatePostBody(db: Queryable, communityId: string, postId: string, body: string): Promise<Post | null> {
+export async function updatePostBody(
+  db: Queryable,
+  communityId: string,
+  postId: string,
+  body: string,
+  hasScripts = false,
+): Promise<Post | null> {
   const result = await db.query(
-    `UPDATE posts SET body = $3, edited_at = now()
+    `UPDATE posts SET body = $3, has_scripts = $4, edited_at = now()
       WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,
-    [communityId, postId, body],
+    [communityId, postId, body, hasScripts],
   );
   return result.rowCount ? findPost(db, communityId, postId) : null;
 }
@@ -301,7 +309,7 @@ export async function updatePostBody(db: Queryable, communityId: string, postId:
 /** Deja el mensaje como hueco: vacía el texto y marca deleted_at. null si no existe o ya estaba borrado. */
 export async function softDeletePost(db: Queryable, communityId: string, postId: string): Promise<Post | null> {
   const result = await db.query(
-    `UPDATE posts SET body = '', deleted_at = now()
+    `UPDATE posts SET body = '', has_scripts = false, deleted_at = now()
       WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [communityId, postId],
   );
@@ -326,7 +334,7 @@ export interface UserPost {
   topicTitle: string;
   forumId: string;
   createdAt: Date;
-  /** Primeros caracteres del mensaje, para listados. */
+  /** Primeros caracteres del mensaje como texto (sin etiquetas), para listados. */
   excerpt: string;
 }
 
@@ -364,7 +372,11 @@ export async function listPostsByAuthor(
   const { limit, offset } = page(options, 20);
   const result = await db.query<UserPost>(
     `SELECT p.id, p.topic_id AS "topicId", t.title AS "topicTitle", t.forum_id AS "forumId",
-            p.created_at AS "createdAt", left(p.body, 300) AS excerpt
+            p.created_at AS "createdAt",
+            left(btrim(regexp_replace(
+              replace(replace(replace(replace(replace(replace(regexp_replace(p.body, '<[^>]*>', ' ', 'g'),
+                '&nbsp;', ' '), '&lt;', '<'), '&gt;', '>'), '&quot;', '"'), '&#39;', ''''), '&amp;', '&'),
+              '\\s+', ' ', 'g')), 300) AS excerpt
        FROM posts p
        JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
       WHERE p.community_id = $1 AND p.author_id = $2 AND p.deleted_at IS NULL AND p.topic_id <> ALL($5::uuid[])

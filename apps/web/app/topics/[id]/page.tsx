@@ -5,6 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
 import { Avatar } from '../../../components/Avatar';
+import { PostBody } from '../../../components/PostBody';
+import { PostEditor } from '../../../components/PostEditor';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -237,10 +239,10 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         <p className="notice">No tienes permiso para responder en este tema.</p>
       ) : (
         <form className="card form" onSubmit={reply}>
-          <label>
-            Mensaje
-            <textarea required rows={5} maxLength={50000} value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
+          <div className="field">
+            <span>Mensaje</span>
+            <PostEditor value={body} onChange={setBody} disabled={busy} />
+          </div>
           {formError && <p className="error">{formError}</p>}
           {sent && <p className="success">{sent}</p>}
           <button type="submit" disabled={busy}>
@@ -315,7 +317,7 @@ function PostCard({
       </p>
       {editing ? (
         <form className="form" onSubmit={save}>
-          <textarea required rows={5} maxLength={50000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <PostEditor value={draft} onChange={setDraft} disabled={busy} />
           {error && <p className="error">{error}</p>}
           <div className="row-actions">
             <button type="submit" className="small" disabled={busy}>
@@ -337,8 +339,8 @@ function PostCard({
         </form>
       ) : (
         <>
-          {/* React escapa el texto: lo que se escribió se muestra tal cual, sin interpretar HTML. */}
-          <p className="post-body">{post.body}</p>
+          {/* HTML ya limpio por la API; con scripts va en una caja aislada (ver PostBody). */}
+          <PostBody html={post.body} hasScripts={post.hasScripts} />
           {error && <p className="error">{error}</p>}
           {(post.canEdit || post.canDelete) && (
             <div className="row-actions post-actions">

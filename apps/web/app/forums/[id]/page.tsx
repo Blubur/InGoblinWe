@@ -7,6 +7,7 @@ import { AccessSelect } from '../../../components/AccessSelect';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type Forum, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
+import { PostEditor } from '../../../components/PostEditor';
 
 const PAGE = 30;
 
@@ -164,10 +165,10 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
             Título
             <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <label>
-            Mensaje
-            <textarea required rows={6} maxLength={50000} value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
+          <div className="field">
+            <span>Mensaje</span>
+            <PostEditor value={body} onChange={setBody} disabled={busy} />
+          </div>
           {formError && <p className="error">{formError}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Publicando…' : 'Publicar tema'}

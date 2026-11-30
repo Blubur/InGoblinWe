@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   createCategory,
   createForum,
@@ -38,6 +38,7 @@ import type {
   UpdatePostInput,
   UpdateTopicInput,
 } from './schemas';
+import { cleanPostHtml } from './post-html';
 import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
@@ -78,6 +79,14 @@ function postRights(viewer: Viewer, moderator: boolean, facts: PostFacts): { can
  * El título lo cambian administradores y moderadores (forum.lock) siempre, y el autor del tema
  * mientras el tema y su foro estén abiertos.
  */
+/** Limpia el HTML de un mensaje (400 si no queda nada). allowScripts: si quien escribe tiene post.scripts. */
+function cleanBody(body: string, allowScripts: boolean): { body: string; hasScripts: boolean } {
+  const clean = cleanPostHtml(body, allowScripts);
+  if (clean.isEmpty) throw new BadRequestException('El mensaje está vacío');
+  if (clean.html.length > 100_000) throw new BadRequestException('El mensaje es demasiado largo');
+  return { body: clean.html, hasScripts: clean.hasScripts };
+}
+
 function topicView(viewer: Viewer, topic: Topic, resolver: AccessResolver, forumLocked: boolean): TopicView {
   const canLock = resolver.can('forum.lock', { topic });
   const isAuthor = topic.authorId !== null && topic.authorId === viewer.userId;
@@ -219,7 +228,13 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
-    const result = await createTopic(this.pool, viewer.communityId, { forumId, authorId: viewer.userId, ...input });
+    const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
+    const result = await createTopic(this.pool, viewer.communityId, {
+      forumId,
+      authorId: viewer.userId,
+      title: input.title,
+      ...clean,
+    });
     if (result.ok) return { topic: result.topic, post: result.post };
     if (result.reason === 'forum_not_found') throw new NotFoundException('El foro no existe');
     if (result.reason === 'forum_locked') throw new ForbiddenException('El foro está bloqueado');
@@ -308,16 +323,17 @@ export class ForumService {
       replyCount: topic.replyCount,
     };
     const isAuthor = context.authorId !== null && context.authorId === viewer.userId;
-    return { context, topic, moderator, facts, isAuthor, rights: postRights(viewer, moderator, facts) };
+    return { context, topic, resolver, moderator, facts, isAuthor, rights: postRights(viewer, moderator, facts) };
   }
 
   async editPost(viewer: Viewer, postId: string, input: UpdatePostInput): Promise<PostView> {
-    const { moderator, facts, isAuthor, rights } = await this.postForChange(viewer, postId);
+    const { topic, resolver, moderator, facts, isAuthor, rights } = await this.postForChange(viewer, postId);
     if (!rights.canEdit) {
       if (isAuthor && facts.locked) throw new ForbiddenException('El tema está cerrado: ya no se puede editar');
       throw new ForbiddenException('Solo puedes editar tus propios mensajes');
     }
-    const post = await updatePostBody(this.pool, viewer.communityId, postId, input.body);
+    const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
+    const post = await updatePostBody(this.pool, viewer.communityId, postId, clean.body, clean.hasScripts);
     if (!post) throw new ConflictException('El mensaje ya está borrado');
     return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }) };
   }
@@ -346,7 +362,8 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
-    const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...input });
+    const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
+    const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...clean });
     if (result.ok) {
       const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
         authorId: result.post.authorId,

@@ -116,6 +116,8 @@ export interface Post {
   deletedAt: string | null;
   /** Si abre el tema: borrarlo borra el tema entero. */
   isFirst: boolean;
+  /** Si lleva scripts (por enlace): se muestra en una caja aislada. */
+  hasScripts?: boolean;
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
@@ -168,6 +170,7 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
   { key: 'category.create', label: 'Crear categorías', communityOnly: true },
   { key: 'category.delete', label: 'Borrar categorías', communityOnly: false },
   { key: 'groups.manage', label: 'Gestionar grupos', communityOnly: true },
+  { key: 'post.scripts', label: 'Scripts en mensajes (aislados)', communityOnly: false },
   { key: 'access.manage', label: 'Gestionar permisos y acceso', communityOnly: true },
 ];
 

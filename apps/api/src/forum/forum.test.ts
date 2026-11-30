@@ -39,8 +39,8 @@ test('esquemas: recortan espacios y rechazan lo vacío o demasiado largo', () =>
   assert.equal(createCategorySchema.safeParse({ name: 'x'.repeat(101) }).success, false);
   assert.equal(createTopicSchema.safeParse({ title: 'x'.repeat(201), body: 'ok' }).success, false);
   assert.equal(createTopicSchema.safeParse({ title: 'ok', body: '   ' }).success, false);
-  assert.equal(createPostSchema.safeParse({ body: 'x'.repeat(50_001) }).success, false);
-  assert.equal(createPostSchema.safeParse({ body: 'x'.repeat(50_000) }).success, true);
+  assert.equal(createPostSchema.safeParse({ body: 'x'.repeat(100_001) }).success, false);
+  assert.equal(createPostSchema.safeParse({ body: 'x'.repeat(100_000) }).success, true);
 });
 
 test('esquemas: los cambios deben traer al menos un campo y los ids deben ser uuid', () => {
@@ -385,6 +385,7 @@ test('servicio: quien no es miembro de la comunidad no puede escribir aunque lle
 // ---------- Permisos, grupos y secretos de punta a punta ----------
 
 const FORBIDDEN = (e: unknown) => e instanceof ForbiddenException;
+const BAD_REQUEST = (e: unknown) => e instanceof BadRequestException;
 const NOT_FOUND = (e: unknown) => e instanceof NotFoundException;
 
 async function structure(s: Site): Promise<{ categoryId: string; forumId: string }> {
@@ -544,6 +545,42 @@ test('título del tema: su autor mientras esté abierto; moderadores y administr
   await s.controller.updateTopic(admin, topic.id, { isLocked: false });
   await s.controller.updateForum(admin, forumId, { isLocked: true });
   await assert.rejects(s.controller.updateTopic(other, topic.id, { title: 'Foro cerrado' }), FORBIDDEN);
+});
+
+test('HTML en mensajes: se limpia al guardar; los scripts solo con post.scripts y quedan marcados', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const widget = '<script src="https://cdn.ejemplo.es/w.js"></script>';
+
+  // Un miembro: el HTML se limpia y el script desaparece.
+  const { topic, post } = await s.controller.createTopic(member, forumId, {
+    title: 'HTML',
+    body: `<p onclick="robar()" style="display:flex">hola</p>${widget}`,
+  });
+  assert.equal(post.body, '<p style="display:flex">hola</p>');
+  assert.equal(post.hasScripts, false);
+  // Si solo traía cosas prohibidas, queda vacío: 400.
+  await assert.rejects(s.controller.createPost(member, topic.id, { body: `${widget}<p> </p>` }), BAD_REQUEST);
+
+  // El administrador sí conserva el script (enlace https, sin código dentro).
+  const withScript = (await s.controller.createPost(admin, topic.id, { body: `<p>widget</p>${widget}` })).post;
+  assert.equal(withScript.hasScripts, true);
+  assert.match(withScript.body, /<script src="https:\/\/cdn\.ejemplo\.es\/w\.js" async><\/script>/);
+
+  // Con la clave post.scripts, un grupo de confianza también.
+  const { group } = (await s.access.createGroup(admin, { name: 'Confianza' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.setRule(admin, { groupId: group.id, permission: 'post.scripts', allowed: true });
+  const edited = await s.controller.editPost(member, post.id, { body: `<p>ahora sí</p>${widget}` });
+  assert.equal(edited.post.hasScripts, true);
+  // Al quitarse la clave y editar de nuevo, el script se va.
+  await s.access.setRule(admin, { groupId: group.id, permission: 'post.scripts', allowed: false });
+  const again = await s.controller.editPost(member, post.id, { body: `<p>otra vez</p>${widget}` });
+  assert.equal(again.post.hasScripts, false);
+  assert.equal(again.post.body, '<p>otra vez</p>');
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

@@ -45,13 +45,16 @@ export const updateForumSchema = z
 
 const topicTitle = z.string().trim().min(1, 'El título es obligatorio').max(200, 'Máximo 200 caracteres');
 
+/** HTML del mensaje tal como llega del editor; el servidor lo limpia antes de guardarlo (post-html.ts). */
+const postBody = z.string().trim().min(1, 'El mensaje es obligatorio').max(100_000, 'Máximo 100.000 caracteres');
+
 export const createTopicSchema = z.object({
   title: topicTitle,
-  body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
+  body: postBody,
 });
 
 export const createPostSchema = z.object({
-  body: z.string().trim().min(1, 'El mensaje es obligatorio').max(50_000, 'Máximo 50.000 caracteres'),
+  body: postBody,
 });
 
 /**

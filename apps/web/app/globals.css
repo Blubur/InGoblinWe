@@ -913,6 +913,130 @@ main.auth {
   overflow-wrap: anywhere;
 }
 
+.post-html {
+  position: relative;
+  overflow: hidden;
+  contain: paint;
+  overflow-wrap: anywhere;
+}
+
+.post-html > :first-child {
+  margin-top: 0;
+}
+
+.post-html > :last-child {
+  margin-bottom: 0;
+}
+
+.post-html img {
+  max-width: 100%;
+  height: auto;
+}
+
+.post-html blockquote {
+  margin: 8px 0;
+  padding: 6px 14px;
+  border-left: 4px solid var(--sage-line);
+  background: var(--sage);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.post-html pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #f3efe6;
+}
+
+.post-html table {
+  border-collapse: collapse;
+}
+
+.post-html td,
+.post-html th {
+  padding: 4px 8px;
+  border: 1px solid var(--sage-line);
+}
+
+.post-frame iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.post-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.editor-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.editor-tabs .tab {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  border: 1px solid var(--sage-line);
+  font-size: 0.85rem;
+  box-shadow: none;
+}
+
+.editor-tabs .tab.active {
+  background: var(--moss);
+  color: #ffffff;
+  border-color: var(--moss);
+}
+
+.html-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .html-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.code-editor {
+  min-height: 260px;
+  max-height: 640px;
+  overflow: auto;
+  border: 1px solid var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  font-size: 0.85rem;
+}
+
+.code-editor .cm-editor {
+  min-height: 260px;
+}
+
+.html-preview {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px;
+  border: 1px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.form .field > span {
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
 .post-actions {
   margin-top: 12px;
   justify-content: flex-end;
