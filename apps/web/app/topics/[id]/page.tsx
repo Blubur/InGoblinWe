@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AccessSelect } from '../../../components/AccessSelect';
 import { Avatar } from '../../../components/Avatar';
 import { PostBody } from '../../../components/PostBody';
+import { CopyLink } from '../../../components/CopyLink';
 import { PostEditor } from '../../../components/PostEditor';
 import { quoteHtml } from '../../../lib/quote';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
@@ -55,13 +56,24 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     };
   }, [topicId]);
 
-  // Los enlaces de las citas llevan #post-<id>: al cargar, se baja hasta ese mensaje.
+  // El enlace propio de un mensaje es /topics/<tema>#post-<id> (también el de las citas): al
+  // cargar, se piden más páginas hasta encontrarlo y se baja hasta él.
   const scrolledToHash = useRef(false);
+  const pagesForHash = useRef(0);
   useEffect(() => {
     if (scrolledToHash.current || posts.length === 0 || !window.location.hash.startsWith('#post-')) return;
-    scrolledToHash.current = true;
-    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [posts]);
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target) {
+      scrolledToHash.current = true;
+      target.scrollIntoView({ block: 'start' });
+    } else if (hasMore && !loadingMore && pagesForHash.current < 50) {
+      pagesForHash.current += 1;
+      void loadMore();
+    } else if (!hasMore) {
+      scrolledToHash.current = true; // El mensaje ya no existe (o no se puede ver).
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posts, hasMore, loadingMore]);
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true);
@@ -190,6 +202,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           {topic.title}
           {topic.isPinned && <span className="badge active">fijado</span>}
           {topic.isLocked && <span className="badge suspended">cerrado</span>}
+          <CopyLink path={`/topics/${topic.id}`} label="Copiar el enlace del tema" />
         </h2>
       )}
       {(topic.canLock || topic.canEditTitle) && !editingTitle && (
@@ -335,6 +348,7 @@ function PostCard({
         <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <strong>{author}</strong> · {formatDate(post.createdAt)}
         {post.editedAt && <span title={`Editado el ${formatDate(post.editedAt)}`}> · editado</span>}
+        <CopyLink path={`/topics/${post.topicId}#post-${post.id}`} label="Copiar el enlace del mensaje" />
       </p>
       {editing ? (
         <form className="form" onSubmit={save}>

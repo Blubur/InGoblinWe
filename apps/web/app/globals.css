@@ -1086,6 +1086,42 @@ main.auth {
   font-weight: 700;
 }
 
+.copy-link {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.page-title .copy-link {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.copy-link:hover,
+.copy-link:focus-visible {
+  background: var(--sage);
+  color: var(--moss-d);
+}
+
+.copy-link.copied {
+  color: var(--ok-ink);
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+.post:target {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
 .post-actions {
   margin-top: 12px;
   justify-content: flex-end;
