@@ -147,6 +147,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       <h2>Responder</h2>
       {topic.isLocked || forum?.isLocked ? (
         <p className="notice">Este tema está cerrado: no admite respuestas.</p>
+      ) : topic.canReply === false ? (
+        <p className="notice">No tienes permiso para responder en este tema.</p>
       ) : (
         <form className="card form" onSubmit={reply}>
           <label>

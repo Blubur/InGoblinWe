@@ -72,6 +72,8 @@ export interface Forum {
   isLocked: boolean;
   topicCount: number;
   accessible: boolean;
+  /** Si el usuario puede crear temas en este foro (la API lo vuelve a comprobar al crear). */
+  canCreateTopic?: boolean;
   access?: AccessMode;
   visibility?: VisibilityMode;
 }
@@ -87,6 +89,8 @@ export interface Topic {
   replyCount: number;
   lastPostAt: string;
   createdAt: string;
+  /** Solo en GET /topics/:id: si el usuario puede responder (la API lo vuelve a comprobar al responder). */
+  canReply?: boolean;
   access?: AccessMode;
   visibility?: VisibilityMode;
 }

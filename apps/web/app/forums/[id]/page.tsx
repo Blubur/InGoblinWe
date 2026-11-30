@@ -156,6 +156,8 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
       <h2>Nuevo tema</h2>
       {forum?.isLocked ? (
         <p className="notice">Este foro está bloqueado: no se pueden crear temas.</p>
+      ) : forum?.canCreateTopic === false ? (
+        <p className="notice">No tienes permiso para crear temas en este foro.</p>
       ) : (
         <form className="card form" onSubmit={createTopic}>
           <label>

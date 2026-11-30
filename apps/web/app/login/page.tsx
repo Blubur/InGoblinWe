@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { useCommunityName } from '../../components/useCommunityName';
+import { useRedirectIfSignedIn } from '../../components/useRedirectIfSignedIn';
 import { api, setCsrfToken, type Me } from '../../lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
   const communityName = useCommunityName();
+  useRedirectIfSignedIn();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | undefined>();

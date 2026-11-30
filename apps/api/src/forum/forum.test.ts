@@ -544,3 +544,31 @@ test('aislamiento: reglas, grupos y acceso de una comunidad no existen para la o
   // El foro de B sigue intacto.
   assert.equal((await b.controller.listForums(b.as('member'))).forums[0]?.visibility, 'visible');
 });
+
+test('canCreateTopic y canReply: reflejan las reglas para que la web oculte los formularios', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const { topic } = await s.controller.createTopic(admin, forumId, { title: 'Ronda', body: 'Texto' });
+  type Flags = { forums: { id: string; canCreateTopic: boolean }[] };
+  const createFlag = async (role: 'admin' | 'member' | 'other') =>
+    ((await s.controller.listForums(s.as(role))) as Flags).forums.find((f) => f.id === forumId)?.canCreateTopic;
+
+  // Sin reglas, un miembro puede crear temas y responder.
+  assert.equal(await createFlag('member'), true);
+  assert.equal((await s.controller.getTopic(s.as('member'), topic.id)).topic.canReply, true);
+
+  // Negar a una persona solo le afecta a ella; el administrador siempre puede.
+  await s.access.setRule(admin, { userId: s.memberId, forumId, permission: 'forum.create_topic', allowed: false });
+  await s.access.setRule(admin, { userId: s.memberId, forumId, permission: 'forum.reply', allowed: false });
+  assert.equal(await createFlag('member'), false);
+  assert.equal((await s.controller.getTopic(s.as('member'), topic.id)).topic.canReply, false);
+  assert.equal(await createFlag('other'), true);
+  assert.equal(await createFlag('admin'), true);
+  assert.equal((await s.controller.getTopic(admin, topic.id)).topic.canReply, true);
+
+  // En un foro privado y visible no se puede crear nada aunque aparezca listado.
+  await s.access.setForumAccess(admin, forumId, { access: 'private', visibility: 'visible' });
+  assert.equal(await createFlag('other'), false);
+});

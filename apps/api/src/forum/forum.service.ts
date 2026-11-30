@@ -83,15 +83,18 @@ export class ForumService {
 
   // ---------- Foros y subforos ----------
 
-  async listForums(viewer: Viewer): Promise<(Forum & { accessible: boolean })[]> {
+  /** canCreateTopic dice a la web si debe ofrecer el formulario de tema nuevo (la API lo comprueba igual al crear). */
+  async listForums(viewer: Viewer): Promise<(Forum & { accessible: boolean; canCreateTopic: boolean })[]> {
     const resolver = await resolverFor(this.pool, viewer);
     // Los temas secretos no cuentan en el número de temas de los foros.
     const excludeTopicIds = await listUnlistedTopicIds(this.pool, viewer.communityId, resolver);
     const forums = await listForums(this.pool, viewer.communityId, { excludeTopicIds });
-    const result: (Forum & { accessible: boolean })[] = [];
+    const result: (Forum & { accessible: boolean; canCreateTopic: boolean })[] = [];
     for (const forum of forums) {
       const access = resolver.forumAccess(forum.id);
-      if (access?.listed) result.push({ ...forum, accessible: access.allowed });
+      if (!access?.listed) continue;
+      const canCreateTopic = access.allowed && resolver.can('forum.create_topic', { forumId: forum.id });
+      result.push({ ...forum, accessible: access.allowed, canCreateTopic });
     }
     return result;
   }
@@ -162,12 +165,13 @@ export class ForumService {
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
 
-  async getTopic(viewer: Viewer, topicId: string): Promise<Topic> {
+  /** canReply dice a la web si debe ofrecer el formulario de respuesta (la API lo comprueba igual al responder). */
+  async getTopic(viewer: Viewer, topicId: string): Promise<Topic & { canReply: boolean }> {
     const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    return topic;
+    return { ...topic, canReply: resolver.can('forum.reply', { topic }) };
   }
 
   async listPosts(viewer: Viewer, topicId: string, page: PageOptions): Promise<Post[]> {
