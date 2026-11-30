@@ -15,6 +15,13 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  findFirstUnreadPostId,
+  findPostPosition,
+  listPostRevisions,
+  listUnreadTopicIds,
+  markAllRead,
+  markTopicRead,
+  type PostRevision,
   updateTopic,
   softDeletePost,
   updateCategory,
@@ -46,6 +53,12 @@ export type PostView = Post & { canEdit: boolean; canDelete: boolean };
 
 /** Tema tal como lo ve quien pregunta: si puede responder, fijarlo y cerrarlo, y cambiar su título. */
 export type TopicView = Topic & { canReply: boolean; canLock: boolean; canEditTitle: boolean };
+
+/** Tema abierto (GET /topics/:id): además, cuántos mensajes tiene y el primero sin leer. */
+export type TopicDetail = TopicView & { postCount: number; firstUnreadPostId: string | null };
+
+/** Tema en el listado de un foro: si tiene mensajes sin leer para quien mira. */
+export type TopicListItem = Topic & { unread: boolean };
 
 export type DeletePostResult = { deleted: 'post'; post: PostView } | { deleted: 'topic'; forumId: string };
 
@@ -212,12 +225,64 @@ export class ForumService {
 
   // ---------- Temas ----------
 
-  async listTopics(viewer: Viewer, forumId: string, page: PageOptions): Promise<Topic[]> {
+  async listTopics(viewer: Viewer, forumId: string, page: PageOptions): Promise<TopicListItem[]> {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     if (!(await findForum(this.pool, viewer.communityId, forumId))) throw new NotFoundException('El foro no existe');
     const excludeTopicIds = await listUnlistedTopicIds(this.pool, viewer.communityId, resolver);
-    return listTopics(this.pool, viewer.communityId, forumId, { ...page, excludeTopicIds });
+    const topics = await listTopics(this.pool, viewer.communityId, forumId, { ...page, excludeTopicIds });
+    const unread = await listUnreadTopicIds(
+      this.pool,
+      viewer.communityId,
+      viewer.userId,
+      topics.map((topic) => topic.id),
+    );
+    return topics.map((topic) => ({ ...topic, unread: unread.has(topic.id) }));
+  }
+
+  // ---------- Leídos ----------
+
+  /** Marca el tema como leído hasta ese mensaje (el último que la web ha mostrado). */
+  async markRead(viewer: Viewer, topicId: string, postId: string): Promise<void> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, postId);
+  }
+
+  async markAllRead(viewer: Viewer): Promise<void> {
+    await markAllRead(this.pool, viewer.communityId, viewer.userId);
+  }
+
+  /** Dónde está un mensaje (tema y cuántos tiene delante), para abrir su página desde un enlace. */
+  async postPosition(viewer: Viewer, postId: string): Promise<{ topicId: string; index: number }> {
+    const position = await findPostPosition(this.pool, viewer.communityId, postId);
+    if (!position) throw new NotFoundException('El mensaje no existe');
+    const topic = await findTopic(this.pool, viewer.communityId, position.topicId);
+    if (!topic) throw new NotFoundException('El mensaje no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El mensaje no existe');
+    return position;
+  }
+
+  /**
+   * Versiones anteriores de un mensaje. Las ven su autor, los moderadores (forum.delete o
+   * forum.lock) y los administradores.
+   */
+  async postRevisions(viewer: Viewer, postId: string): Promise<PostRevision[]> {
+    const context = await findPostContext(this.pool, viewer.communityId, postId);
+    if (!context) throw new NotFoundException('El mensaje no existe');
+    const topic = await findTopic(this.pool, viewer.communityId, context.topicId);
+    if (!topic) throw new NotFoundException('El mensaje no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El mensaje no existe');
+    const isAuthor = context.authorId !== null && context.authorId === viewer.userId;
+    requirePermission(
+      isAuthor || isModerator(viewer, resolver, topic) || resolver.can('forum.lock', { topic }),
+      'Solo el autor y los moderadores ven el historial de un mensaje',
+    );
+    return listPostRevisions(this.pool, viewer.communityId, postId);
   }
 
   async createTopic(
@@ -235,7 +300,10 @@ export class ForumService {
       title: input.title,
       ...clean,
     });
-    if (result.ok) return { topic: result.topic, post: result.post };
+    if (result.ok) {
+      await markTopicRead(this.pool, viewer.communityId, viewer.userId, result.topic.id, result.post.id);
+      return { topic: result.topic, post: result.post };
+    }
     if (result.reason === 'forum_not_found') throw new NotFoundException('El foro no existe');
     if (result.reason === 'forum_locked') throw new ForbiddenException('El foro está bloqueado');
     throw new ForbiddenException('No perteneces a esta comunidad');
@@ -245,12 +313,17 @@ export class ForumService {
    * canReply dice a la web si debe ofrecer el formulario de respuesta y canLock si debe ofrecer
    * fijar y cerrar (la API lo vuelve a comprobar en cada caso).
    */
-  async getTopic(viewer: Viewer, topicId: string): Promise<TopicView> {
+  async getTopic(viewer: Viewer, topicId: string): Promise<TopicDetail> {
     const topic = await findTopic(this.pool, viewer.communityId, topicId);
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    return topicView(viewer, topic, resolver, await this.forumLocked(viewer, topic));
+    const [forumLocked, firstUnreadPostId] = await Promise.all([
+      this.forumLocked(viewer, topic),
+      findFirstUnreadPostId(this.pool, viewer.communityId, viewer.userId, topicId),
+    ]);
+    // reply_count no baja al borrar (queda el hueco), así que el total de mensajes es reply_count + 1.
+    return { ...topicView(viewer, topic, resolver, forumLocked), postCount: topic.replyCount + 1, firstUnreadPostId };
   }
 
   private async forumLocked(viewer: Viewer, topic: Topic): Promise<boolean> {
@@ -333,7 +406,7 @@ export class ForumService {
       throw new ForbiddenException('Solo puedes editar tus propios mensajes');
     }
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
-    const post = await updatePostBody(this.pool, viewer.communityId, postId, clean.body, clean.hasScripts);
+    const post = await updatePostBody(this.pool, viewer.communityId, postId, clean.body, clean.hasScripts, viewer.userId);
     if (!post) throw new ConflictException('El mensaje ya está borrado');
     return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }) };
   }
@@ -365,6 +438,7 @@ export class ForumService {
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
     const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...clean });
     if (result.ok) {
+      await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, result.post.id);
       const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
         authorId: result.post.authorId,
         isFirst: result.post.isFirst,

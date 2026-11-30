@@ -8,6 +8,10 @@ import { CommunityShell, type Session } from '../../../components/CommunityShell
 import { api, type Forum, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
 import { PostEditor } from '../../../components/PostEditor';
+import { DraftNotice, useDraft } from '../../../components/useDraft';
+
+/** Mensajes por página dentro de un tema (igual que en la página del tema). */
+const POSTS_PER_PAGE = 20;
 
 const PAGE = 30;
 
@@ -28,6 +32,16 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
   const [body, setBody] = useState('');
   const [formError, setFormError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const titleDraft = useDraft(`new-topic-title:${forumId}`, title, setTitle);
+  const bodyDraft = useDraft(`new-topic:${forumId}`, body, setBody);
+  const [markingRead, setMarkingRead] = useState(false);
+
+  async function markAllRead() {
+    setMarkingRead(true);
+    const result = await api('/read-all', { method: 'POST' });
+    setMarkingRead(false);
+    if (result.ok) setTopics((current) => current.map((topic) => ({ ...topic, unread: false })));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +80,8 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
       setBusy(false);
       return setFormError(result.message);
     }
+    titleDraft.clear();
+    bodyDraft.clear();
     router.push(`/topics/${result.data.topic.id}`);
   }
 
@@ -119,21 +135,44 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         </p>
       )}
 
+      {topics.some((topic) => topic.unread) && (
+        <p>
+          <button type="button" className="secondary small" disabled={markingRead} onClick={markAllRead}>
+            Marcar todo como leído
+          </button>
+        </p>
+      )}
       <div className="card forum-card">
         {topics.length === 0 ? (
           <p className="notice">Todavía no hay temas. Crea el primero.</p>
         ) : (
           <ul className="forum-list">
             {topics.map((topic) => (
-              <li key={topic.id} className="forum-row">
+              <li key={topic.id} className={topic.unread ? 'forum-row unread' : 'forum-row'}>
                 <div>
-                  <Link href={`/topics/${topic.id}`}>{topic.title}</Link>
+                  {topic.unread && <span className="unread-dot" title="Mensajes sin leer" aria-label="Mensajes sin leer" />}
+                  <Link href={`/topics/${topic.id}`} className="topic-title">
+                    {topic.title}
+                  </Link>
                   {topic.isPinned && <span className="badge active">fijado</span>}
                   {topic.isLocked && <span className="badge suspended">cerrado</span>}
+                  {topic.unread && (
+                    <Link href={`/topics/${topic.id}?primer-no-leido`} className="badge new">
+                      nuevo · ir al primero sin leer
+                    </Link>
+                  )}
                   <p className="muted">
                     por{' '}
                     {topic.authorId ? <Link href={`/users/${topic.authorId}`}>{authorLabel(topic.authorName)}</Link> : authorLabel(topic.authorName)}{' '}
                     · {formatDate(topic.createdAt)}
+                    {topic.replyCount + 1 > POSTS_PER_PAGE && (
+                      <>
+                        {' · '}
+                        <Link href={`/topics/${topic.id}?pagina=${Math.ceil((topic.replyCount + 1) / POSTS_PER_PAGE)}`}>
+                          última página
+                        </Link>
+                      </>
+                    )}
                   </p>
                 </div>
                 <span className="muted count">
@@ -169,6 +208,16 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
             <span>Mensaje</span>
             <PostEditor value={body} onChange={setBody} disabled={busy} />
           </div>
+          <DraftNotice
+            draft={{
+              ...bodyDraft,
+              restored: bodyDraft.restored || titleDraft.restored,
+              discard: () => {
+                titleDraft.discard();
+                bodyDraft.discard();
+              },
+            }}
+          />
           {formError && <p className="error">{formError}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Publicando…' : 'Publicar tema'}

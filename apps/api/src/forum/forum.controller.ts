@@ -23,6 +23,7 @@ import {
   createPostSchema,
   createTopicSchema,
   idSchema,
+  markReadSchema,
   pageSchema,
   updateCategorySchema,
   updateForumSchema,
@@ -135,7 +136,34 @@ export class ForumController {
     return { topic: await this.forum.updateTopic(viewer, parse(idSchema, id), parse(updateTopicSchema, body)) };
   }
 
+  /** Leído hasta ese mensaje ({ postId }): la web lo llama con el último mensaje que muestra. */
+  @Post('topics/:id/read')
+  @HttpCode(204)
+  async markRead(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    const viewer = requireViewer(req);
+    await this.forum.markRead(viewer, parse(idSchema, id), parse(markReadSchema, body).postId);
+  }
+
+  /** Marcar como leído todo lo de la comunidad. */
+  @Post('read-all')
+  @HttpCode(204)
+  async markAllRead(@Req() req: AuthRequest): Promise<void> {
+    await this.forum.markAllRead(requireViewer(req));
+  }
+
   // ---------- Mensajes ----------
+
+  /** Tema de un mensaje y cuántos tiene delante (para abrir su página desde un enlace). */
+  @Get('posts/:id/position')
+  async postPosition(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.forum.postPosition(requireViewer(req), parse(idSchema, id));
+  }
+
+  /** Versiones anteriores de un mensaje (autor, moderadores y administradores). */
+  @Get('posts/:id/revisions')
+  async postRevisions(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { revisions: await this.forum.postRevisions(requireViewer(req), parse(idSchema, id)) };
+  }
 
   @Get('topics/:id/posts')
   async listPosts(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {

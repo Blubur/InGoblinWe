@@ -9,6 +9,9 @@ import { PostBody } from '../../../components/PostBody';
 import { CopyLink } from '../../../components/CopyLink';
 import { PostEditor } from '../../../components/PostEditor';
 import { quoteHtml } from '../../../lib/quote';
+import { Pager } from '../../../components/Pager';
+import { DraftNotice, useDraft } from '../../../components/useDraft';
+import { PostHistory } from '../../../components/PostHistory';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -25,81 +28,91 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [topic, setTopic] = useState<Topic | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState<string | undefined>();
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(false);
 
   const [body, setBody] = useState('');
   const replyForm = useRef<HTMLFormElement>(null);
   const [formError, setFormError] = useState<string | undefined>();
-  const [sent, setSent] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const draft = useDraft(`reply:${topicId}`, body, setBody);
 
+  /** Carga una página de mensajes, la marca como leída y deja la URL con ?pagina= y el #post- si lo hay. */
+  const loadPage = useCallback(
+    async (number: number, hash = '') => {
+      setLoadingPage(true);
+      const result = await api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${PAGE}&offset=${(number - 1) * PAGE}`);
+      setLoadingPage(false);
+      if (!result.ok) return setError(result.message);
+      setPosts(result.data.posts);
+      setPage(number);
+      const url = `/topics/${topicId}${number > 1 ? `?pagina=${number}` : ''}${hash}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== url) {
+        window.history.replaceState(window.history.state, '', url);
+      }
+      const last = result.data.posts[result.data.posts.length - 1];
+      if (last) void api(`/topics/${topicId}/read`, { method: 'POST', body: { postId: last.id } });
+      // Baja hasta el mensaje del enlace, o al principio de la página.
+      window.requestAnimationFrame(() => {
+        const target = hash ? document.getElementById(hash.slice(1)) : null;
+        if (target) target.scrollIntoView({ block: 'start' });
+        else if (number > 1 || hash) window.scrollTo({ top: 0 });
+      });
+    },
+    [topicId],
+  );
+
+  /** Página en la que está un mensaje (según cuántos tiene delante). */
+  async function pageOfPost(postId: string): Promise<number | null> {
+    const position = await api<{ topicId: string; index: number }>(`/posts/${postId}/position`);
+    if (!position.ok || position.data.topicId !== topicId) return null;
+    return Math.floor(position.data.index / PAGE) + 1;
+  }
+
+  // Al entrar: el mensaje del enlace (#post-<id>), el primero sin leer (?primer-no-leido), la
+  // página pedida (?pagina=N) o la primera.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [t, list, page] = await Promise.all([
-        api<{ topic: Topic }>(`/topics/${topicId}`),
-        api<{ forums: Forum[] }>('/forums'),
-        api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${PAGE}`),
-      ]);
+      const [t, list] = await Promise.all([api<{ topic: Topic }>(`/topics/${topicId}`), api<{ forums: Forum[] }>('/forums')]);
       if (cancelled) return;
       if (!t.ok) return setError(t.message);
-      if (!page.ok) return setError(page.message);
       setTopic(t.data.topic);
       if (list.ok) setForums(list.data.forums);
-      setPosts(page.data.posts);
-      setHasMore(page.data.posts.length === PAGE);
+      const params = new URLSearchParams(window.location.search);
+      let hash = window.location.hash.startsWith('#post-') ? window.location.hash : '';
+      if (!hash && params.has('primer-no-leido') && t.data.topic.firstUnreadPostId) {
+        hash = `#post-${t.data.topic.firstUnreadPostId}`;
+      }
+      let number = Math.max(1, Number.parseInt(params.get('pagina') ?? '1', 10) || 1);
+      if (hash) number = (await pageOfPost(hash.slice('#post-'.length))) ?? number;
+      if (!cancelled) await loadPage(number, hash);
     })();
     return () => {
       cancelled = true;
     };
-  }, [topicId]);
-
-  // El enlace propio de un mensaje es /topics/<tema>#post-<id> (también el de las citas): al
-  // cargar, se piden más páginas hasta encontrarlo y se baja hasta él.
-  const scrolledToHash = useRef(false);
-  const pagesForHash = useRef(0);
-  useEffect(() => {
-    if (scrolledToHash.current || posts.length === 0 || !window.location.hash.startsWith('#post-')) return;
-    const target = document.getElementById(window.location.hash.slice(1));
-    if (target) {
-      scrolledToHash.current = true;
-      target.scrollIntoView({ block: 'start' });
-    } else if (hasMore && !loadingMore && pagesForHash.current < 50) {
-      pagesForHash.current += 1;
-      void loadMore();
-    } else if (!hasMore) {
-      scrolledToHash.current = true; // El mensaje ya no existe (o no se puede ver).
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [posts, hasMore, loadingMore]);
+  }, [topicId, loadPage]);
 
-  const loadMore = useCallback(async () => {
-    setLoadingMore(true);
-    const page = await api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${PAGE}&offset=${posts.length}`);
-    setLoadingMore(false);
-    if (!page.ok) return setError(page.message);
-    setPosts((current) => [...current, ...page.data.posts]);
-    setHasMore(page.data.posts.length === PAGE);
-  }, [topicId, posts.length]);
+  const postCount = topic?.postCount ?? (topic ? topic.replyCount + 1 : 0);
+  const totalPages = Math.max(1, Math.ceil(postCount / PAGE));
 
   async function reply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setFormError(undefined);
-    setSent(undefined);
     const result = await api<{ post: Post }>(`/topics/${topicId}/posts`, { method: 'POST', body: { body } });
     setBusy(false);
     if (!result.ok) return setFormError(result.message);
+    draft.clear();
     setBody('');
-    setTopic((current) => (current ? { ...current, replyCount: current.replyCount + 1 } : current));
-    if (hasMore) {
-      // Aún hay mensajes sin cargar: el nuevo irá al final, cuando se lleguen a cargar.
-      setSent('Respuesta publicada. Aparecerá al final del tema.');
-    } else {
-      setPosts((current) => [...current, result.data.post]);
-    }
+    const newCount = postCount + 1;
+    setTopic((current) =>
+      current ? { ...current, replyCount: current.replyCount + 1, postCount: newCount } : current,
+    );
+    // Se va a la última página, al mensaje recién publicado.
+    await loadPage(Math.ceil(newCount / PAGE), `#post-${result.data.post.id}`);
   }
 
   const [modBusy, setModBusy] = useState(false);
@@ -129,10 +142,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       return setModError(result.message);
     }
     setTopic((current) => ({ ...current, ...result.data.topic }));
-    if (changes.isLocked !== undefined) {
-      const page = await api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${Math.max(posts.length, PAGE)}`);
-      if (page.ok) setPosts(page.data.posts);
-    }
+    if (changes.isLocked !== undefined) await loadPage(page);
     setModBusy(false);
   }
 
@@ -246,22 +256,18 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </p>
       )}
 
+      <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n)} />
       {posts.map((post) => (
         <PostCard
           key={post.id}
           post={post}
+          canSeeHistory={post.authorId === session.id || Boolean(post.canDelete) || Boolean(topic.canLock)}
           onQuote={canWrite ? quote : undefined}
           onChanged={(updated) => setPosts((current) => current.map((p) => (p.id === updated.id ? updated : p)))}
           onTopicDeleted={(forumId) => router.push(`/forums/${forumId}`)}
         />
       ))}
-      {hasMore && (
-        <p>
-          <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
-            {loadingMore ? 'Cargando…' : 'Cargar más mensajes'}
-          </button>
-        </p>
-      )}
+      <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n)} />
 
       <h2 id="responder">Responder</h2>
       {topic.isLocked || forum?.isLocked ? (
@@ -274,8 +280,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
             <span>Mensaje</span>
             <PostEditor value={body} onChange={setBody} disabled={busy} />
           </div>
+          <DraftNotice draft={draft} />
           {formError && <p className="error">{formError}</p>}
-          {sent && <p className="success">{sent}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Publicando…' : 'Responder'}
           </button>
@@ -288,11 +294,14 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 /** Un mensaje: texto, o editor si se está editando, o el hueco si está borrado. */
 function PostCard({
   post,
+  canSeeHistory,
   onQuote,
   onChanged,
   onTopicDeleted,
 }: {
   post: Post;
+  /** Autor, moderadores y administradores: «editado» abre las versiones anteriores. */
+  canSeeHistory: boolean;
   /** Si se puede responder: añade el mensaje citado a la respuesta. */
   onQuote?: (post: Post) => void;
   onChanged: (post: Post) => void;
@@ -302,12 +311,15 @@ function PostCard({
   const [draft, setDraft] = useState(post.body);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Borrador de la edición: solo mientras se está editando.
+  const editDraft = useDraft(editing ? `edit:${post.id}` : null, draft, setDraft);
 
   const author = post.authorId ? <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName);
 
   if (post.deletedAt) {
     return (
-      <article className="card post post-deleted">
+      <article className="card post post-deleted" id={`post-${post.id}`}>
         <p className="post-meta">
           <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
           <strong>{author}</strong> · {formatDate(post.createdAt)}
@@ -324,7 +336,9 @@ function PostCard({
     const result = await api<{ post: Post }>(`/posts/${post.id}`, { method: 'PATCH', body: { body: draft } });
     setBusy(false);
     if (!result.ok) return setError(result.message);
+    editDraft.clear();
     setEditing(false);
+    setHistoryOpen(false);
     onChanged(result.data.post);
   }
 
@@ -347,12 +361,30 @@ function PostCard({
       <p className="post-meta">
         <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <strong>{author}</strong> · {formatDate(post.createdAt)}
-        {post.editedAt && <span title={`Editado el ${formatDate(post.editedAt)}`}> · editado</span>}
+        {post.editedAt &&
+          (canSeeHistory ? (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="link-button"
+                title={`Editado el ${formatDate(post.editedAt)}: ver versiones anteriores`}
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              >
+                editado
+              </button>
+            </>
+          ) : (
+            <span title={`Editado el ${formatDate(post.editedAt)}`}> · editado</span>
+          ))}
         <CopyLink path={`/topics/${post.topicId}#post-${post.id}`} label="Copiar el enlace del mensaje" />
       </p>
+      {historyOpen && <PostHistory postId={post.id} onClose={() => setHistoryOpen(false)} />}
       {editing ? (
         <form className="form" onSubmit={save}>
           <PostEditor value={draft} onChange={setDraft} disabled={busy} />
+          <DraftNotice draft={{ ...editDraft, discard: () => { editDraft.clear(); setDraft(post.body); } }} />
           {error && <p className="error">{error}</p>}
           <div className="row-actions">
             <button type="submit" className="small" disabled={busy}>
@@ -363,6 +395,7 @@ function PostCard({
               className="secondary small"
               disabled={busy}
               onClick={() => {
+                editDraft.clear();
                 setEditing(false);
                 setDraft(post.body);
                 setError(undefined);

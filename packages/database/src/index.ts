@@ -45,6 +45,7 @@ export {
   softDeletePost,
   deleteTopic,
   updateTopic,
+  listPostRevisions,
 } from './topics';
 export type {
   Topic,
@@ -55,6 +56,7 @@ export type {
   UserTopic,
   UserPost,
   PostContext,
+  PostRevision,
 } from './topics';
 export {
   findAccount,
@@ -110,6 +112,7 @@ export {
 } from './sessions';
 export type { ActiveSession, NewSession } from './sessions';
 export { withTransaction } from './transaction';
+export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';
 export type { PoolClient } from 'pg';

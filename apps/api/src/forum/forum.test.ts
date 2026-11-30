@@ -116,6 +116,10 @@ const operations: Operation[] = [
   ['createTopic', (c, r) => c.createTopic(r, ID, { title: 'T', body: 'B' })],
   ['getTopic', (c, r) => c.getTopic(r, ID)],
   ['updateTopic', (c, r) => c.updateTopic(r, ID, { isPinned: true })],
+  ['markRead', (c, r) => c.markRead(r, ID, { postId: ID })],
+  ['markAllRead', (c, r) => c.markAllRead(r)],
+  ['postPosition', (c, r) => c.postPosition(r, ID)],
+  ['postRevisions', (c, r) => c.postRevisions(r, ID)],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -581,6 +585,84 @@ test('HTML en mensajes: se limpia al guardar; los scripts solo con post.scripts 
   const again = await s.controller.editPost(member, post.id, { body: `<p>otra vez</p>${widget}` });
   assert.equal(again.post.hasScripts, false);
   assert.equal(again.post.body, '<p>otra vez</p>');
+});
+
+test('leídos: los temas con mensajes nuevos salen sin leer hasta verlos; «todo leído» los limpia', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const { topic, post: first } = await s.controller.createTopic(admin, forumId, { title: 'Novedades', body: 'uno' });
+  const unreadOf = async () =>
+    Object.fromEntries((await s.controller.listTopics(member, forumId, {})).topics.map((x) => [x.id, x.unread]));
+
+  // Quien lo escribe lo tiene leído; el resto no.
+  assert.equal((await s.controller.listTopics(admin, forumId, {})).topics[0]?.unread, false);
+  assert.deepEqual(await unreadOf(), { [topic.id]: true });
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.firstUnreadPostId, first.id);
+
+  // Al ver el mensaje queda leído; una respuesta nueva lo vuelve a marcar, y apunta a ella.
+  await s.controller.markRead(member, topic.id, { postId: first.id });
+  assert.deepEqual(await unreadOf(), { [topic.id]: false });
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.firstUnreadPostId, null);
+  const { post: second } = await s.controller.createPost(admin, topic.id, { body: 'dos' });
+  await s.controller.createPost(admin, topic.id, { body: 'tres' });
+  assert.deepEqual(await unreadOf(), { [topic.id]: true });
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.firstUnreadPostId, second.id);
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.postCount, 3);
+
+  // Marcar un mensaje anterior no hace retroceder.
+  await s.controller.markRead(member, topic.id, { postId: second.id });
+  await s.controller.markRead(member, topic.id, { postId: first.id });
+  assert.notEqual((await s.controller.getTopic(member, topic.id)).topic.firstUnreadPostId, second.id);
+
+  // «Marcar todo como leído».
+  await s.controller.markAllRead(member);
+  assert.deepEqual(await unreadOf(), { [topic.id]: false });
+  // Un mensaje de otro tema no sirve para marcar este.
+  const { topic: other, post: otherPost } = await s.controller.createTopic(admin, forumId, { title: 'Otro', body: 'x' });
+  await s.controller.markRead(member, topic.id, { postId: otherPost.id });
+  assert.equal((await s.controller.getTopic(member, other.id)).topic.firstUnreadPostId, otherPost.id);
+});
+
+test('posición de un mensaje: su tema y cuántos tiene delante; un secreto da 404', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const { topic } = await s.controller.createTopic(admin, forumId, { title: 'Largo', body: '0' });
+  let last = '';
+  for (let i = 1; i <= 4; i++) last = (await s.controller.createPost(admin, topic.id, { body: String(i) })).post.id;
+  assert.deepEqual(await s.controller.postPosition(s.as('member'), last), { topicId: topic.id, index: 4 });
+  await assert.rejects(s.controller.postPosition(admin, randomUUID()), NOT_FOUND);
+  await s.access.setTopicAccess(admin, topic.id, { access: 'private', visibility: 'secret' });
+  await assert.rejects(s.controller.postPosition(s.as('member'), last), NOT_FOUND);
+});
+
+test('historial de ediciones: guarda la versión anterior; lo ven el autor y los moderadores', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const { topic } = await s.controller.createTopic(admin, forumId, { title: 'T', body: 'abre' });
+  const { post } = await s.controller.createPost(member, topic.id, { body: '<p>primera</p>' });
+  await s.controller.editPost(member, post.id, { body: '<p>segunda</p>' });
+  // Guardar sin cambios no crea versión.
+  await s.controller.editPost(member, post.id, { body: '<p>segunda</p>' });
+  await s.controller.editPost(admin, post.id, { body: '<p>tercera</p>' });
+
+  const { revisions } = await s.controller.postRevisions(member, post.id);
+  assert.deepEqual(revisions.map((r) => r.body), ['<p>segunda</p>', '<p>primera</p>']);
+  assert.deepEqual(revisions.map((r) => r.editedByName?.split(' ')[0]), ['admin', 'miembro']);
+  assert.equal((await s.controller.postRevisions(admin, post.id)).revisions.length, 2);
+  await assert.rejects(s.controller.postRevisions(other, post.id), FORBIDDEN);
+
+  // Al borrar el mensaje se borra también su historial.
+  await s.controller.deletePost(member, post.id);
+  assert.deepEqual((await s.controller.postRevisions(admin, post.id)).revisions, []);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

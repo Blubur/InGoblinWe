@@ -72,6 +72,9 @@ export const updateTopicSchema = z
 /** Editar un mensaje: mismas reglas que al escribirlo. */
 export const updatePostSchema = createPostSchema;
 
+/** Marcar leído hasta un mensaje. */
+export const markReadSchema = z.object({ postId: idSchema });
+
 /** Paginación por query string (?limit=20&offset=40): llega como texto, así que se convierte. */
 export const pageSchema = z.object({
   limit: z.coerce.number().int().min(1, 'limit debe ser al menos 1').max(100, 'limit admite como máximo 100').optional(),

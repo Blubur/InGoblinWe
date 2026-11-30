@@ -290,24 +290,73 @@ async function findPost(db: Queryable, communityId: string, postId: string): Pro
   return result.rows[0] ?? null;
 }
 
-/** Cambia el texto de un mensaje y marca edited_at. null si no existe o está borrado. */
+/**
+ * Cambia el texto de un mensaje y marca edited_at. Antes guarda la versión anterior en el historial
+ * (post_revisions), si el texto cambia. null si no existe o está borrado.
+ */
 export async function updatePostBody(
-  db: Queryable,
+  pool: Pool,
   communityId: string,
   postId: string,
   body: string,
   hasScripts = false,
+  editedBy: string | null = null,
 ): Promise<Post | null> {
-  const result = await db.query(
-    `UPDATE posts SET body = $3, has_scripts = $4, edited_at = now()
-      WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,
-    [communityId, postId, body, hasScripts],
-  );
-  return result.rowCount ? findPost(db, communityId, postId) : null;
+  const changed = await withTransaction(pool, async (client) => {
+    const current = await client.query<{ body: string; hasScripts: boolean }>(
+      `SELECT body, has_scripts AS "hasScripts" FROM posts
+        WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL
+        FOR UPDATE`,
+      [communityId, postId],
+    );
+    const previous = current.rows[0];
+    if (!previous) return false;
+    if (previous.body !== body || previous.hasScripts !== hasScripts) {
+      await client.query(
+        `INSERT INTO post_revisions (community_id, post_id, body, has_scripts, edited_by)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [communityId, postId, previous.body, previous.hasScripts, editedBy],
+      );
+    }
+    await client.query(
+      `UPDATE posts SET body = $3, has_scripts = $4, edited_at = now()
+        WHERE community_id = $1 AND id = $2`,
+      [communityId, postId, body, hasScripts],
+    );
+    return true;
+  });
+  return changed ? findPost(pool, communityId, postId) : null;
 }
 
-/** Deja el mensaje como hueco: vacía el texto y marca deleted_at. null si no existe o ya estaba borrado. */
+export interface PostRevision {
+  id: string;
+  body: string;
+  hasScripts: boolean;
+  /** Quién hizo la edición que dejó atrás esta versión. */
+  editedByName: string | null;
+  /** Cuándo se sustituyó esta versión. */
+  createdAt: Date;
+}
+
+/** Versiones anteriores de un mensaje, de la más reciente a la más antigua. */
+export async function listPostRevisions(db: Queryable, communityId: string, postId: string): Promise<PostRevision[]> {
+  const result = await db.query<PostRevision>(
+    `SELECT r.id, r.body, r.has_scripts AS "hasScripts", u.display_name AS "editedByName", r.created_at AS "createdAt"
+       FROM post_revisions r
+       LEFT JOIN users u ON u.id = r.edited_by
+      WHERE r.community_id = $1 AND r.post_id = $2
+      ORDER BY r.created_at DESC, r.id`,
+    [communityId, postId],
+  );
+  return result.rows;
+}
+
+/**
+ * Deja el mensaje como hueco: vacía el texto, marca deleted_at y borra su historial (lo borrado no
+ * debe poder leerse en versiones anteriores). null si no existe o ya estaba borrado.
+ */
 export async function softDeletePost(db: Queryable, communityId: string, postId: string): Promise<Post | null> {
+  await db.query(`DELETE FROM post_revisions WHERE community_id = $1 AND post_id = $2`, [communityId, postId]);
   const result = await db.query(
     `UPDATE posts SET body = '', has_scripts = false, deleted_at = now()
       WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL`,

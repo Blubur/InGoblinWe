@@ -93,6 +93,12 @@ export interface Topic {
   createdAt: string;
   /** Solo en GET /topics/:id: si el usuario puede responder (la API lo vuelve a comprobar al responder). */
   canReply?: boolean;
+  /** Solo en GET /topics/:id: número total de mensajes (para la paginación). */
+  postCount?: number;
+  /** Solo en GET /topics/:id: el primer mensaje sin leer, o null si está todo leído. */
+  firstUnreadPostId?: string | null;
+  /** Solo en el listado de un foro: si tiene mensajes sin leer. */
+  unread?: boolean;
   /** Solo en GET/PATCH /topics/:id: si puede fijarlo y cerrarlo (administradores y moderadores). */
   canLock?: boolean;
   /** Solo en GET/PATCH /topics/:id: si puede cambiar el título (autor con el tema abierto, moderadores, administradores). */
@@ -121,6 +127,15 @@ export interface Post {
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+}
+
+/** Versión anterior de un mensaje (GET /posts/:id/revisions). */
+export interface PostRevision {
+  id: string;
+  body: string;
+  hasScripts: boolean;
+  editedByName: string | null;
+  createdAt: string;
 }
 
 export type DeletePostResult = { deleted: 'post'; post: Post } | { deleted: 'topic'; forumId: string };
