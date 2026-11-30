@@ -91,6 +91,23 @@ test('HTML de mensajes: hojas de estilo externas por https, para todos, y se mar
   assert.equal(clean('<link href="https://x.es/a.css" rel=" StyleSheet " onload="x" crossorigin>t'), '<link rel="stylesheet" href="https://x.es/a.css" />t');
 });
 
+test('HTML de mensajes: los id se conservan en la caja aislada y llevan prefijo en la página', () => {
+  // Con hoja de estilo (va aislado): tal cual, para que #Food y #Meh funcionen.
+  assert.equal(
+    clean('<link rel="stylesheet" href="https://x.es/a.css"><div id="Food"><div id="Meh">t</div></div>'),
+    '<link rel="stylesheet" href="https://x.es/a.css" /><div id="Food"><div id="Meh">t</div></div>',
+  );
+  // Sin nada que aislar (va en la página): con prefijo.
+  assert.equal(clean('<div id="Food">t</div>'), '<div id="user-content-Food">t</div>');
+  // Un id raro se quita.
+  assert.equal(clean('<div id="1 bad">t</div><p id="">u</p>'), '<div>t</div><p>u</p>');
+  // Los demás cambios siguen aplicándose en la segunda pasada.
+  assert.equal(
+    clean('<a id="x" href="https://e.es">e</a>'),
+    '<a href="https://e.es" target="_blank" rel="nofollow ugc noopener noreferrer" id="user-content-x">e</a>',
+  );
+});
+
 test('HTML de mensajes: vacío si no queda texto ni imágenes', () => {
   assert.equal(cleanPostHtml('<p>&nbsp;</p><p> </p>', false).isEmpty, true);
   assert.equal(cleanPostHtml('<script>x</script>', false).isEmpty, true);

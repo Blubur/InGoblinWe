@@ -98,7 +98,29 @@ const SAFE_STYLE_VALUE =
 
 const allowedStyles = Object.fromEntries(STYLE_PROPERTIES.map((property) => [property, [SAFE_STYLE_VALUE]]));
 
-const GLOBAL_ATTRIBUTES = ['style', 'class', 'title', 'dir', 'lang', 'align'];
+const GLOBAL_ATTRIBUTES = ['style', 'class', 'id', 'title', 'dir', 'lang', 'align'];
+
+/** Un id razonable (las hojas de estilo de códigos de rol los usan mucho: #Food, #Meh…). */
+const SAFE_ID = /^[A-Za-z][\w:.-]{0,63}$/;
+
+/** Prefijo de los id cuando el mensaje se pinta en la propia página (como hace GitHub). */
+export const ID_PREFIX = 'user-content-';
+
+/**
+ * Los id se conservan tal cual dentro de la caja aislada (ahí las hojas de estilo externas los
+ * necesitan). Si el mensaje va en la propia página, llevan prefijo para que no choquen con los de
+ * la web ni puedan sobrescribir variables globales del navegador (DOM clobbering).
+ */
+function idTransform(prefixIds: boolean): sanitizeHtml.IOptions['transformTags'] {
+  return {
+    '*': (tagName, attribs) => {
+      const { id, ...rest } = attribs;
+      if (id === undefined) return { tagName, attribs };
+      if (!SAFE_ID.test(id)) return { tagName, attribs: rest };
+      return { tagName, attribs: { ...rest, id: prefixIds ? `${ID_PREFIX}${id}` : id } };
+    },
+  };
+}
 
 function options(allowScripts: boolean): sanitizeHtml.IOptions {
   return {
@@ -160,9 +182,16 @@ function options(allowScripts: boolean): sanitizeHtml.IOptions {
 /** Limpia el HTML de un mensaje. allowScripts: si quien guarda tiene `post.scripts`. */
 export function cleanPostHtml(input: string, allowScripts: boolean): CleanPost {
   // Por si acaso, el código que quedara dentro de un <script src> se vacía también aquí.
-  const html = sanitizeHtml(input, options(allowScripts))
+  const firstPass = sanitizeHtml(input, options(allowScripts))
     .replace(/<script\b([^>]*)>[\s\S]*?<\/script>/gi, '<script$1></script>')
     .trim();
+  const isolated = /<script\b/i.test(firstPass) || /<link\b/i.test(firstPass);
+  // Segunda pasada solo para los id (sin quitar nada más: el HTML ya está limpio).
+  const html = sanitizeHtml(firstPass, {
+    ...options(allowScripts),
+    transformTags: idTransform(!isolated),
+    exclusiveFilter: undefined,
+  }).replace(/<script\b([^>]*)>[\s\S]*?<\/script>/gi, '<script$1></script>');
   const text = sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
     .replace(/&nbsp;|&#160;| /g, ' ')
     .trim();
