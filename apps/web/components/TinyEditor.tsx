@@ -60,8 +60,8 @@ export default function TinyEditor({
         block_formats: 'Párrafo=p; Título 2=h2; Título 3=h3; Título 4=h4; Código=pre',
         // Todo el HTML pasa: la lista blanca está en el servidor.
         valid_elements: '*[*]',
-        extended_valid_elements: 'script[src|async|defer]',
-        valid_children: '+body[script],+div[script],+p[script]',
+        extended_valid_elements: 'script[src|async|defer],link[href|rel|media]',
+        valid_children: '+body[script|link],+div[script|link],+p[script|link]',
         // Las imágenes van por enlace (alojadas fuera): nada de subir ni pegar imágenes en base64.
         image_uploadtab: false,
         paste_data_images: false,

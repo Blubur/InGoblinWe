@@ -12,6 +12,9 @@ import sanitizeHtml from 'sanitize-html';
  * - Scripts solo por enlace (`<script src="https://…">`), solo para quien tenga `post.scripts`, y la
  *   web los ejecuta dentro de un iframe aislado (sandbox="allow-scripts", sin el origen de la
  *   página). El código escrito dentro de <script> se descarta siempre.
+ * - Hojas de estilo externas por enlace (`<link rel="stylesheet" href="https://…">`), para todos los
+ *   miembros. Un mensaje con alguna se muestra también en el iframe aislado: así el CSS solo afecta
+ *   a ese mensaje y no puede cambiar ni espiar el resto de la página.
  * - Sin vídeos ni iframes, formularios, <style>, <svg>, atributos on… ni esquemas peligrosos.
  */
 
@@ -20,6 +23,8 @@ export interface CleanPost {
   html: string;
   /** Si conserva algún <script src>: la web lo muestra en la caja aislada. */
   hasScripts: boolean;
+  /** Si conserva alguna hoja de estilo externa (<link rel="stylesheet">): también va en la caja aislada. */
+  hasStylesheets: boolean;
   /** Si no queda nada visible (ni texto ni imágenes). */
   isEmpty: boolean;
 }
@@ -35,6 +40,8 @@ const TAGS = [
   // Bloques y medios por enlace
   'section', 'article', 'aside', 'header', 'footer', 'nav', 'main', 'figure', 'figcaption', 'details', 'summary',
   'a', 'img', 'picture', 'center', 'font',
+  // Hojas de estilo externas (solo rel="stylesheet" y https; la web las aísla en un iframe)
+  'link',
 ];
 
 /** Propiedades CSS admitidas en `style`. Quedan fuera las que ejecutan o cargan cosas raras (behavior, -moz-binding…). */
@@ -112,9 +119,10 @@ function options(allowScripts: boolean): sanitizeHtml.IOptions {
       font: ['color', 'size', 'face'],
       table: ['width', 'border', 'cellpadding', 'cellspacing'],
       script: ['src', 'async', 'defer'],
+      link: ['href', 'rel', 'media'],
     },
     allowedSchemes: ['https', 'mailto'],
-    allowedSchemesByTag: { img: ['https'], script: ['https'] },
+    allowedSchemesByTag: { img: ['https'], script: ['https'], link: ['https'] },
     allowedSchemesAppliedToAttributes: ['href', 'src'],
     allowProtocolRelative: false,
     allowedStyles: { '*': allowedStyles },
@@ -122,7 +130,10 @@ function options(allowScripts: boolean): sanitizeHtml.IOptions {
     nonTextTags: ['style', 'textarea', 'option', 'noscript', 'script', 'title', 'iframe', 'svg', 'math'],
     textFilter: (text, tagName) => (tagName === 'script' ? '' : text),
     // Un <script> sin src, o una imagen sin src (el limpiador quita los que no son https), desaparecen enteros.
-    exclusiveFilter: (frame) => (frame.tag === 'script' || frame.tag === 'img') && !frame.attribs.src,
+    // Un <link> que no sea una hoja de estilo https también.
+    exclusiveFilter: (frame) =>
+      ((frame.tag === 'script' || frame.tag === 'img') && !frame.attribs.src) ||
+      (frame.tag === 'link' && (!frame.attribs.href || frame.attribs.rel?.toLowerCase().trim() !== 'stylesheet')),
     transformTags: {
       a: (tagName, attribs) => ({
         tagName,
@@ -132,6 +143,12 @@ function options(allowScripts: boolean): sanitizeHtml.IOptions {
         tagName,
         attribs: { ...attribs, loading: 'lazy', referrerpolicy: 'no-referrer' },
       }),
+      link: (tagName, attribs) => {
+        const kept: Record<string, string> = { rel: (attribs.rel ?? '').toLowerCase().trim() };
+        if (attribs.href) kept.href = attribs.href;
+        if (attribs.media) kept.media = attribs.media;
+        return { tagName, attribs: kept };
+      },
       script: (tagName, attribs) => {
         const kept: Record<string, string> = attribs.src ? { src: attribs.src, async: '' } : {};
         return { tagName, attribs: kept, text: '' };
@@ -150,5 +167,6 @@ export function cleanPostHtml(input: string, allowScripts: boolean): CleanPost {
     .replace(/&nbsp;|&#160;| /g, ' ')
     .trim();
   const hasScripts = /<script\b/i.test(html);
-  return { html, hasScripts, isEmpty: text === '' && !hasScripts && !/<img\b/i.test(html) };
+  const hasStylesheets = /<link\b/i.test(html);
+  return { html, hasScripts, hasStylesheets, isEmpty: text === '' && !hasScripts && !/<img\b/i.test(html) };
 }

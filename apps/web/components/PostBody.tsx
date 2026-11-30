@@ -7,12 +7,17 @@ import { useEffect, useRef, useState } from 'react';
  *
  * - Sin scripts: se pinta dentro de .post-html, que lleva contain: paint y overflow: hidden, así que
  *   nada (ni un position: fixed) puede salirse del mensaje.
+ * - Con hojas de estilo externas (<link rel="stylesheet">): en un iframe aislado sin scripts del
+ *   mensaje, para que su CSS solo afecte al mensaje.
  * - Con scripts (<script src="https://…">, solo quien tiene post.scripts): se pinta en un iframe con
  *   sandbox="allow-scripts" y SIN allow-same-origin. El script corre en un origen opaco: no ve la
  *   sesión, no puede llamar a la API ni tocar esta página. Solo puede decirnos su altura.
  */
 export function PostBody({ html, hasScripts }: { html: string; hasScripts?: boolean }) {
   if (hasScripts) return <SandboxedHtml html={html} allowScripts />;
+  // Con hojas de estilo externas (<link rel="stylesheet">, ya filtradas por la API) también va
+  // aislado: así su CSS solo afecta a este mensaje y no a la página.
+  if (/<link\b/i.test(html)) return <SandboxedHtml html={html} />;
   // eslint-disable-next-line react/no-danger -- HTML limpiado por la API con lista blanca.
   return <div className="post-html" dangerouslySetInnerHTML={{ __html: html }} />;
 }

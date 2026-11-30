@@ -52,7 +52,12 @@ test('HTML de mensajes: imágenes solo https, sin referer y diferidas; enlaces e
 
 test('HTML de mensajes: scripts solo por enlace https y solo con permiso; el código de dentro se descarta', () => {
   const widget = '<script src="https://cdn.ejemplo.es/w.js"></script>';
-  assert.deepEqual(cleanPostHtml(`<p>a</p>${widget}`, false), { html: '<p>a</p>', hasScripts: false, isEmpty: false });
+  assert.deepEqual(cleanPostHtml(`<p>a</p>${widget}`, false), {
+    html: '<p>a</p>',
+    hasScripts: false,
+    hasStylesheets: false,
+    isEmpty: false,
+  });
   const allowed = cleanPostHtml(`<p>a</p><script src="https://cdn.ejemplo.es/w.js" onload="x">robar()</script>`, true);
   assert.equal(allowed.html, '<p>a</p><script src="https://cdn.ejemplo.es/w.js" async></script>');
   assert.equal(allowed.hasScripts, true);
@@ -62,6 +67,28 @@ test('HTML de mensajes: scripts solo por enlace https y solo con permiso; el có
   assert.equal(clean('<script src="data:text/javascript,alert(1)"></script>ok', true), 'ok');
   // Un mensaje que solo trae un widget no está vacío.
   assert.equal(cleanPostHtml(widget, true).isEmpty, false);
+});
+
+test('HTML de mensajes: hojas de estilo externas por https, para todos, y se marcan para aislarlas', () => {
+  const sheet = '<link href="https://dl.dropbox.com/s/vm4tjhh9lr3ppr8/BurialAtSea.css" rel="stylesheet">';
+  const kept = cleanPostHtml(`${sheet}<div class="burial">texto</div>`, false);
+  assert.equal(kept.html, '<link rel="stylesheet" href="https://dl.dropbox.com/s/vm4tjhh9lr3ppr8/BurialAtSea.css" /><div class="burial">texto</div>');
+  assert.equal(kept.hasStylesheets, true);
+  assert.equal(kept.hasScripts, false);
+  for (const bad of [
+    '<link href="http://x.es/a.css" rel="stylesheet">',
+    '<link href="//x.es/a.css" rel="stylesheet">',
+    '<link href="javascript:alert(1)" rel="stylesheet">',
+    '<link href="https://x.es/a.js" rel="preload" as="script">',
+    '<link href="https://x.es/" rel="import">',
+    '<link href="https://x.es/" rel="prefetch">',
+    '<link rel="stylesheet">',
+  ]) {
+    const result = cleanPostHtml(`${bad}ok`, true);
+    assert.equal(result.html, 'ok', bad);
+    assert.equal(result.hasStylesheets, false, bad);
+  }
+  assert.equal(clean('<link href="https://x.es/a.css" rel=" StyleSheet " onload="x" crossorigin>t'), '<link rel="stylesheet" href="https://x.es/a.css" />t');
 });
 
 test('HTML de mensajes: vacío si no queda texto ni imágenes', () => {
