@@ -9,14 +9,30 @@
     "start": "next start --port 3000"
   },
   "dependencies": {
+    "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-sass": "^6.0.2",
+    "@codemirror/merge": "^6.13.0",
+    "@picocss/pico": "^2.1.1",
+    "@tailwindcss/browser": "^4.3.5",
     "@tinymce/tinymce-react": "^6.3.1",
+    "bootstrap": "^5.3.9",
+    "bulma": "^1.0.4",
     "codemirror": "^6.0.2",
+    "foundation-sites": "^6.9.0",
+    "milligram": "^1.4.1",
     "next": "^16.4.6",
+    "purecss": "^3.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "skeleton-css": "^2.0.4",
+    "spectre.css": "^0.5.9",
     "tinymce": "^7.9.3",
-    "tinymce-i18n": "^26.11.2"
+    "tinymce-i18n": "^26.11.2",
+    "uikit": "^3.25.31"
   },
   "devDependencies": {
     "@types/node": "^26.6.7",
