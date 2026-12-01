@@ -15,6 +15,15 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  createTopicPrefix,
+  deleteTopicPrefix,
+  findPoll,
+  findTopicPrefix,
+  listTopicPrefixes,
+  updateTopicPrefix,
+  votePoll,
+  type Poll,
+  type TopicPrefix,
   countUnreadNotifications,
   createNotifications,
   findPostAuthorIds,
@@ -250,7 +259,7 @@ export class ForumService {
 
   // ---------- Temas ----------
 
-  async listTopics(viewer: Viewer, forumId: string, page: PageOptions): Promise<TopicListItem[]> {
+  async listTopics(viewer: Viewer, forumId: string, page: PageOptions & { prefixId?: string }): Promise<TopicListItem[]> {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     if (!(await findForum(this.pool, viewer.communityId, forumId))) throw new NotFoundException('El foro no existe');
@@ -385,6 +394,74 @@ export class ForumService {
     return merged;
   }
 
+  // ---------- Prefijos ----------
+
+  private async requirePrefix(viewer: Viewer, prefixId: string): Promise<TopicPrefix> {
+    const prefix = await findTopicPrefix(this.pool, viewer.communityId, prefixId);
+    if (!prefix) throw new BadRequestException('Ese prefijo no existe');
+    return prefix;
+  }
+
+  async listPrefixes(viewer: Viewer): Promise<TopicPrefix[]> {
+    return listTopicPrefixes(this.pool, viewer.communityId);
+  }
+
+  /** Los prefijos los gestionan los administradores de la comunidad. */
+  async createPrefix(viewer: Viewer, input: { name: string; color?: string; position?: number }): Promise<TopicPrefix> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    const result = await createTopicPrefix(this.pool, viewer.communityId, input);
+    if (!result.ok) throw new ConflictException('Ya hay un prefijo con ese nombre');
+    return result.prefix;
+  }
+
+  async updatePrefix(viewer: Viewer, id: string, changes: { name?: string; color?: string; position?: number }): Promise<TopicPrefix> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    const result = await updateTopicPrefix(this.pool, viewer.communityId, id, changes);
+    if (result.ok) return result.prefix;
+    if (result.reason === 'duplicate') throw new ConflictException('Ya hay un prefijo con ese nombre');
+    throw new NotFoundException('El prefijo no existe');
+  }
+
+  async deletePrefix(viewer: Viewer, id: string): Promise<void> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    if (!(await deleteTopicPrefix(this.pool, viewer.communityId, id))) throw new NotFoundException('El prefijo no existe');
+  }
+
+  // ---------- Encuestas ----------
+
+  /**
+   * La encuesta del tema (null si no tiene). Los resultados se ven después de votar o cuando la
+   * encuesta se cierra. canVote: puede responder en el tema, el tema está abierto y aún no ha votado.
+   */
+  async getPoll(viewer: Viewer, topicId: string): Promise<(Poll & { canVote: boolean }) | null> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    const poll = await findPoll(this.pool, viewer.communityId, topicId, viewer.userId);
+    if (!poll) return null;
+    const locked = topic.isLocked || (await this.forumLocked(viewer, topic));
+    const canVote = !poll.closed && !locked && poll.myVotes.length === 0 && resolver.can('forum.reply', { topic });
+    return { ...poll, canVote };
+  }
+
+  async vote(viewer: Viewer, topicId: string, optionIds: string[]): Promise<Poll & { canVote: boolean }> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    requirePermission(resolver.can('forum.reply', { topic }), 'No puedes votar en este tema');
+    if (topic.isLocked || (await this.forumLocked(viewer, topic))) throw new ForbiddenException('El tema está cerrado');
+    const result = await votePoll(this.pool, viewer.communityId, topicId, viewer.userId, optionIds);
+    if (!result.ok) {
+      if (result.reason === 'no_poll') throw new NotFoundException('Este tema no tiene encuesta');
+      if (result.reason === 'closed') throw new ForbiddenException('La encuesta está cerrada');
+      if (result.reason === 'already_voted') throw new ConflictException('Ya has votado en esta encuesta');
+      throw new BadRequestException('Las opciones elegidas no son válidas');
+    }
+    return (await this.getPoll(viewer, topicId))!;
+  }
+
   // ---------- Leídos ----------
 
   /** Marca el tema como leído hasta ese mensaje (el último que la web ha mostrado). */
@@ -439,11 +516,21 @@ export class ForumService {
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
     const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
+    if (input.prefixId) await this.requirePrefix(viewer, input.prefixId);
     const result = await createTopic(this.pool, viewer.communityId, {
       forumId,
       authorId: viewer.userId,
       title: input.title,
       ...clean,
+      prefixId: input.prefixId ?? null,
+      poll: input.poll
+        ? {
+            question: input.poll.question,
+            options: input.poll.options,
+            multiple: input.poll.multiple,
+            closesAt: input.poll.closesAt ?? null,
+          }
+        : undefined,
     });
     if (result.ok) {
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, result.topic.id, result.post.id);
@@ -497,12 +584,13 @@ export class ForumService {
     if (changes.isPinned !== undefined || changes.isLocked !== undefined) {
       requirePermission(rights.canLock, 'No tienes permiso para fijar ni cerrar temas');
     }
-    if (changes.title !== undefined && !rights.canEditTitle) {
+    if ((changes.title !== undefined || changes.prefixId !== undefined) && !rights.canEditTitle) {
       const isAuthor = topic.authorId !== null && topic.authorId === viewer.userId;
       throw new ForbiddenException(
         isAuthor ? 'El tema está cerrado: ya no se puede cambiar el título' : 'Solo puedes cambiar el título de tus temas',
       );
     }
+    if (changes.prefixId) await this.requirePrefix(viewer, changes.prefixId);
     const updated = await updateTopic(this.pool, viewer.communityId, topicId, changes);
     if (!updated) throw new NotFoundException('El tema no existe');
     return topicView(viewer, updated, resolver, forumLocked);

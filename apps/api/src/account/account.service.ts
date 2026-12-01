@@ -13,6 +13,12 @@ import {
   listTopicsByAuthor,
   loadResolver,
   updateProfile,
+  createSnippet,
+  deleteSnippet,
+  listSnippets,
+  updateSnippet,
+  MAX_SNIPPETS,
+  type Snippet,
   type Account,
   type MemberProfile,
   type PageOptions,
@@ -96,6 +102,28 @@ export class AccountService {
       throw new ConflictException('No se pudo cambiar el email: puede que ya esté en uso');
     }
     return this.getAccount(userId);
+  }
+
+  // ---------- Biblioteca personal de códigos (global, de la cuenta) ----------
+
+  listSnippets(userId: string): Promise<Snippet[]> {
+    return listSnippets(this.pool, userId);
+  }
+
+  async createSnippet(userId: string, input: { name: string; body: string }): Promise<Snippet> {
+    const snippet = await createSnippet(this.pool, userId, input);
+    if (!snippet) throw new ConflictException(`Ya tienes ${MAX_SNIPPETS} códigos guardados: borra alguno antes`);
+    return snippet;
+  }
+
+  async updateSnippet(userId: string, id: string, changes: { name?: string; body?: string }): Promise<Snippet> {
+    const snippet = await updateSnippet(this.pool, userId, id, changes);
+    if (!snippet) throw new NotFoundException('Ese código no existe');
+    return snippet;
+  }
+
+  async deleteSnippet(userId: string, id: string): Promise<void> {
+    if (!(await deleteSnippet(this.pool, userId, id))) throw new NotFoundException('Ese código no existe');
   }
 
   // ---------- Perfil público dentro de una comunidad ----------

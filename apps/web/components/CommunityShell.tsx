@@ -120,7 +120,11 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/account', label: 'Mi cuenta' },
   ];
   if (session.role === 'admin') {
-    nav.push({ href: '/admin/groups', label: 'Grupos' }, { href: '/admin/permissions', label: 'Permisos' });
+    nav.push(
+      { href: '/admin/groups', label: 'Grupos' },
+      { href: '/admin/permissions', label: 'Permisos' },
+      { href: '/admin/prefijos', label: 'Prefijos' },
+    );
   }
 
   return (

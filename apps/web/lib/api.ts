@@ -88,6 +88,9 @@ export interface Topic {
   title: string;
   isPinned: boolean;
   isLocked: boolean;
+  prefixId?: string | null;
+  prefixName?: string | null;
+  prefixColor?: string | null;
   replyCount: number;
   lastPostAt: string;
   createdAt: string;
@@ -131,6 +134,37 @@ export interface Post {
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+}
+
+/** Prefijo de tema (GET /prefixes). */
+export interface TopicPrefix {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+}
+
+/** Código guardado en la biblioteca personal (GET /account/snippets). */
+export interface Snippet {
+  id: string;
+  name: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Encuesta de un tema (GET /topics/:id/poll). votes y voters son null mientras no se puedan ver. */
+export interface Poll {
+  id: string;
+  topicId: string;
+  question: string;
+  multiple: boolean;
+  closesAt: string | null;
+  closed: boolean;
+  voters: number | null;
+  options: { id: string; label: string; position: number; votes: number | null }[];
+  myVotes: string[];
+  canVote: boolean;
 }
 
 /** Aviso (GET /notifications). */

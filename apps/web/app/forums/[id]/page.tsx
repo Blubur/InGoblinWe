@@ -5,7 +5,9 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
-import { api, type Forum, type Topic } from '../../../lib/api';
+import { api, type Forum, type Topic, type TopicPrefix } from '../../../lib/api';
+import { PrefixBadge } from '../../../components/PrefixBadge';
+import { EMPTY_POLL, PollBuilder, pollPayload, type PollDraft } from '../../../components/PollBuilder';
 import { authorLabel, formatDate } from '../../../lib/format';
 import { PostEditor } from '../../../components/PostEditor';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
@@ -28,6 +30,10 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
   const [error, setError] = useState<string | undefined>();
   const [loadingMore, setLoadingMore] = useState(false);
 
+  const [prefixes, setPrefixes] = useState<TopicPrefix[]>([]);
+  const [filter, setFilter] = useState<string | undefined>();
+  const [prefixId, setPrefixId] = useState('');
+  const [poll, setPoll] = useState<PollDraft | undefined>();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [formError, setFormError] = useState<string | undefined>();
@@ -46,11 +52,13 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [list, page] = await Promise.all([
+      const [list, page, prefixList] = await Promise.all([
         api<{ forums: Forum[] }>('/forums'),
-        api<{ topics: Topic[] }>(`/forums/${forumId}/topics?limit=${PAGE}`),
+        api<{ topics: Topic[] }>(`/forums/${forumId}/topics?limit=${PAGE}${filter ? `&prefijo=${filter}` : ''}`),
+        api<{ prefixes: TopicPrefix[] }>('/prefixes'),
       ]);
       if (cancelled) return;
+      if (prefixList.ok) setPrefixes(prefixList.data.prefixes);
       if (!list.ok) return setError(list.message);
       setForums(list.data.forums);
       if (!page.ok) return setError(page.message);
@@ -60,22 +68,27 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
     return () => {
       cancelled = true;
     };
-  }, [forumId]);
+  }, [forumId, filter]);
 
   const loadMore = useCallback(async () => {
     setLoadingMore(true);
-    const page = await api<{ topics: Topic[] }>(`/forums/${forumId}/topics?limit=${PAGE}&offset=${topics.length}`);
+    const page = await api<{ topics: Topic[] }>(
+      `/forums/${forumId}/topics?limit=${PAGE}&offset=${topics.length}${filter ? `&prefijo=${filter}` : ''}`,
+    );
     setLoadingMore(false);
     if (!page.ok) return setError(page.message);
     setTopics((current) => [...current, ...page.data.topics]);
     setHasMore(page.data.topics.length === PAGE);
-  }, [forumId, topics.length]);
+  }, [forumId, topics.length, filter]);
 
   async function createTopic(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setFormError(undefined);
-    const result = await api<{ topic: Topic }>(`/forums/${forumId}/topics`, { method: 'POST', body: { title, body } });
+    const result = await api<{ topic: Topic }>(`/forums/${forumId}/topics`, {
+      method: 'POST',
+      body: { title, body, prefixId: prefixId || undefined, poll: poll ? pollPayload(poll) : undefined },
+    });
     if (!result.ok) {
       setBusy(false);
       return setFormError(result.message);
@@ -135,6 +148,27 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         </p>
       )}
 
+      {prefixes.length > 0 && (
+        <div className="prefix-filter" aria-label="Filtrar por prefijo">
+          <span className="muted">Filtrar:</span>
+          {prefixes.map((prefix) => (
+            <button
+              key={prefix.id}
+              type="button"
+              className={filter === prefix.id ? 'on' : undefined}
+              aria-pressed={filter === prefix.id}
+              onClick={() => setFilter(filter === prefix.id ? undefined : prefix.id)}
+            >
+              <PrefixBadge name={prefix.name} color={prefix.color} />
+            </button>
+          ))}
+          {filter && (
+            <button type="button" className="link-button" onClick={() => setFilter(undefined)}>
+              Ver todos
+            </button>
+          )}
+        </div>
+      )}
       {topics.some((topic) => topic.unread) && (
         <p>
           <button type="button" className="secondary small" disabled={markingRead} onClick={markAllRead}>
@@ -151,6 +185,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
               <li key={topic.id} className={topic.unread ? 'forum-row unread' : 'forum-row'}>
                 <div>
                   {topic.unread && <span className="unread-dot" title="Mensajes sin leer" aria-label="Mensajes sin leer" />}
+                  <PrefixBadge name={topic.prefixName ?? null} color={topic.prefixColor ?? null} />
                   <Link href={`/topics/${topic.id}`} className="topic-title">
                     {topic.title}
                   </Link>
@@ -200,6 +235,19 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         <p className="notice">No tienes permiso para crear temas en este foro.</p>
       ) : (
         <form className="card form" onSubmit={createTopic}>
+          {prefixes.length > 0 && (
+            <label>
+              Prefijo
+              <select value={prefixId} onChange={(e) => setPrefixId(e.target.value)}>
+                <option value="">— ninguno —</option>
+                {prefixes.map((prefix) => (
+                  <option key={prefix.id} value={prefix.id}>
+                    {prefix.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Título
             <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -218,6 +266,11 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
               },
             }}
           />
+          <label className="split-pick">
+            <input type="checkbox" checked={Boolean(poll)} onChange={(e) => setPoll(e.target.checked ? EMPTY_POLL : undefined)} />{' '}
+            Añadir una encuesta
+          </label>
+          {poll && <PollBuilder value={poll} onChange={setPoll} />}
           {formError && <p className="error">{formError}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Publicando…' : 'Publicar tema'}

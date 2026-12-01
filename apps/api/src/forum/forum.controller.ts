@@ -25,6 +25,10 @@ import {
   createTopicSchema,
   idSchema,
   markReadSchema,
+  createPrefixSchema,
+  topicListSchema,
+  updatePrefixSchema,
+  voteSchema,
   mergeTopicSchema,
   moveTopicSchema,
   splitTopicSchema,
@@ -115,11 +119,52 @@ export class ForumController {
 
   // ---------- Temas ----------
 
+  /** Temas de un foro; ?prefijo=<id> filtra por prefijo. */
   @Get('forums/:id/topics')
   async listTopics(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
     const viewer = requireViewer(req);
-    const topics = await this.forum.listTopics(viewer, parse(idSchema, id), parse(pageSchema, query));
+    const { prefijo, ...page } = parse(topicListSchema, query);
+    const topics = await this.forum.listTopics(viewer, parse(idSchema, id), { ...page, prefixId: prefijo });
     return { topics };
+  }
+
+  // ---------- Prefijos (los gestionan los administradores) ----------
+
+  @Get('prefixes')
+  async listPrefixes(@Req() req: AuthRequest) {
+    return { prefixes: await this.forum.listPrefixes(requireViewer(req)) };
+  }
+
+  @Post('prefixes')
+  async createPrefix(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { prefix: await this.forum.createPrefix(viewer, parse(createPrefixSchema, body)) };
+  }
+
+  @Patch('prefixes/:id')
+  async updatePrefix(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { prefix: await this.forum.updatePrefix(viewer, parse(idSchema, id), parse(updatePrefixSchema, body)) };
+  }
+
+  @Delete('prefixes/:id')
+  @HttpCode(204)
+  async deletePrefix(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.forum.deletePrefix(requireViewer(req), parse(idSchema, id));
+  }
+
+  // ---------- Encuestas ----------
+
+  @Get('topics/:id/poll')
+  async getPoll(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { poll: await this.forum.getPoll(requireViewer(req), parse(idSchema, id)) };
+  }
+
+  @Post('topics/:id/poll/vote')
+  @HttpCode(200)
+  async vote(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { poll: await this.forum.vote(viewer, parse(idSchema, id), parse(voteSchema, body).optionIds) };
   }
 
   @Post('forums/:id/topics')

@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { SandboxedHtml } from './PostBody';
+import { SnippetsPanel } from './SnippetsPanel';
 
 // Los dos editores tocan window: se cargan solo en el navegador.
 const TinyEditor = dynamic(() => import('./TinyEditor'), {
@@ -32,6 +33,7 @@ export function PostEditor({
   disabled?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>('visual');
+  const [showSnippets, setShowSnippets] = useState(false);
   const [preview, setPreview] = useState(value);
 
   // La vista previa se refresca poco después de dejar de escribir, no en cada tecla.
@@ -59,7 +61,16 @@ export function PostEditor({
             {tab === 'visual' ? 'Visual' : 'HTML'}
           </button>
         ))}
+        <button
+          type="button"
+          className={showSnippets ? 'tab active' : 'tab'}
+          aria-expanded={showSnippets}
+          onClick={() => setShowSnippets(!showSnippets)}
+        >
+          Mis códigos
+        </button>
       </div>
+      {showSnippets && <SnippetsPanel value={value} onInsert={(html) => onChange(value + html)} />}
       {mode === 'visual' ? (
         <TinyEditor value={value} onChange={onChange} disabled={disabled} />
       ) : (

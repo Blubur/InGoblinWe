@@ -129,6 +129,12 @@ export {
   markAllNotificationsRead,
 } from './notifications';
 export type { Notification, NotificationKind, NewNotification } from './notifications';
+export { listTopicPrefixes, findTopicPrefix, createTopicPrefix, updateTopicPrefix, deleteTopicPrefix } from './prefixes';
+export type { TopicPrefix, SavePrefixResult } from './prefixes';
+export { listSnippets, createSnippet, updateSnippet, deleteSnippet, MAX_SNIPPETS } from './snippets';
+export type { Snippet } from './snippets';
+export { findPoll, votePoll } from './polls';
+export type { Poll, PollOption, NewPoll, VoteResult } from './polls';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';

@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { insertPoll, type NewPoll } from './polls';
 import { withTransaction } from './transaction';
 
 type Queryable = Pick<Pool, 'query'>;
@@ -25,6 +26,10 @@ export interface Topic {
   title: string;
   isPinned: boolean;
   isLocked: boolean;
+  /** Prefijo del tema ([Abierta], [Trama]…), si tiene. */
+  prefixId: string | null;
+  prefixName: string | null;
+  prefixColor: string | null;
   access: 'public' | 'private';
   visibility: 'visible' | 'secret';
   replyCount: number;
@@ -67,7 +72,10 @@ function page(options: PageOptions | undefined, defaultLimit: number): { limit: 
 
 const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "forumId", t.author_id AS "authorId",
   u.display_name AS "authorName", t.title, t.is_pinned AS "isPinned", t.is_locked AS "isLocked",
-  t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt"`;
+  t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt",
+  t.prefix_id AS "prefixId",
+  (SELECT px.name FROM topic_prefixes px WHERE px.community_id = t.community_id AND px.id = t.prefix_id) AS "prefixName",
+  (SELECT px.color FROM topic_prefixes px WHERE px.community_id = t.community_id AND px.id = t.prefix_id) AS "prefixColor"`;
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
@@ -85,7 +93,7 @@ export type CreateTopicResult =
 export async function createTopic(
   pool: Pool,
   communityId: string,
-  input: { forumId: string; authorId: string; title: string; body: string; hasScripts?: boolean },
+  input: { forumId: string; authorId: string; title: string; body: string; hasScripts?: boolean; prefixId?: string | null; poll?: NewPoll },
 ): Promise<CreateTopicResult> {
   try {
     return await withTransaction(pool, async (client): Promise<CreateTopicResult> => {
@@ -97,11 +105,12 @@ export async function createTopic(
       if (forum.rows[0].isLocked) throw new Abort('forum_locked');
 
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO topics (community_id, forum_id, author_id, title)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [communityId, input.forumId, input.authorId, input.title],
+        `INSERT INTO topics (community_id, forum_id, author_id, title, prefix_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [communityId, input.forumId, input.authorId, input.title, input.prefixId ?? null],
       );
       const topicId = inserted.rows[0]!.id;
+      if (input.poll) await insertPoll(client, communityId, topicId, input.poll);
       const postRow = await client.query<{ id: string }>(
         `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -198,15 +207,16 @@ export async function listTopics(
   db: Queryable,
   communityId: string,
   forumId: string,
-  options?: PageOptions & { excludeTopicIds?: string[] },
+  options?: PageOptions & { excludeTopicIds?: string[]; prefixId?: string },
 ): Promise<Topic[]> {
   const { limit, offset } = page(options, 30);
   const result = await db.query<Topic>(
     `SELECT ${TOPIC_COLUMNS} FROM topics t LEFT JOIN users u ON u.id = t.author_id
       WHERE t.community_id = $1 AND t.forum_id = $2 AND t.id <> ALL($5::uuid[])
+        AND ($6::uuid IS NULL OR t.prefix_id = $6::uuid)
       ORDER BY t.is_pinned DESC, t.last_post_at DESC, t.id
       LIMIT $3 OFFSET $4`,
-    [communityId, forumId, limit, offset, options?.excludeTopicIds ?? []],
+    [communityId, forumId, limit, offset, options?.excludeTopicIds ?? [], options?.prefixId ?? null],
   );
   return result.rows;
 }
@@ -239,16 +249,25 @@ export async function updateTopic(
   db: Queryable,
   communityId: string,
   topicId: string,
-  changes: { title?: string; isPinned?: boolean; isLocked?: boolean },
+  changes: { title?: string; isPinned?: boolean; isLocked?: boolean; prefixId?: string | null },
 ): Promise<Topic | null> {
   const result = await db.query(
     `UPDATE topics
         SET title = COALESCE($3, title),
             is_pinned = COALESCE($4, is_pinned),
             is_locked = COALESCE($5, is_locked),
+            prefix_id = CASE WHEN $6 THEN $7::uuid ELSE prefix_id END,
             updated_at = now()
       WHERE community_id = $1 AND id = $2`,
-    [communityId, topicId, changes.title ?? null, changes.isPinned ?? null, changes.isLocked ?? null],
+    [
+      communityId,
+      topicId,
+      changes.title ?? null,
+      changes.isPinned ?? null,
+      changes.isLocked ?? null,
+      changes.prefixId !== undefined,
+      changes.prefixId ?? null,
+    ],
   );
   return result.rowCount ? findTopic(db, communityId, topicId) : null;
 }

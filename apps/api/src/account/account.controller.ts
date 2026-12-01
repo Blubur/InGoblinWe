@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
   Param,
   Patch,
+  Post,
   Put,
   Query,
   Req,
@@ -20,7 +22,7 @@ import { requireViewer } from '../forum/forum.controller';
 import { idSchema, pageSchema } from '../forum/schemas';
 import { APP_CONFIG } from '../infra/tokens';
 import { AccountService } from './account.service';
-import { changeEmailSchema, changePasswordSchema, updateProfileSchema } from './schemas';
+import { changeEmailSchema, changePasswordSchema, snippetSchema, updateProfileSchema, updateSnippetSchema } from './schemas';
 
 /** Cualquier sesión válida, en el panel central o en una comunidad. */
 function requireSession(req: AuthRequest): AuthContext {
@@ -67,6 +69,31 @@ export class AccountController {
   async changeEmail(@Req() req: AuthRequest, @Body() body: unknown) {
     const auth = requireSession(req);
     return { account: await this.account.changeEmail(auth.userId, parse(changeEmailSchema, body)) };
+  }
+
+  // Biblioteca personal de códigos: la misma en todas las comunidades.
+
+  @Get('snippets')
+  async listSnippets(@Req() req: AuthRequest) {
+    return { snippets: await this.account.listSnippets(requireSession(req).userId) };
+  }
+
+  @Post('snippets')
+  async createSnippet(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireSession(req);
+    return { snippet: await this.account.createSnippet(auth.userId, parse(snippetSchema, body)) };
+  }
+
+  @Patch('snippets/:id')
+  async updateSnippet(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const auth = requireSession(req);
+    return { snippet: await this.account.updateSnippet(auth.userId, parse(idSchema, id), parse(updateSnippetSchema, body)) };
+  }
+
+  @Delete('snippets/:id')
+  @HttpCode(204)
+  async deleteSnippet(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.account.deleteSnippet(requireSession(req).userId, parse(idSchema, id));
   }
 }
 

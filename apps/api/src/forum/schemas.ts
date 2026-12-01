@@ -48,9 +48,53 @@ const topicTitle = z.string().trim().min(1, 'El título es obligatorio').max(200
 /** HTML del mensaje tal como llega del editor; el servidor lo limpia antes de guardarlo (post-html.ts). */
 const postBody = z.string().trim().min(1, 'El mensaje es obligatorio').max(100_000, 'Máximo 100.000 caracteres');
 
+const prefixColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'El color debe ser #rrggbb');
+
+/** Encuesta al crear un tema: de 2 a 20 opciones, respuesta única o múltiple, cierre opcional en el futuro. */
+export const pollSchema = z.object({
+  question: z.string().trim().min(1, 'La pregunta es obligatoria').max(300, 'Máximo 300 caracteres'),
+  options: z
+    .array(z.string().trim().min(1, 'Las opciones no pueden estar vacías').max(200, 'Máximo 200 caracteres por opción'))
+    .min(2, 'Pon al menos dos opciones')
+    .max(20, 'Como mucho 20 opciones'),
+  multiple: z.boolean().default(false),
+  closesAt: z.coerce
+    .date({ message: 'La fecha de cierre no es válida' })
+    .refine((date) => date.getTime() > Date.now(), 'La fecha de cierre debe ser futura')
+    .nullable()
+    .optional(),
+});
+
 export const createTopicSchema = z.object({
   title: topicTitle,
   body: postBody,
+  prefixId: idSchema.optional(),
+  poll: pollSchema.optional(),
+});
+
+export const voteSchema = z.object({
+  optionIds: z.array(idSchema).min(1, 'Elige al menos una opción').max(20),
+});
+
+export const createPrefixSchema = z.object({
+  name: z.string().trim().min(1, 'El nombre es obligatorio').max(40, 'Máximo 40 caracteres'),
+  color: prefixColor.optional(),
+  position: position.optional(),
+});
+
+export const updatePrefixSchema = z
+  .object({
+    name: z.string().trim().min(1, 'El nombre es obligatorio').max(40, 'Máximo 40 caracteres').optional(),
+    color: prefixColor.optional(),
+    position: position.optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE);
+
+/** Listado de temas: paginación y, opcional, filtrar por prefijo. */
+export const topicListSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+  prefijo: idSchema.optional(),
 });
 
 export const createPostSchema = z.object({
@@ -64,6 +108,8 @@ export const createPostSchema = z.object({
 export const updateTopicSchema = z
   .object({
     title: topicTitle.optional(),
+    /** null quita el prefijo. */
+    prefixId: idSchema.nullable().optional(),
     isPinned: z.boolean('isPinned debe ser verdadero o falso').optional(),
     isLocked: z.boolean('isLocked debe ser verdadero o falso').optional(),
   })
@@ -149,6 +195,7 @@ export type CreateForumInput = z.infer<typeof createForumSchema>;
 export type UpdateForumInput = z.infer<typeof updateForumSchema>;
 export type CreateTopicInput = z.infer<typeof createTopicSchema>;
 export type UpdateTopicInput = z.infer<typeof updateTopicSchema>;
+export type PollInput = z.infer<typeof pollSchema>;
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;

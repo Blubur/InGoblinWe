@@ -128,6 +128,12 @@ const operations: Operation[] = [
   ['unreadNotifications', (c, r) => c.unreadNotifications(r)],
   ['markNotificationRead', (c, r) => c.markNotificationRead(r, ID)],
   ['markAllNotificationsRead', (c, r) => c.markAllNotificationsRead(r)],
+  ['listPrefixes', (c, r) => c.listPrefixes(r)],
+  ['createPrefix', (c, r) => c.createPrefix(r, { name: 'P' })],
+  ['updatePrefix', (c, r) => c.updatePrefix(r, ID, { name: 'P' })],
+  ['deletePrefix', (c, r) => c.deletePrefix(r, ID)],
+  ['getPoll', (c, r) => c.getPoll(r, ID)],
+  ['vote', (c, r) => c.vote(r, ID, { optionIds: [ID] })],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -772,6 +778,90 @@ test('moderación: mover, dividir y unir temas (forum.delete o administrador)', 
   await s.access.addMember(admin, group.id, s.memberId);
   await s.access.setRule(admin, { groupId: group.id, permission: 'forum.delete', allowed: true });
   assert.equal((await s.controller.moveTopic(member, topic.id, { forumId })).topic.forumId, forumId);
+});
+
+test('prefijos: los gestiona el administrador; un tema lleva uno y se filtra por él', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  await assert.rejects(s.controller.createPrefix(member, { name: 'Abierta' }), FORBIDDEN);
+  const { prefix: open } = await s.controller.createPrefix(admin, { name: 'Abierta', color: '#2f9e44' });
+  const { prefix: plot } = await s.controller.createPrefix(admin, { name: 'Trama', position: 1 });
+  await assert.rejects(s.controller.createPrefix(admin, { name: 'abierta' }), (e) => e instanceof ConflictException);
+  assert.deepEqual((await s.controller.listPrefixes(member)).prefixes.map((p) => p.name), ['Abierta', 'Trama']);
+
+  const { topic } = await s.controller.createTopic(member, forumId, { title: 'Con prefijo', body: 'x', prefixId: open.id });
+  assert.deepEqual([topic.prefixName, topic.prefixColor], ['Abierta', '#2f9e44']);
+  await s.controller.createTopic(member, forumId, { title: 'Sin prefijo', body: 'x' });
+  await assert.rejects(s.controller.createTopic(member, forumId, { title: 'x', body: 'x', prefixId: randomUUID() }), BAD_REQUEST);
+
+  const filtered = await s.controller.listTopics(member, forumId, { prefijo: open.id });
+  assert.deepEqual(filtered.topics.map((x) => x.title), ['Con prefijo']);
+  assert.equal((await s.controller.listTopics(member, forumId, {})).topics.length, 2);
+
+  // El autor lo cambia (o lo quita) como el título; otro miembro no.
+  assert.equal((await s.controller.updateTopic(member, topic.id, { prefixId: plot.id })).topic.prefixName, 'Trama');
+  await assert.rejects(s.controller.updateTopic(s.as('other'), topic.id, { prefixId: open.id }), FORBIDDEN);
+  assert.equal((await s.controller.updateTopic(member, topic.id, { prefixId: null })).topic.prefixId, null);
+
+  // Borrar el prefijo deja los temas sin prefijo.
+  await s.controller.updateTopic(member, topic.id, { prefixId: plot.id });
+  await s.controller.deletePrefix(admin, plot.id);
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.prefixId, null);
+});
+
+test('encuestas: se crean con el tema; un voto por persona; resultados tras votar o al cerrar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const { topic } = await s.controller.createTopic(admin, forumId, {
+    title: 'Votación',
+    body: '¿Qué hacemos?',
+    poll: { question: '¿Dónde quedamos?', options: ['Taberna', 'Bosque', 'Castillo'], multiple: false },
+  });
+  const { poll } = await s.controller.getPoll(member, topic.id);
+  assert.ok(poll);
+  assert.equal(poll.canVote, true);
+  assert.deepEqual(poll.options.map((o) => [o.label, o.votes]), [['Taberna', null], ['Bosque', null], ['Castillo', null]]);
+
+  const [taberna, bosque] = poll.options;
+  await assert.rejects(s.controller.vote(member, topic.id, { optionIds: [taberna!.id, bosque!.id] }), BAD_REQUEST);
+  await assert.rejects(s.controller.vote(member, topic.id, { optionIds: [randomUUID()] }), BAD_REQUEST);
+  const voted = (await s.controller.vote(member, topic.id, { optionIds: [taberna!.id] })).poll;
+  assert.deepEqual(voted.options.map((o) => o.votes), [1, 0, 0]);
+  assert.equal(voted.canVote, false);
+  await assert.rejects(s.controller.vote(member, topic.id, { optionIds: [bosque!.id] }), (e) => e instanceof ConflictException);
+  // Quien no ha votado sigue sin ver los resultados.
+  assert.equal((await s.controller.getPoll(other, topic.id)).poll?.options[0]?.votes, null);
+
+  // Cerrada: resultados para todos y no se vota. Tema cerrado: tampoco.
+  await temp!.pool.query(`UPDATE polls SET closes_at = now() - interval '1 minute' WHERE topic_id = $1`, [topic.id]);
+  const closed = (await s.controller.getPoll(other, topic.id)).poll!;
+  assert.equal(closed.closed, true);
+  assert.equal(closed.options[0]?.votes, 1);
+  await assert.rejects(s.controller.vote(other, topic.id, { optionIds: [bosque!.id] }), FORBIDDEN);
+
+  // Respuesta múltiple.
+  const { topic: multi } = await s.controller.createTopic(admin, forumId, {
+    title: 'Varias',
+    body: 'x',
+    poll: { question: 'Elige', options: ['A', 'B'], multiple: true },
+  });
+  const options = (await s.controller.getPoll(member, multi.id)).poll!.options;
+  const both = (await s.controller.vote(member, multi.id, { optionIds: options.map((o) => o.id) })).poll;
+  assert.equal(both.voters, 1);
+  assert.deepEqual(both.options.map((o) => o.votes), [1, 1]);
+  await s.controller.updateTopic(admin, multi.id, { isLocked: true });
+  await assert.rejects(s.controller.vote(other, multi.id, { optionIds: [options[0]!.id] }), FORBIDDEN);
+
+  // Un tema sin encuesta.
+  const { topic: plain } = await s.controller.createTopic(admin, forumId, { title: 'Normal', body: 'x' });
+  assert.equal((await s.controller.getPoll(member, plain.id)).poll, null);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

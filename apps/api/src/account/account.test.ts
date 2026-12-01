@@ -310,6 +310,26 @@ test('mi cuenta: editar el perfil es global y se ve igual en cualquier comunidad
   assert.equal(((await s.account.get(inPanel)) as { account: { avatarUrl: string } }).account.avatarUrl, '');
 });
 
+test('biblioteca de códigos: de la cuenta, en cualquier comunidad; nadie ve los de otro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { snippet } = (await s.account.createSnippet(s.as('member'), { name: 'Ficha', body: '<div id="Food">x</div>' })) as {
+    snippet: { id: string; name: string };
+  };
+  assert.equal(snippet.name, 'Ficha');
+  const listed = (await s.account.listSnippets(s.as('member'))) as { snippets: { id: string; body: string }[] };
+  assert.deepEqual(listed.snippets.map((x) => x.body), ['<div id="Food">x</div>']);
+  // Otra persona no los ve ni los toca.
+  assert.deepEqual(((await s.account.listSnippets(s.as('admin'))) as { snippets: unknown[] }).snippets, []);
+  await assert.rejects(s.account.deleteSnippet(s.as('admin'), snippet.id), (e) => e instanceof NotFoundException);
+  const { snippet: renamed } = (await s.account.updateSnippet(s.as('member'), snippet.id, { name: 'Ficha 2' })) as {
+    snippet: { name: string };
+  };
+  assert.equal(renamed.name, 'Ficha 2');
+  await s.account.deleteSnippet(s.as('member'), snippet.id);
+  assert.deepEqual(((await s.account.listSnippets(s.as('member'))) as { snippets: unknown[] }).snippets, []);
+});
+
 test('contraseña: la actual debe ser correcta; al cambiarla se cierran las demás sesiones y sigue la actual', async (t) => {
   if (skipIfNoDb(t)) return;
   const s = await site();

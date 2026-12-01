@@ -61,6 +61,18 @@ export const changeEmailSchema = z.object({
     .pipe(z.email({ message: 'El email no es válido' })),
 });
 
+export const snippetSchema = z.object({
+  name: z.string().trim().min(1, 'El nombre es obligatorio').max(100, 'Máximo 100 caracteres'),
+  body: z.string().trim().min(1, 'El código está vacío').max(100_000, 'Máximo 100.000 caracteres'),
+});
+
+export const updateSnippetSchema = z
+  .object({
+    name: z.string().trim().min(1, 'El nombre es obligatorio').max(100, 'Máximo 100 caracteres').optional(),
+    body: z.string().trim().min(1, 'El código está vacío').max(100_000, 'Máximo 100.000 caracteres').optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), 'No hay nada que cambiar');
+
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;

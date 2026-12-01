@@ -1230,6 +1230,87 @@ main.auth {
   font-weight: 700;
 }
 
+.badge.prefix {
+  border: 0;
+}
+
+.prefix-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 10px;
+}
+
+.prefix-filter button {
+  opacity: 0.55;
+}
+
+.prefix-filter button.on {
+  opacity: 1;
+  outline: 2px solid var(--ring);
+}
+
+.prefix-filter button {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.poll {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.poll-option {
+  display: grid;
+  gap: 4px;
+}
+
+.poll-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sage);
+  overflow: hidden;
+}
+
+.poll-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--moss);
+}
+
+.poll-builder {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+}
+
+.snippets-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: #fbfaf5;
+}
+
+.snippet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.snippet-row strong {
+  margin-right: auto;
+}
+
 .copy-link {
   display: inline-grid;
   place-items: center;

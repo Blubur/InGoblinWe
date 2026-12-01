@@ -13,6 +13,9 @@ import { Pager } from '../../../components/Pager';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { PostHistory } from '../../../components/PostHistory';
 import { TopicModeration } from '../../../components/TopicModeration';
+import { PrefixBadge } from '../../../components/PrefixBadge';
+import { PollView } from '../../../components/PollView';
+import type { TopicPrefix } from '../../../lib/api';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -131,12 +134,22 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [prefixDraft, setPrefixDraft] = useState('');
+  const [prefixes, setPrefixes] = useState<TopicPrefix[]>([]);
+  useEffect(() => {
+    void api<{ prefixes: TopicPrefix[] }>('/prefixes').then((result) => {
+      if (result.ok) setPrefixes(result.data.prefixes);
+    });
+  }, []);
 
   async function saveTitle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setModBusy(true);
     setModError(undefined);
-    const result = await api<{ topic: Topic }>(`/topics/${topicId}`, { method: 'PATCH', body: { title: titleDraft } });
+    const result = await api<{ topic: Topic }>(`/topics/${topicId}`, {
+      method: 'PATCH',
+      body: { title: titleDraft, prefixId: prefixDraft || null },
+    });
     setModBusy(false);
     if (!result.ok) return setModError(result.message);
     setTopic((current) => ({ ...current, ...result.data.topic }));
@@ -196,6 +209,19 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       </p>
       {editingTitle ? (
         <form className="form title-form" onSubmit={saveTitle}>
+          {prefixes.length > 0 && (
+            <label>
+              Prefijo
+              <select value={prefixDraft} onChange={(e) => setPrefixDraft(e.target.value)}>
+                <option value="">— ninguno —</option>
+                {prefixes.map((prefix) => (
+                  <option key={prefix.id} value={prefix.id}>
+                    {prefix.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Título
             <input required maxLength={200} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} />
@@ -220,6 +246,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </form>
       ) : (
         <h2 className="page-title">
+          <PrefixBadge name={topic.prefixName ?? null} color={topic.prefixColor ?? null} />
           {topic.title}
           {topic.isPinned && <span className="badge active">fijado</span>}
           {topic.isLocked && <span className="badge suspended">cerrado</span>}
@@ -235,11 +262,12 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
               disabled={modBusy}
               onClick={() => {
                 setTitleDraft(topic.title);
+                setPrefixDraft(topic.prefixId ?? '');
                 setModError(undefined);
                 setEditingTitle(true);
               }}
             >
-              Editar título
+              Editar título y prefijo
             </button>
           )}
           {topic.canLock && (
@@ -287,6 +315,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </p>
       )}
 
+      <PollView topicId={topic.id} />
       <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n)} />
       {posts.map((post) => (
         <PostCard
