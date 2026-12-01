@@ -130,6 +130,8 @@ export {
   countUnreadNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  notifyReport,
+  notifySanction,
 } from './notifications';
 export type { Notification, NotificationKind, NewNotification } from './notifications';
 export { listTopicPrefixes, findTopicPrefix, createTopicPrefix, updateTopicPrefix, deleteTopicPrefix } from './prefixes';
@@ -318,6 +320,11 @@ export {
   findReport,
   closeReport,
   countOpenReportsByForum,
+  countOpenReportsOnPost,
+  setPostHidden,
+  findPostHiddenAt,
+  findPrivateMessageForReport,
+  listModeratorCandidateIds,
   createSanction,
   revokeSanction,
   listSanctions,
@@ -330,7 +337,9 @@ export type {
   ReportReason,
   WordFilterEntry,
   ModerationSettings,
+  ModerationSettingsInput,
   ReportStatus,
+  ReportTargetKind,
   Report,
   NewReport,
   SanctionKind,

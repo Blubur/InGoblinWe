@@ -25,6 +25,9 @@ const ACTION_LABELS: Record<string, string> = {
   expulsar: 'Expulsó',
   levantar_silencio: 'Levantó un silencio',
   levantar_expulsion: 'Levantó una expulsión',
+  advertir: 'Advirtió',
+  ocultar_mensaje: 'Ocultó un mensaje',
+  mostrar_mensaje: 'Volvió a mostrar un mensaje',
   ajustes: 'Cambió los ajustes de moderación',
 };
 
@@ -39,6 +42,45 @@ const DURATIONS: [string, number | null][] = [
 
 function until(expiresAt: string | null): string {
   return expiresAt ? `hasta ${formatDate(expiresAt)}` : 'para siempre';
+}
+
+type SanctionKind = Sanction['kind'];
+
+const SANCTION_LABELS: Record<SanctionKind, string> = { silencio: 'Silencio', expulsion: 'Expulsión', advertencia: 'Advertencia' };
+
+/** Qué se reportó y dónde verlo. */
+function ReportTarget({ report }: { report: Report }) {
+  const who = <strong>{report.reportedUserName ?? 'alguien'}</strong>;
+  if (report.targetKind === 'perfil') {
+    return (
+      <p>
+        Perfil de {report.reportedUserId ? <Link href={`/users/${report.reportedUserId}`}>{who}</Link> : who}
+      </p>
+    );
+  }
+  if (report.targetKind === 'privado') {
+    return (
+      <p>
+        Mensaje privado de {who}{' '}
+        <span className="muted small-text">
+          {report.messageId ? '(la conversación es privada: solo ves el fragmento reportado)' : '(ya borrado)'}
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p>
+      Mensaje de {who}
+      {report.topicId && report.postId ? (
+        <>
+          {' '}
+          en <Link href={`/topics/${report.topicId}#post-${report.postId}`}>{report.topicTitle ?? 'el tema'}</Link>
+        </>
+      ) : (
+        <span className="muted"> (ya borrado)</span>
+      )}
+    </p>
+  );
 }
 
 // ---------- Reportes ----------
@@ -69,17 +111,7 @@ function ReportCard({ report, reasonLabel, onClosed }: { report: Report; reasonL
           </span>
         )}
       </header>
-      <p>
-        Mensaje de <strong>{report.reportedUserName ?? 'alguien'}</strong>
-        {report.topicId && report.postId ? (
-          <>
-            {' '}
-            en <Link href={`/topics/${report.topicId}#post-${report.postId}`}>{report.topicTitle ?? 'el tema'}</Link>
-          </>
-        ) : (
-          <span className="muted"> (ya borrado)</span>
-        )}
-      </p>
+      <ReportTarget report={report} />
       {report.excerpt && <blockquote>{report.excerpt}</blockquote>}
       {report.comment && (
         <p>
@@ -93,7 +125,13 @@ function ReportCard({ report, reasonLabel, onClosed }: { report: Report; reasonL
             <button type="button" className="small" disabled={busy} onClick={() => void close('resuelto')}>
               Resuelto
             </button>
-            <button type="button" className="secondary small" disabled={busy} onClick={() => void close('descartado')}>
+            <button
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              title={report.targetKind === 'mensaje' ? 'Si el mensaje se ocultó por los reportes y no queda ninguno abierto, vuelve a verse' : undefined}
+              onClick={() => void close('descartado')}
+            >
               Descartar
             </button>
           </span>
@@ -159,7 +197,7 @@ function SanctionsTab({ session }: { session: Session }) {
   const [sanctions, setSanctions] = useState<Sanction[] | undefined>();
   const [activeOnly, setActiveOnly] = useState(true);
   const [userId, setUserId] = useState('');
-  const [kind, setKind] = useState<'silencio' | 'expulsion'>('silencio');
+  const [kind, setKind] = useState<SanctionKind>('silencio');
   const [hours, setHours] = useState<number | null>(24);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -181,7 +219,12 @@ function SanctionsTab({ session }: { session: Session }) {
     setMessage(undefined);
     const result = await api<{ sanction: Sanction }>('/moderation/sanctions', { method: 'POST', body: { userId, kind, hours, reason } });
     if (!result.ok) return setError(result.message);
-    setMessage(`${result.data.sanction.userName ?? 'Esa persona'} queda ${kind === 'silencio' ? 'silenciada' : 'expulsada'} ${until(result.data.sanction.expiresAt)}.`);
+    const name = result.data.sanction.userName ?? 'Esa persona';
+    setMessage(
+      kind === 'advertencia'
+        ? `${name} ha recibido la advertencia (le llega un aviso).`
+        : `${name} queda ${kind === 'silencio' ? 'silenciada' : 'expulsada'} ${until(result.data.sanction.expiresAt)}.`,
+    );
     setReason('');
     void load();
   }
@@ -193,15 +236,17 @@ function SanctionsTab({ session }: { session: Session }) {
     void load();
   }
 
-  const active = (sanction: Sanction) => !sanction.revokedAt && (!sanction.expiresAt || new Date(sanction.expiresAt) > new Date());
+  const active = (sanction: Sanction) =>
+    sanction.kind !== 'advertencia' && !sanction.revokedAt && (!sanction.expiresAt || new Date(sanction.expiresAt) > new Date());
 
   return (
     <>
       <form className="card form" onSubmit={create}>
-        <h3>Sancionar a un miembro</h3>
+        <h3>Sancionar o advertir a un miembro</h3>
         <p className="muted small-text">
-          Silenciar: puede leer, pero no publicar, escribir mensajes ni comprar. Expulsar: no puede entrar en la comunidad. A los
-          administradores no se les puede sancionar.
+          Advertir: no limita nada, pero queda en el historial. Silenciar: puede leer, pero no publicar, escribir mensajes ni comprar.
+          Expulsar: no puede entrar en la comunidad. La persona recibe un aviso con el motivo. A los administradores no se les puede
+          sancionar.
         </p>
         <div className="dice-limits">
           <label>
@@ -219,21 +264,24 @@ function SanctionsTab({ session }: { session: Session }) {
           </label>
           <label>
             Sanción
-            <select value={kind} onChange={(e) => setKind(e.target.value as 'silencio' | 'expulsion')}>
+            <select value={kind} onChange={(e) => setKind(e.target.value as SanctionKind)}>
+              <option value="advertencia">Advertir</option>
               <option value="silencio">Silenciar</option>
               <option value="expulsion">Expulsar</option>
             </select>
           </label>
-          <label>
-            Duración
-            <select value={hours === null ? '' : String(hours)} onChange={(e) => setHours(e.target.value === '' ? null : Number(e.target.value))}>
-              {DURATIONS.map(([label, value]) => (
-                <option key={label} value={value === null ? '' : String(value)}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {kind !== 'advertencia' && (
+            <label>
+              Duración
+              <select value={hours === null ? '' : String(hours)} onChange={(e) => setHours(e.target.value === '' ? null : Number(e.target.value))}>
+                {DURATIONS.map(([label, value]) => (
+                  <option key={label} value={value === null ? '' : String(value)}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <label>
           Motivo (lo verá la persona sancionada)
@@ -248,7 +296,7 @@ function SanctionsTab({ session }: { session: Session }) {
       {message && <p className="success">{message}</p>}
       {error && <p className="error">{error}</p>}
       <label className="inline-check">
-        <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Solo las vigentes
+        <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Solo las vigentes (sin advertencias)
       </label>
       {sanctions?.length === 0 && <p className="notice">No hay sanciones{activeOnly ? ' vigentes' : ''}.</p>}
       {sanctions && sanctions.length > 0 && (
@@ -268,9 +316,15 @@ function SanctionsTab({ session }: { session: Session }) {
               {sanctions.map((sanction) => (
                 <tr key={sanction.id}>
                   <td>{sanction.userName ?? 'Usuario eliminado'}</td>
-                  <td>{sanction.kind === 'silencio' ? 'Silencio' : 'Expulsión'}</td>
+                  <td>{SANCTION_LABELS[sanction.kind]}</td>
                   <td>
-                    {sanction.revokedAt ? `Levantada ${formatDate(sanction.revokedAt)}${sanction.revokedByName ? ` por ${sanction.revokedByName}` : ''}` : sanction.expiresAt ? formatDate(sanction.expiresAt) : 'Para siempre'}
+                    {sanction.kind === 'advertencia'
+                      ? '—'
+                      : sanction.revokedAt
+                        ? `Levantada ${formatDate(sanction.revokedAt)}${sanction.revokedByName ? ` por ${sanction.revokedByName}` : ''}`
+                        : sanction.expiresAt
+                          ? formatDate(sanction.expiresAt)
+                          : 'Para siempre'}
                   </td>
                   <td>{sanction.reason}</td>
                   <td>
@@ -322,7 +376,7 @@ function LogTab() {
           {entries.map((entry) => (
             <tr key={entry.id}>
               <td>{formatDate(entry.createdAt)}</td>
-              <td>{entry.actorName ?? '—'}</td>
+              <td>{entry.actorName ?? (entry.actorId === null && entry.action === 'ocultar_mensaje' ? 'Automático' : '—')}</td>
               <td>
                 {entry.topicId && entry.action !== 'borrar_tema' ? <Link href={`/topics/${entry.topicId}`}>{ACTION_LABELS[entry.action] ?? entry.action}</Link> : (ACTION_LABELS[entry.action] ?? entry.action)}
               </td>
@@ -401,6 +455,35 @@ function SettingsTab() {
         </button>
       </p>
 
+      <h3>Reportes</h3>
+      <label className="inline-check">
+        <input type="checkbox" checked={settings.notifyModerators} onChange={(e) => patch({ notifyModerators: e.target.checked })} /> Avisar en la
+        campana a quien puede atender cada reporte nuevo
+      </label>
+      <label className="inline-check">
+        <input
+          type="checkbox"
+          checked={settings.autoHideThreshold !== null}
+          onChange={(e) => patch({ autoHideThreshold: e.target.checked ? (settings.autoHideThreshold ?? 3) : null })}
+        />{' '}
+        Ocultar un mensaje automáticamente al recibir
+        <input
+          type="number"
+          className="narrow-number"
+          aria-label="Reportes para ocultar"
+          min={1}
+          max={50}
+          disabled={settings.autoHideThreshold === null}
+          value={settings.autoHideThreshold ?? 3}
+          onChange={(e) => patch({ autoHideThreshold: Math.min(50, Math.max(1, Number(e.target.value) || 1)) })}
+        />
+        reportes abiertos de personas distintas
+      </label>
+      <p className="muted small-text">
+        Un mensaje oculto solo lo ven su autor y quien modera su foro, hasta que se vuelva a mostrar (con «Mostrar» en el mensaje, o al descartar
+        sus reportes abiertos).
+      </p>
+
       <h3>Filtro de palabras</h3>
       <p className="muted small-text">
         En temas, respuestas y mensajes privados. Censurar: la palabra sale con asteriscos. Bloquear: el mensaje no se publica. Se buscan
@@ -458,8 +541,9 @@ function SettingsTab() {
 }
 
 /**
- * /moderacion: reportes (de los foros que modera quien mira) y, para quien gestiona la moderación,
- * sanciones, historial y ajustes (motivos de reporte y filtro de palabras).
+ * /moderacion: reportes (de los foros que modera quien mira; los de perfiles y privados, solo para
+ * quien gestiona la moderación) y, para quien gestiona, sanciones y advertencias, historial y
+ * ajustes (motivos de reporte, avisos, ocultar automático y filtro de palabras).
  */
 export function ModerationPage({ session }: { session: Session }) {
   const [summary, setSummary] = useState<ModerationSummary | undefined>();

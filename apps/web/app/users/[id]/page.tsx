@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
 import { CommunityShell, useEconomy } from '../../../components/CommunityShell';
 import { TemplatePage } from '../../../components/CommunityCustomization';
+import { ReportButton } from '../../../components/moderation/ReportButton';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -100,6 +101,12 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
   // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
   const avatar = <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />;
   const fields = <ProfileFieldsSection target="account" ownerId={profile.id} canEdit={profile.isSelf} />;
+  const report =
+    userId !== myId ? (
+      <p className="profile-report">
+        <ReportButton target={{ kind: 'perfil', userId }} label="Reportar perfil" />
+      </p>
+    ) : null;
 
   const fallback = (
     <>
@@ -122,6 +129,7 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
           </Link>
         </p>
       )}
+      {report}
 
       <section className="card profile">
         <h2>Biografía</h2>
@@ -171,5 +179,5 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
     </>
   );
 
-  return <TemplatePage name="perfil" data={templateData} components={{ avatar: () => avatar, campos: () => fields }} fallback={fallback} />;
+  return <TemplatePage name="perfil" data={templateData} components={{ avatar: () => avatar, campos: () => fields, reportar: () => report }} fallback={fallback} />;
 }

@@ -9,6 +9,7 @@ import { componentSlot, TemplatePage } from '../../../components/CommunityCustom
 import { Pager } from '../../../components/Pager';
 import { PostBody } from '../../../components/PostBody';
 import { PostEditor } from '../../../components/PostEditor';
+import { ReportButton } from '../../../components/moderation/ReportButton';
 import { RecipientPicker, useRecipients } from '../../../components/RecipientPicker';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { api, MAX_PARTICIPANTS, type ConversationDetail, type PrivateMessage } from '../../../lib/api';
@@ -120,11 +121,12 @@ function ConversationView({ conversationId, session }: { conversationId: string;
         firma: message.signature,
         avatar: componentSlot('avatar', { id: message.id }, true),
         cuerpo: componentSlot('cuerpo', { id: message.id }),
+        reportar: message.authorId !== session.id ? componentSlot('reportar', { id: message.id }) : null,
       })),
       pagina_actual: page,
       total_paginas: totalPages,
     };
-  }, [conversation, messages, page, totalPages]);
+  }, [conversation, messages, page, totalPages, session.id]);
 
   if (error) {
     return (
@@ -144,6 +146,9 @@ function ConversationView({ conversationId, session }: { conversationId: string;
   const avatarOf = (message: PrivateMessage) => <Avatar name={message.authorName} url={message.authorAvatarUrl} size="sm" />;
   // HTML ya limpio por la API (sin scripts).
   const bodyOf = (message: PrivateMessage) => <PostBody html={message.body} />;
+  // Reportar un mensaje ajeno: los moderadores solo verán un fragmento.
+  const reportOf = (message: PrivateMessage) =>
+    message.authorId !== session.id ? <ReportButton target={{ kind: 'privado', messageId: message.id }} /> : null;
   const participants = <Participants conversation={conversation} onChanged={setConversation} />;
   const pager = <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n, totalPages)} />;
   const replyForm = (
@@ -192,6 +197,7 @@ function ConversationView({ conversationId, session }: { conversationId: string;
           </p>
           {bodyOf(message)}
           {message.signature && <p className="post-signature">{message.signature}</p>}
+          {reportOf(message)}
         </article>
       ))}
       {pager}
@@ -216,6 +222,10 @@ function ConversationView({ conversationId, session }: { conversationId: string;
         cuerpo: (attrs) => {
           const message = byId(attrs);
           return message ? bodyOf(message) : null;
+        },
+        reportar: (attrs) => {
+          const message = byId(attrs);
+          return message ? reportOf(message) : null;
         },
       }}
       fallback={fallback}

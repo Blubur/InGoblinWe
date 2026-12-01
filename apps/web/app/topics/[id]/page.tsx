@@ -240,6 +240,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           fecha_edicion: post.editedAt ?? '',
           firma: post.signature,
           borrado: Boolean(post.deletedAt),
+          oculto: Boolean(post.hiddenAt),
           es_primero: post.isFirst,
           autor: post.characterName ?? authorLabel(post.authorName),
           cuenta: authorLabel(post.authorName),
@@ -493,7 +494,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           onQuote={canWrite ? quote : undefined}
           onChanged={onPostChanged}
           onTopicDeleted={onTopicDeleted}
-          canReport={post.authorId !== session.id && post.deletedAt === null}
+          canReport={post.authorId !== session.id && post.deletedAt === null && !post.hiddenAt}
         />
       ) : null;
     },
@@ -677,16 +678,21 @@ function PostContentPart({
       </>
     );
   }
+  // Oculto por moderación: a quien no es su autor ni lo modera, la API se lo manda vacío.
+  if (post.hiddenAt && post.body === '') {
+    return <p className="post-body muted post-hidden-note">Mensaje oculto: los moderadores lo están revisando.</p>;
+  }
   // HTML ya limpio por la API; con scripts va en una caja aislada (ver PostBody).
   return (
     <>
+      {post.hiddenAt && <p className="notice small-text post-hidden-note">Oculto por moderación: solo lo ven su autor y los moderadores.</p>}
       <PostBody html={post.body} hasScripts={post.hasScripts} />
       <DiceRolls rolls={post.rolls} />
     </>
   );
 }
 
-/** Citar, editar y borrar (no se muestran mientras se edita). */
+/** Citar, editar, borrar, ocultar y reportar (no se muestran mientras se edita). */
 function PostActionsPart({
   post,
   ui,
@@ -720,10 +726,21 @@ function PostActionsPart({
     onChanged(result.data.post);
   }
 
+  /** Ocultar o volver a mostrar (moderadores del foro). */
+  async function toggleHidden() {
+    const hide = !post.hiddenAt;
+    if (hide && !window.confirm('¿Ocultar este mensaje? Solo lo verán su autor y los moderadores hasta que lo vuelvas a mostrar.')) return;
+    patchUi(post.id, { busy: true, error: undefined });
+    const result = await api<{ hidden: boolean }>(`/moderation/posts/${post.id}/${hide ? 'hide' : 'unhide'}`, { method: 'POST' });
+    patchUi(post.id, { busy: false });
+    if (!result.ok) return patchUi(post.id, { error: result.message });
+    onChanged({ ...post, hiddenAt: result.data.hidden ? new Date().toISOString() : null });
+  }
+
   return (
     <>
       {ui.error && <p className="error">{ui.error}</p>}
-      {(post.canEdit || post.canDelete || onQuote || canReport) && (
+      {(post.canEdit || post.canDelete || post.canHide || onQuote || canReport) && (
         <div className="row-actions post-actions">
           {onQuote && (
             <button type="button" className="secondary small" onClick={() => onQuote(post)}>
@@ -738,6 +755,11 @@ function PostActionsPart({
           {post.canDelete && (
             <button type="button" className="secondary small" disabled={ui.busy} onClick={() => void remove()}>
               {post.isFirst ? 'Borrar tema' : 'Borrar'}
+            </button>
+          )}
+          {post.canHide && (
+            <button type="button" className="secondary small" disabled={ui.busy} onClick={() => void toggleHidden()}>
+              {post.hiddenAt ? 'Mostrar' : 'Ocultar'}
             </button>
           )}
           {canReport && <ReportButton postId={post.id} />}
@@ -816,7 +838,7 @@ function PostCard({
           onQuote={onQuote}
           onChanged={onChanged}
           onTopicDeleted={onTopicDeleted}
-          canReport={!isMine && post.deletedAt === null}
+          canReport={!isMine && post.deletedAt === null && !post.hiddenAt}
         />
       </div>
     </article>

@@ -166,11 +166,13 @@ const TEMA = `{% comentario %}
 
 const MENSAJE = `{% comentario %}
   Cada mensaje de un tema (se repite por cada uno; tema.html los coloca con {{ mensaje.tarjeta }}).
-  Variables: mensaje (id, fecha, fecha_edicion, firma, borrado, es_primero, autor, cuenta, personaje,
-  autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url, tiradas).
+  Variables: mensaje (id, fecha, fecha_edicion, firma, borrado, oculto, es_primero, autor, cuenta,
+  personaje, autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url, tiradas).
+  oculto: lo ha ocultado la moderación; quien no es su autor ni lo modera lo recibe vacío (el
+  cuerpo ya pone «Mensaje oculto…»).
   Componentes del mensaje: miniperfil, seleccionar (al dividir el tema), editado (enlace al
   historial), enlace (copiar el enlace), historial, cuerpo (el texto, o el editor al editar, con
-  las tiradas de dados debajo), acciones (citar, editar, borrar) y avatar.
+  las tiradas de dados debajo), acciones (citar, editar, borrar, ocultar y reportar) y avatar.
   Tiradas de dados: ya salen en el cuerpo. Para pintarlas a tu manera, esconde .dice-rolls con
   CSS y recorre mensaje.tiradas (cada una: notacion, motivo, total, detalle, terminos, fecha).
 {% fincomentario %}
@@ -238,8 +240,9 @@ const PERFIL = `{% comentario %}
   Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
   inventario_url —vacío si no hay tienda o no se puede ver—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
-  Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">) y campos (los campos de
-  perfil de esta comunidad, con el formulario para editarlos en el tuyo).
+  Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), campos (los campos de
+  perfil de esta comunidad, con el formulario para editarlos en el tuyo) y reportar (botón para
+  reportar el perfil a los moderadores; vacío en el tuyo).
 {% fincomentario %}
 <p class="crumbs"><a href="/">Inicio</a> › Perfil</p>
 <div class="profile-head">
@@ -250,6 +253,7 @@ const PERFIL = `{% comentario %}
 {% si perfil.mensaje_privado_url != "" %}
 <p><a href="{{ perfil.mensaje_privado_url }}" class="button-link">Enviar mensaje privado</a></p>
 {% finsi %}
+{{ componentes.reportar }}
 
 <section class="card profile">
   <h2>Biografía</h2>
@@ -296,15 +300,18 @@ const PERFIL = `{% comentario %}
 
 const AVISOS = `{% comentario %}
   Avisos de quien mira (/avisos).
-  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita o privado—, texto —«respondió
-  en»…—, autor, autor_url, titulo, url, sin_leer, fecha, enlace), hay_sin_leer.
-  {{ aviso.enlace }} es el enlace al tema o conversación que además lo marca como leído (con
-  <a href="{{ aviso.url }}"> también se llega, pero sigue sin leer).
+  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita, privado, reporte o moderacion—,
+  texto —«respondió en»…—, autor, autor_url, titulo, url, sin_leer, fecha, enlace, detalle),
+  hay_sin_leer.
+  detalle: el texto de los avisos de moderación (reporte: «Nuevo reporte sobre…» para quien
+  modera; moderacion: la sanción o advertencia que has recibido); vacío en los demás.
+  {{ aviso.enlace }} es el enlace al tema, conversación o reportes que además lo marca como leído
+  (con <a href="{{ aviso.url }}"> también se llega, pero sigue sin leer).
   Componentes: marcar_leidos (solo aparece si hay alguno sin leer) y cargar_mas.
 {% fincomentario %}
 <p class="crumbs"><a href="/">Inicio</a> › Avisos</p>
 <h2 class="page-title">Avisos</h2>
-<p class="muted">Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes y mensajes privados nuevos. Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.</p>
+<p class="muted">Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos y avisos de moderación. Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.</p>
 {{ componentes.marcar_leidos }}
 <div class="card">
   {% si avisos.size == 0 %}
@@ -314,7 +321,11 @@ const AVISOS = `{% comentario %}
     {% para aviso en avisos %}
     <li class="notice-item{% si aviso.sin_leer %} unread{% finsi %}">
       {% si aviso.sin_leer %}<span class="unread-dot" aria-label="Sin leer"></span>{% finsi %}
+      {% si aviso.detalle != "" %}
+      <span>{{ aviso.detalle }} · {{ aviso.enlace }}</span>
+      {% sino %}
       <span><strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}</span>
+      {% finsi %}
       <span class="muted">{{ aviso.fecha | fecha }}</span>
     </li>
     {% finpara %}
@@ -359,9 +370,10 @@ const CONVERSACION = `{% comentario %}
   Una conversación privada (/mensajes/…).
   Variables: conversacion (id, asunto, url, puede_anadir, mensajes_total, participantes —nombre,
   url, avatar_url—), mensajes de esta página (cada uno: id, autor, autor_url, avatar_url, fecha,
-  firma, avatar, cuerpo), pagina_actual, total_paginas.
+  firma, avatar, cuerpo, reportar), pagina_actual, total_paginas.
   {{ mensaje.cuerpo }} es el texto del mensaje (con su HTML aislado) y {{ mensaje.avatar }} el avatar
-  pequeño. El id="mensaje-…" sirve para que los avisos lleven a cada mensaje.
+  pequeño. {{ mensaje.reportar }} es el botón para reportarlo (vacío en los tuyos: los moderadores
+  solo ven un fragmento del mensaje). El id="mensaje-…" sirve para que los avisos lleven a cada mensaje.
   Componentes: participantes (lista y «Añadir personas»), paginacion y responder (el formulario).
 {% fincomentario %}
 <p class="crumbs"><a href="/">Inicio</a> › <a href="/mensajes">Mensajes</a> › {{ conversacion.asunto }}</p>
@@ -378,6 +390,7 @@ const CONVERSACION = `{% comentario %}
   </p>
   {{ mensaje.cuerpo }}
   {% si mensaje.firma != "" %}<p class="post-signature">{{ mensaje.firma }}</p>{% finsi %}
+  {{ mensaje.reportar }}
 </article>
 {% finpara %}
 {{ componentes.paginacion }}

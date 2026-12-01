@@ -64,6 +64,8 @@ export interface Post {
   editedAt: Date | null;
   /** Si no es null, el mensaje está borrado y se muestra como hueco. */
   deletedAt: Date | null;
+  /** Si no es null, está oculto por moderación: solo lo ven su autor y quien modera ese foro. */
+  hiddenAt: Date | null;
   /** Si es el mensaje que abre el tema (borrarlo borra el tema). */
   isFirst: boolean;
   /** Si conserva algún <script src>: la web lo muestra en una caja aislada. */
@@ -109,7 +111,7 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
-  p.deleted_at AS "deletedAt", p.has_scripts AS "hasScripts",
+  p.deleted_at AS "deletedAt", p.hidden_at AS "hiddenAt", p.has_scripts AS "hasScripts",
   p.character_id AS "characterId",
   (SELECT ch.name FROM characters ch WHERE ch.community_id = p.community_id AND ch.id = p.character_id) AS "characterName",
   COALESCE((SELECT ch.avatar_url FROM characters ch WHERE ch.community_id = p.community_id AND ch.id = p.character_id), '') AS "characterAvatarUrl",
@@ -465,6 +467,8 @@ export interface PostContext {
   authorId: string | null;
   isFirst: boolean;
   isDeleted: boolean;
+  /** Oculto por moderación (opcional: solo lo rellena findPostContext). */
+  isHidden?: boolean;
   topicLocked: boolean;
   forumLocked: boolean;
 }
@@ -473,7 +477,7 @@ export async function findPostContext(db: Queryable, communityId: string, postId
   const result = await db.query<PostContext>(
     `SELECT p.id, p.topic_id AS "topicId", p.author_id AS "authorId",
             p.seq = (SELECT min(x.seq) FROM posts x WHERE x.community_id = p.community_id AND x.topic_id = p.topic_id) AS "isFirst",
-            p.deleted_at IS NOT NULL AS "isDeleted",
+            p.deleted_at IS NOT NULL AS "isDeleted", p.hidden_at IS NOT NULL AS "isHidden",
             t.is_locked AS "topicLocked", f.is_locked AS "forumLocked"
        FROM posts p
        JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
@@ -634,7 +638,7 @@ export async function listPostsByAuthor(
               '\\s+', ' ', 'g')), 300) AS excerpt
        FROM posts p
        JOIN topics t ON t.community_id = p.community_id AND t.id = p.topic_id
-      WHERE p.community_id = $1 AND p.author_id = $2 AND p.deleted_at IS NULL AND p.topic_id <> ALL($5::uuid[])
+      WHERE p.community_id = $1 AND p.author_id = $2 AND p.deleted_at IS NULL AND p.hidden_at IS NULL AND p.topic_id <> ALL($5::uuid[])
       ORDER BY p.seq DESC
       LIMIT $3 OFFSET $4`,
     [communityId, authorId, limit, offset, options?.excludeTopicIds ?? []],

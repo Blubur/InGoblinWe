@@ -3253,6 +3253,28 @@ svg.icono:not([width]) {
   align-self: center;
 }
 
+.post-hidden-note {
+  font-style: italic;
+}
+
+p.notice.post-hidden-note {
+  margin: 0 0 8px;
+}
+
+.pm-message .report-button,
+.pm-message .report-form,
+.pm-message .report-sent {
+  margin-top: 6px;
+}
+
+.profile-report {
+  margin: 0 0 12px;
+}
+
+.narrow-number {
+  width: 4.5em;
+}
+
 .moderation-report {
   display: grid;
   gap: 6px;

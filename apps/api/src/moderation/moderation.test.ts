@@ -2,7 +2,16 @@ import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { activeSanction, addMembership, createCommunity, createTempDatabase, setRule, type TempDatabase } from '@goblins/database';
+import {
+  activeSanction,
+  addMembership,
+  createCommunity,
+  createConversation,
+  createTempDatabase,
+  listNotifications,
+  setRule,
+  type TempDatabase,
+} from '@goblins/database';
 import type { Viewer } from '../forum/viewer';
 import { ForumService } from '../forum/forum.service';
 import { ModerationService } from './moderation.service';
@@ -130,4 +139,83 @@ test('moderación: sanciones y filtro de palabras', async (t) => {
 
   const actions = (await moderation.log(admin, { limit: 50, offset: 0 })).map((entry) => entry.action).sort();
   assert.deepEqual(actions, ['ajustes', 'expulsar', 'levantar_silencio', 'silenciar']);
+});
+
+test('moderación: ocultar mensajes, avisos, advertencias y reportes de perfiles y privados', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { pool, communityId, forum, moderation, admin, general, ana, bea, mod } = await world();
+  const carla = await (async () => {
+    const r = await pool.query<{ id: string }>(`INSERT INTO users (email, display_name, password_hash) VALUES ($1, 'carla', 'x') RETURNING id`, [
+      `carla-${communityId}@example.com`,
+    ]);
+    await addMembership(pool, communityId, r.rows[0]!.id, 'member');
+    return { communityId, userId: r.rows[0]!.id, isAdmin: false } satisfies Viewer;
+  })();
+  assert.ok((await setRule(pool, communityId, { userId: mod.userId, forumId: general.id, permission: 'forum.delete', allowed: true })).ok);
+  await moderation.saveSettings(admin, {
+    reportReasons: [{ clave: 'spam', etiqueta: 'Spam' }],
+    wordFilter: [],
+    autoHideThreshold: 2,
+  });
+  assert.equal((await moderation.settings(admin) as { notifyModerators: boolean }).notifyModerators, true);
+
+  // Dos reportes de personas distintas ocultan el mensaje; el moderador del foro recibe avisos.
+  const { topic } = await forum.createTopic(ana, general.id, { title: 'Oferta', body: 'Compra ya' });
+  const reply = await forum.createPost(ana, topic.id, { body: 'Más publicidad' });
+  await moderation.report(bea, reply.id, { reason: 'spam', comment: '' });
+  const seen = async (who: Viewer) => (await forum.listPosts(who, topic.id, {})).find((post) => post.id === reply.id)!;
+  assert.equal((await seen(bea)).hiddenAt, null);
+  await moderation.report(carla, reply.id, { reason: 'spam', comment: '' });
+  assert.ok((await seen(bea)).hiddenAt);
+  assert.equal((await seen(bea)).body, '');
+  assert.notEqual((await seen(ana)).body, '');
+  assert.notEqual((await seen(mod)).body, '');
+  assert.equal((await seen(mod)).canHide, true);
+  assert.equal((await seen(bea)).canHide, undefined);
+  const modNotices = await listNotifications(pool, communityId, mod.userId);
+  assert.equal(modNotices.filter((notice) => notice.kind === 'report').length, 2);
+
+  // Descartar los reportes abiertos vuelve a mostrarlo; ocultar y mostrar a mano.
+  const open = (await moderation.reports(mod, { status: 'abierto', limit: 50, offset: 0 })).filter((report) => report.postId === reply.id);
+  assert.equal(open.length, 2);
+  await moderation.closeReport(mod, open[0]!.id, { status: 'descartado', note: '' });
+  assert.ok((await seen(bea)).hiddenAt);
+  await moderation.closeReport(mod, open[1]!.id, { status: 'descartado', note: '' });
+  assert.equal((await seen(bea)).hiddenAt, null);
+  await assert.rejects(moderation.setHidden(bea, reply.id, true), ForbiddenException);
+  await moderation.setHidden(mod, reply.id, true);
+  await assert.rejects(moderation.setHidden(mod, reply.id, true), ConflictException);
+  await moderation.setHidden(mod, reply.id, false);
+
+  // Perfiles: no el propio, una vez mientras esté abierto; solo lo atiende quien gestiona.
+  await assert.rejects(moderation.reportProfile(bea, bea.userId, { reason: 'spam', comment: '' }), BadRequestException);
+  await moderation.reportProfile(bea, ana.userId, { reason: 'spam', comment: 'Firma con enlaces' });
+  await assert.rejects(moderation.reportProfile(bea, ana.userId, { reason: 'spam', comment: '' }), ConflictException);
+  const profileReports = (await moderation.reports(admin, { status: 'abierto', limit: 50, offset: 0 })).filter((report) => report.targetKind === 'perfil');
+  assert.equal(profileReports.length, 1);
+  assert.equal(profileReports[0]!.reportedUserId, ana.userId);
+  assert.equal((await moderation.reports(mod, { status: 'abierto', limit: 50, offset: 0 })).filter((report) => report.targetKind === 'perfil').length, 0);
+
+  // Privados: solo quien participa, y no los propios.
+  const conversation = await createConversation(pool, communityId, { createdBy: ana.userId, subject: 'Hola', participantIds: [bea.userId], body: '<p>Te vendo algo</p>' });
+  assert.ok(conversation.ok);
+  await assert.rejects(moderation.reportPrivateMessage(carla, conversation.messageId, { reason: 'spam', comment: '' }), NotFoundException);
+  await assert.rejects(moderation.reportPrivateMessage(ana, conversation.messageId, { reason: 'spam', comment: '' }), BadRequestException);
+  await moderation.reportPrivateMessage(bea, conversation.messageId, { reason: 'spam', comment: '' });
+  const privateReport = (await moderation.reports(admin, { status: 'abierto', limit: 50, offset: 0 })).find((report) => report.targetKind === 'privado');
+  assert.equal(privateReport?.excerpt, 'Te vendo algo');
+
+  // Advertencias: sin efecto, no son «vigentes» y avisan a la persona.
+  await moderation.sanction(admin, { userId: ana.userId, kind: 'advertencia', reason: 'Spam', hours: 24 });
+  assert.equal(await activeSanction(pool, communityId, ana.userId), null);
+  assert.equal((await moderation.sanctions(admin, { activeOnly: true, limit: 50, offset: 0 })).length, 0);
+  const all = await moderation.sanctions(admin, { activeOnly: false, limit: 50, offset: 0 });
+  assert.equal(all[0]!.kind, 'advertencia');
+  assert.equal(all[0]!.expiresAt, null);
+  const anaNotices = (await listNotifications(pool, communityId, ana.userId)).filter((notice) => notice.kind === 'moderation');
+  assert.equal(anaNotices.length, 1);
+  assert.match(anaNotices[0]!.details, /advertencia.*Spam/);
+
+  const actions = (await moderation.log(admin, { limit: 100, offset: 0 })).map((entry) => entry.action);
+  for (const action of ['ocultar_mensaje', 'mostrar_mensaje', 'advertir']) assert.ok(actions.includes(action), action);
 });

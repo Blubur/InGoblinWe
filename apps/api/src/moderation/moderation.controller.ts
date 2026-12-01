@@ -24,6 +24,9 @@ const settingsSchema = z.object({
       }),
     )
     .max(500, 'Como mucho 500 palabras'),
+  /** Reportes con los que un mensaje se oculta solo (null: nunca). Si falta, se conserva. */
+  autoHideThreshold: z.number().int().min(1, 'Al menos 1 reporte').max(50, 'Como mucho 50 reportes').nullable().optional(),
+  notifyModerators: z.boolean().optional(),
 });
 
 const reportSchema = z.object({
@@ -44,9 +47,9 @@ const closeSchema = z.object({
 
 const sanctionSchema = z.object({
   userId: idSchema,
-  kind: z.enum(['silencio', 'expulsion']),
+  kind: z.enum(['silencio', 'expulsion', 'advertencia']),
   reason: z.string().trim().max(500, 'Máximo 500 caracteres').default(''),
-  /** Horas que dura (null: para siempre). */
+  /** Horas que dura (null: para siempre). En las advertencias no cuenta. */
   hours: z.number().int().min(1).max(24 * 365 * 10).nullable(),
 });
 
@@ -60,7 +63,7 @@ const pageQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-/** Moderación: reportes, sanciones, filtro de palabras e historial. */
+/** Moderación: reportes, mensajes ocultos, sanciones, filtro de palabras e historial. */
 @Controller('moderation')
 export class ModerationController {
   constructor(@Inject(ModerationService) private readonly service: ModerationService) {}
@@ -85,6 +88,34 @@ export class ModerationController {
   async report(@Req() req: AuthRequest, @Param('postId') postId: string, @Body() body: unknown) {
     const viewer = requireViewer(req);
     return this.service.report(viewer, parse(idSchema, postId), parse(reportSchema, body));
+  }
+
+  /** Reportar el perfil de un miembro. */
+  @Post('users/:userId/report')
+  async reportProfile(@Req() req: AuthRequest, @Param('userId') userId: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.reportProfile(viewer, parse(idSchema, userId), parse(reportSchema, body));
+  }
+
+  /** Reportar un mensaje privado (de una conversación en la que se participa). */
+  @Post('private-messages/:messageId/report')
+  async reportPrivateMessage(@Req() req: AuthRequest, @Param('messageId') messageId: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.reportPrivateMessage(viewer, parse(idSchema, messageId), parse(reportSchema, body));
+  }
+
+  /** Ocultar un mensaje del foro (moderadores de su foro). */
+  @Post('posts/:postId/hide')
+  @HttpCode(200)
+  async hidePost(@Req() req: AuthRequest, @Param('postId') postId: string) {
+    return this.service.setHidden(requireViewer(req), parse(idSchema, postId), true);
+  }
+
+  /** Volver a mostrar un mensaje oculto. */
+  @Post('posts/:postId/unhide')
+  @HttpCode(200)
+  async unhidePost(@Req() req: AuthRequest, @Param('postId') postId: string) {
+    return this.service.setHidden(requireViewer(req), parse(idSchema, postId), false);
   }
 
   @Get('reports')

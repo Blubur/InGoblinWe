@@ -37,6 +37,10 @@ export interface WordFilterEntry {
 export interface ModerationSettings {
   reportReasons: ReportReason[];
   wordFilter: WordFilterEntry[];
+  /** Reportes abiertos con los que un mensaje se oculta solo (null: nunca). */
+  autoHideThreshold: number | null;
+  /** Avisar en la campana a quien puede atender un reporte nuevo. */
+  notifyModerators: boolean;
 }
 
 /** GET /moderation/summary */
@@ -48,6 +52,10 @@ export interface ModerationSummary {
 
 export interface Report {
   id: string;
+  /** Qué se reportó: un mensaje del foro, un perfil o un mensaje privado. */
+  targetKind: 'mensaje' | 'perfil' | 'privado';
+  conversationId: string | null;
+  messageId: string | null;
   postId: string | null;
   topicId: string | null;
   topicTitle: string | null;
@@ -70,7 +78,8 @@ export interface Sanction {
   id: string;
   userId: string;
   userName: string | null;
-  kind: 'silencio' | 'expulsion';
+  /** advertencia: sin efecto ni duración; queda en el historial y avisa a la persona. */
+  kind: 'silencio' | 'expulsion' | 'advertencia';
   reason: string;
   expiresAt: string | null;
   createdByName: string | null;
@@ -214,6 +223,8 @@ export interface Post {
   editedAt: string | null;
   /** Si no es null, el mensaje está borrado: se muestra como hueco. */
   deletedAt: string | null;
+  /** Si no es null, está oculto por moderación (a quien no es su autor ni lo modera le llega vacío). */
+  hiddenAt?: string | null;
   /** Si abre el tema: borrarlo borra el tema entero. */
   isFirst: boolean;
   /** Si lleva scripts (por enlace): se muestra en una caja aislada. */
@@ -227,6 +238,8 @@ export interface Post {
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+  /** Si modera el foro del mensaje y puede ocultarlo o volver a mostrarlo. */
+  canHide?: boolean;
   /** Tiradas de dados hechas al publicarlo (no cambian al editar). */
   rolls?: PostRoll[];
 }
@@ -434,7 +447,7 @@ export interface Poll {
 /** Aviso (GET /notifications). */
 export interface AppNotification {
   id: string;
-  kind: 'reply' | 'mention' | 'quote' | 'private_message';
+  kind: 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation';
   /** Del foro (null en los de mensajes privados). */
   topicId: string | null;
   topicTitle: string | null;
@@ -443,6 +456,11 @@ export interface AppNotification {
   conversationId: string | null;
   conversationSubject: string | null;
   messageId: string | null;
+  /** De moderación: reporte nuevo (report) o sanción recibida (moderation). */
+  reportId?: string | null;
+  sanctionId?: string | null;
+  /** Texto de los avisos de moderación. */
+  details?: string;
   actorId: string | null;
   actorName: string | null;
   createdAt: string;

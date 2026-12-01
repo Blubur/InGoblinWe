@@ -15,6 +15,8 @@ const TEXT: Record<AppNotification['kind'], string> = {
   mention: 'te mencionó en',
   quote: 'te citó en',
   private_message: 'te escribió en',
+  report: '',
+  moderation: '',
 };
 
 /** Tipo de aviso para las plantillas (en español). */
@@ -23,13 +25,25 @@ const KIND: Record<AppNotification['kind'], string> = {
   mention: 'mencion',
   quote: 'cita',
   private_message: 'privado',
+  report: 'reporte',
+  moderation: 'moderacion',
 };
 
+/** Avisos de moderación: llevan su propio texto (detalle) en vez de «autor hizo algo en…». */
+function isModerationNotice(item: AppNotification): boolean {
+  return item.kind === 'report' || item.kind === 'moderation';
+}
+
 function targetUrl(item: AppNotification): string {
+  if (item.kind === 'report') return '/moderacion';
+  // Sanción o advertencia: no lleva a ningún sitio (abrirlo solo lo marca como leído).
+  if (item.kind === 'moderation') return '';
   return item.kind === 'private_message' ? `/mensajes/${item.conversationId}#mensaje-${item.messageId}` : `/topics/${item.topicId}#post-${item.postId}`;
 }
 
 function targetTitle(item: AppNotification): string {
+  if (item.kind === 'report') return 'Ver los reportes';
+  if (item.kind === 'moderation') return item.readAt ? 'Leído' : 'Entendido';
   return item.kind === 'private_message' ? `«${item.conversationSubject}» (privado)` : (item.topicTitle ?? '');
 }
 
@@ -59,7 +73,10 @@ function Notifications() {
       await api(`/notifications/${item.id}/read`, { method: 'POST' });
       refreshNotificationCount();
     }
-    router.push(targetUrl(item));
+    const url = targetUrl(item);
+    if (url) return router.push(url);
+    const readAt = item.readAt ?? new Date().toISOString();
+    setItems((current) => current?.map((candidate) => (candidate.id === item.id ? { ...candidate, readAt } : candidate)));
   }
 
   async function markAll() {
@@ -80,6 +97,7 @@ function Notifications() {
         autor_url: item.actorId ? `/users/${item.actorId}` : '',
         titulo: targetTitle(item),
         url: targetUrl(item),
+        detalle: isModerationNotice(item) ? (item.details ?? '') : '',
         sin_leer: !item.readAt,
         fecha: item.createdAt,
         enlace: componentSlot('enlace', { id: item.id }, true),
@@ -90,11 +108,12 @@ function Notifications() {
   );
 
   // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
-  const openButton = (item: AppNotification) => (
-    <button type="button" className="link-button" onClick={() => void open(item)}>
-      {targetTitle(item)}
-    </button>
-  );
+  const openButton = (item: AppNotification) =>
+    item.kind === 'moderation' && item.readAt ? null : (
+      <button type="button" className="link-button" onClick={() => void open(item)}>
+        {targetTitle(item)}
+      </button>
+    );
   const markAllButton = items?.some((item) => !item.readAt) ? (
     <p>
       <button type="button" className="secondary small" onClick={markAll}>
@@ -122,8 +141,8 @@ function Notifications() {
       </p>
       <h2 className="page-title">Avisos</h2>
       <p className="muted">
-        Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes y mensajes privados nuevos. Sigues los temas en los que
-        escribes; puedes dejar de seguirlos desde el propio tema.
+        Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos y avisos de moderación.
+        Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.
       </p>
       {markAllButton}
       <div className="card">
@@ -133,9 +152,15 @@ function Notifications() {
             {items.map((item) => (
               <li key={item.id} className={item.readAt ? 'notice-item' : 'notice-item unread'}>
                 {!item.readAt && <span className="unread-dot" aria-label="Sin leer" />}
-                <span>
-                  <strong>{authorLabel(item.actorName)}</strong> {TEXT[item.kind]} {openButton(item)}
-                </span>
+                {isModerationNotice(item) ? (
+                  <span>
+                    {item.details} {openButton(item)}
+                  </span>
+                ) : (
+                  <span>
+                    <strong>{authorLabel(item.actorName)}</strong> {TEXT[item.kind]} {openButton(item)}
+                  </span>
+                )}
                 <span className="muted">{formatDate(item.createdAt)}</span>
               </li>
             ))}

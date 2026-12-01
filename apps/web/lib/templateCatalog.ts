@@ -78,13 +78,14 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       { code: '{{ mensaje.mensajes_autor | plural: "mensaje", "mensajes" }}', description: 'Mensajes de la cuenta (temas_autor: sus temas)' },
       { code: '{% si mensaje.firma != "" %}{{ mensaje.firma }}{% finsi %}', description: 'Firma (del personaje o de la cuenta)' },
       { code: '{% si mensaje.borrado %}…{% finsi %}', description: 'Mensaje borrado (es_primero: el que abre el tema)' },
+      { code: '{% si mensaje.oculto %}…{% finsi %}', description: 'Oculto por moderación (a quien no es su autor ni lo modera le llega vacío)' },
       { code: '{{ mensaje.cuerpo }}', description: 'El texto del mensaje (o el editor al editarlo), con sus tiradas de dados debajo' },
       {
         code: '{% para tirada en mensaje.tiradas %}\n  <p>{{ tirada.motivo }} {{ tirada.notacion }}: {{ tirada.detalle }}</p>\n{% finpara %}',
         description:
           'Tiradas de dados del mensaje (notacion, motivo, total, detalle, terminos, fecha). Ya salen dentro de cuerpo; para pintarlas a tu manera, esconde .dice-rolls con CSS',
       },
-      { code: '{{ mensaje.acciones }}', description: 'Botones Citar, Editar y Borrar' },
+      { code: '{{ mensaje.acciones }}', description: 'Botones Citar, Editar, Borrar, Ocultar (moderadores) y Reportar' },
       { code: '{{ mensaje.miniperfil }}', description: 'Miniperfil completo (avatar, nombre, cifras, campos, mensaje privado)' },
       { code: '{{ mensaje.editado }}', description: '«editado» con el enlace al historial (dentro de un párrafo)' },
       { code: '{{ mensaje.historial }}', description: 'Versiones anteriores, al pulsar «editado»' },
@@ -110,6 +111,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       { code: '{% para c en perfil.comunidades_miembro %}{{ c.nombre }}{% finpara %}', description: 'Comunidades a las que pertenece (comunidades_creadas: las que ha creado; cada una: nombre, host)' },
       { code: '{{ componentes.avatar }}', description: 'Avatar grande (con la inicial si no tiene)' },
       { code: '{{ componentes.campos }}', description: 'Campos de perfil de esta comunidad (y el formulario en el tuyo)' },
+      { code: '{{ componentes.reportar }}', description: 'Botón para reportar el perfil a los moderadores (vacío en el tuyo)' },
     ],
   },
   {
@@ -118,9 +120,14 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     items: [
       {
         code: '{% para aviso en avisos %}\n  <strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}\n{% finpara %}',
-        description: 'Cada aviso: autor, autor_url, texto («respondió en»…), titulo, url, fecha, sin_leer, tipo (respuesta, mencion, cita o privado)',
+        description:
+          'Cada aviso: autor, autor_url, texto («respondió en»…), titulo, url, fecha, sin_leer, tipo (respuesta, mencion, cita, privado, reporte o moderacion)',
       },
-      { code: '{{ aviso.enlace }}', description: 'Enlace al tema o conversación que además marca el aviso como leído' },
+      {
+        code: '{% si aviso.detalle != "" %}{{ aviso.detalle }} · {{ aviso.enlace }}{% finsi %}',
+        description: 'Texto de los avisos de moderación: reporte nuevo (si moderas) o sanción y advertencia recibidas',
+      },
+      { code: '{{ aviso.enlace }}', description: 'Enlace al tema, conversación o reportes que además marca el aviso como leído' },
       { code: '{% si hay_sin_leer %}…{% finsi %}', description: 'Si hay alguno sin leer' },
       { code: '{{ componentes.marcar_leidos }}', description: 'Botón «Marcar todos como leídos» (solo si hay alguno sin leer)' },
       { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más avisos' },
@@ -149,6 +156,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
         description: 'Mensajes de esta página (autor, autor_url, avatar_url, fecha, firma). Deja el id para que los avisos lleven a cada uno',
       },
       { code: '{{ mensaje.cuerpo }}', description: 'El texto del mensaje (con su HTML aislado)' },
+      { code: '{{ mensaje.reportar }}', description: 'Botón para reportar el mensaje (vacío en los tuyos; los moderadores solo ven un fragmento)' },
       { code: 'Página {{ pagina_actual }} de {{ total_paginas }}', description: 'En qué página estás' },
       { code: '{{ componentes.participantes }}', description: 'Lista de participantes con «Añadir personas»' },
       { code: '{{ componentes.paginacion }}', description: 'Números de página' },

@@ -49,12 +49,16 @@ export async function findPostAuthorIds(db: Queryable, communityId: string, post
 
 // ---------- Avisos ----------
 
-export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message';
+/**
+ * reply, mention, quote: del foro. private_message: mensajes privados. report: reporte nuevo para
+ * quien lo puede atender. moderation: a la persona sancionada o advertida.
+ */
+export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation';
 
-/** Avisos del foro (los de mensajes privados se crean con notifyPrivateMessage). */
+/** Avisos del foro (los demás se crean con notifyPrivateMessage, notifyReport y notifySanction). */
 export interface NewNotification {
   userId: string;
-  kind: Exclude<NotificationKind, 'private_message'>;
+  kind: 'reply' | 'mention' | 'quote';
   topicId: string;
   postId: string;
   actorId: string | null;
@@ -71,6 +75,11 @@ export interface Notification {
   conversationId: string | null;
   conversationSubject: string | null;
   messageId: string | null;
+  /** De moderación: el reporte (report) o la sanción (moderation); null en los demás. */
+  reportId: string | null;
+  sanctionId: string | null;
+  /** Texto del aviso de moderación ('' en los demás). */
+  details: string;
   actorId: string | null;
   actorName: string | null;
   createdAt: Date;
@@ -115,6 +124,7 @@ export async function listNotifications(
   const result = await db.query<Notification>(
     `SELECT n.id, n.kind, n.topic_id AS "topicId", t.title AS "topicTitle", n.post_id AS "postId",
             n.conversation_id AS "conversationId", c.subject AS "conversationSubject", n.message_id AS "messageId",
+            n.report_id AS "reportId", n.sanction_id AS "sanctionId", n.details,
             n.actor_id AS "actorId", u.display_name AS "actorName", n.created_at AS "createdAt", n.read_at AS "readAt"
        FROM notifications n
        LEFT JOIN topics t ON t.community_id = n.community_id AND t.id = n.topic_id
@@ -150,5 +160,35 @@ export async function markAllNotificationsRead(db: Queryable, communityId: strin
   await db.query(
     `UPDATE notifications SET read_at = now() WHERE community_id = $1 AND user_id = $2 AND read_at IS NULL`,
     [communityId, userId],
+  );
+}
+
+// ---------- Avisos de moderación ----------
+
+/** Avisa de un reporte nuevo a quien lo puede atender (uno por persona y reporte). */
+export async function notifyReport(
+  db: Queryable,
+  communityId: string,
+  input: { reportId: string; actorId: string | null; details: string; userIds: string[] },
+): Promise<void> {
+  const recipients = [...new Set(input.userIds)].filter((id) => id !== input.actorId);
+  if (recipients.length === 0) return;
+  await db.query(
+    `INSERT INTO notifications (community_id, user_id, kind, report_id, actor_id, details)
+     SELECT $1, x.user_id, 'report', $2, $3, $4 FROM unnest($5::uuid[]) AS x(user_id)
+     ON CONFLICT (community_id, user_id, report_id) WHERE report_id IS NOT NULL DO NOTHING`,
+    [communityId, input.reportId, input.actorId, input.details.slice(0, 600), recipients],
+  );
+}
+
+/** Avisa a una persona de una sanción o advertencia. */
+export async function notifySanction(
+  db: Queryable,
+  communityId: string,
+  input: { userId: string; sanctionId: string; actorId: string | null; details: string },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO notifications (community_id, user_id, kind, sanction_id, actor_id, details) VALUES ($1, $2, 'moderation', $3, $4, $5)`,
+    [communityId, input.userId, input.sanctionId, input.actorId, input.details.slice(0, 600)],
   );
 }

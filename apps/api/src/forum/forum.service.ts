@@ -129,7 +129,11 @@ export function rollView(roll: DiceRoll): PostRoll {
   };
 }
 
-export type PostView = Post & { canEdit: boolean; canDelete: boolean; rolls?: PostRoll[] };
+/**
+ * canHide: quien mira modera el foro del mensaje y puede ocultarlo o volver a mostrarlo (solo en
+ * los listados de mensajes). Un mensaje oculto (hiddenAt) llega vacío a quien no es su autor ni lo modera.
+ */
+export type PostView = Post & { canEdit: boolean; canDelete: boolean; canHide?: boolean; rolls?: PostRoll[] };
 
 /** Tema tal como lo ve quien pregunta: si puede responder, fijarlo y cerrarlo, y cambiar su título. */
 export type TopicView = Topic & { canReply: boolean; canLock: boolean; canEditTitle: boolean };
@@ -975,17 +979,23 @@ export class ForumService {
     );
     const moderator = isModerator(viewer, resolver, topic);
     const locked = topic.isLocked || (forum?.isLocked ?? false);
-    return posts.map((post) => ({
-      ...post,
-      rolls: (rolls.get(post.id) ?? []).map(rollView),
-      ...postRights(viewer, moderator, {
-        authorId: post.authorId,
-        isFirst: post.isFirst,
-        isDeleted: post.deletedAt !== null,
-        locked,
-        replyCount: topic.replyCount,
-      }),
-    }));
+    return posts.map((post) => {
+      // Oculto por moderación: solo lo leen su autor y quien modera el foro; el resto ve un hueco.
+      const masked = post.hiddenAt !== null && !moderator && post.authorId !== viewer.userId;
+      return {
+        ...post,
+        ...(masked ? { body: '', hasScripts: false, signature: '' } : {}),
+        ...(moderator && post.deletedAt === null ? { canHide: true } : {}),
+        rolls: masked ? [] : (rolls.get(post.id) ?? []).map(rollView),
+        ...postRights(viewer, moderator, {
+          authorId: post.authorId,
+          isFirst: post.isFirst,
+          isDeleted: post.deletedAt !== null,
+          locked,
+          replyCount: topic.replyCount,
+        }),
+      };
+    });
   }
 
   /** Busca el mensaje y su tema, comprueba que quien pregunta puede verlo y calcula sus derechos. */
