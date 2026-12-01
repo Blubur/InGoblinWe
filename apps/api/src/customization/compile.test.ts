@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCustomization, loadSass } from './compile';
+import { compileCustomization, loadMarked, loadSass } from './compile';
 
 const sassAvailable = loadSass().then(
   () => true,
@@ -74,4 +74,48 @@ test('compilar: SCSS con @use entre archivos de styles/ (necesita Dart Sass)', a
   // No se puede leer nada fuera de styles/ de la comunidad.
   const outside = await compileCustomization([{ path: 'styles/main.scss', content: "@use '../../etc/passwd';" }]);
   assert.equal(outside.ok, false);
+});
+
+test('compilar: zonas de templates/ sin comentarios; las demás plantillas no son zonas', async () => {
+  const result = await compileCustomization([
+    { path: 'templates/header.html', content: '<!-- nota -->\n<div class="banner">Hola</div>' },
+    { path: 'templates/footer.html', content: '<!-- solo un comentario -->\n' },
+    { path: 'templates/sidebar.html', content: '<p>Lateral</p>' },
+    { path: 'templates/topic.html', content: '<p>para la fase 6</p>' },
+  ]);
+  assert.ok(result.ok);
+  assert.deepEqual(result.zones, { header: '<div class="banner">Hola</div>', sidebar: '<p>Lateral</p>' });
+});
+
+test('compilar: páginas HTML con su título; nombres con puntos o repetidos dan error', async () => {
+  const result = await compileCustomization([
+    { path: 'pages/normas.html', content: '<h2>Normas de <b>la casa</b></h2><p>Respeto.</p>' },
+    { path: 'pages/guia/primeros-pasos.html', content: '<p>Sin título</p>' },
+    { path: 'pages/vacia.html', content: '  ' },
+  ]);
+  assert.ok(result.ok);
+  assert.deepEqual(Object.keys(result.pages).sort(), ['guia/primeros-pasos', 'normas']);
+  assert.equal(result.pages.normas!.title, 'Normas de la casa');
+  assert.equal(result.pages['guia/primeros-pasos']!.title, 'Primeros pasos');
+
+  const dotted = await compileCustomization([{ path: 'pages/a.b.html', content: '<p>x</p>' }]);
+  assert.ok(!dotted.ok && dotted.problems[0]!.message.includes('sin puntos'));
+  const twice = await compileCustomization([
+    { path: 'pages/normas.html', content: '<p>a</p>' },
+    { path: 'pages/Normas.md', content: '# b' },
+  ]);
+  assert.ok(!twice.ok && twice.problems[0]!.message.includes('mismo nombre'));
+});
+
+test('compilar: páginas en Markdown (necesita marked)', async (t) => {
+  const available = await loadMarked().then(
+    () => true,
+    () => false,
+  );
+  if (!available) return t.skip('marked no está instalado aquí');
+  const result = await compileCustomization([{ path: 'pages/ayuda.md', content: '# Ayuda\n\nTexto **fuerte** y [enlace](https://example.com).\n\n- uno\n- dos' }]);
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
+  assert.equal(result.pages.ayuda!.title, 'Ayuda');
+  assert.match(result.pages.ayuda!.html, /<strong>fuerte<\/strong>/);
+  assert.match(result.pages.ayuda!.html, /<li>uno<\/li>/);
 });

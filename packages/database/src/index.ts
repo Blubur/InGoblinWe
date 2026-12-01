@@ -206,6 +206,7 @@ export {
   listCustomizationPublications,
   activateCustomizationPublication,
   deactivateCustomizationPublications,
+  findPublishedPage,
 } from './customization';
 export type {
   CustomizationFile,
@@ -214,6 +215,7 @@ export type {
   SaveFileResult,
   CustomizationPublication,
   CustomizationPublicationSummary,
+  PublishedPage,
 } from './customization';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';

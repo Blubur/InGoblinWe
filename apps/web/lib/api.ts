@@ -268,6 +268,10 @@ export interface SiteCustomization {
   css: string;
   scripts: { path: string; code: string }[];
   library: string;
+  /** HTML de las zonas: header, footer, home, sidebar. */
+  zones: Record<string, string>;
+  /** Páginas propias: nombre → título. */
+  pages: Record<string, string>;
   publishedAt: string | null;
 }
 

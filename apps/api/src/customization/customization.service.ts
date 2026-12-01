@@ -22,6 +22,8 @@ import {
   findActiveCustomizationPublication,
   listCustomizationPublications,
   type CustomizationPublicationSummary,
+  findPublishedPage,
+  type PublishedPage,
 } from '@goblins/database';
 import { compileCustomization, type CompiledScript, type CompileProblem, type CssLibrary } from './compile';
 import type { Viewer } from '../forum/viewer';
@@ -40,10 +42,18 @@ export interface SiteCustomization {
   css: string;
   scripts: CompiledScript[];
   library: CssLibrary | string;
+  /** HTML de las zonas (header, footer, home, sidebar). */
+  zones: Record<string, string>;
+  /** Páginas propias: nombre → título (el contenido, con GET /customization/pages/<nombre>). */
+  pages: Record<string, string>;
   publishedAt: Date | null;
 }
 
 export type BuildOutcome = { ok: true; site: SiteCustomization } | { ok: false; problems: CompileProblem[] };
+
+function titlesOf(pages: Record<string, { title: string }>): Record<string, string> {
+  return Object.fromEntries(Object.entries(pages).map(([slug, page]) => [slug, page.title]));
+}
 
 function parseScripts(js: string): CompiledScript[] {
   if (!js) return [];
@@ -264,7 +274,18 @@ export class CustomizationService {
     this.requireAdmin(viewer);
     const result = await this.build(viewer);
     if (!result.ok) return result;
-    return { ok: true, site: { id: null, css: result.css, scripts: result.scripts, library: result.library, publishedAt: null } };
+    return {
+      ok: true,
+      site: {
+        id: null,
+        css: result.css,
+        scripts: result.scripts,
+        library: result.library,
+        zones: result.zones,
+        pages: titlesOf(result.pages),
+        publishedAt: null,
+      },
+    };
   }
 
   /** Compila y, si no hay errores, publica: desde ese momento lo ven todas las páginas del foro. */
@@ -276,11 +297,21 @@ export class CustomizationService {
       css: result.css,
       js: JSON.stringify(result.scripts),
       library: result.library,
+      zones: result.zones,
+      pages: result.pages,
       userId: viewer.userId,
     });
     return {
       ok: true,
-      site: { id: publication.id, css: publication.css, scripts: result.scripts, library: publication.library, publishedAt: publication.createdAt },
+      site: {
+        id: publication.id,
+        css: publication.css,
+        scripts: result.scripts,
+        library: publication.library,
+        zones: publication.zones,
+        pages: publication.pageTitles,
+        publishedAt: publication.createdAt,
+      },
     };
   }
 
@@ -293,8 +324,31 @@ export class CustomizationService {
       css: publication.css,
       scripts: parseScripts(publication.js),
       library: publication.library,
+      zones: publication.zones,
+      pages: publication.pageTitles,
       publishedAt: publication.createdAt,
     };
+  }
+
+  /**
+   * Una página propia (/p/<nombre>): la publicada, para cualquier miembro; con preview, la de los
+   * archivos tal como están (solo administradores).
+   */
+  async page(viewer: Viewer, slug: string, preview: boolean): Promise<PublishedPage> {
+    const name = slug.toLowerCase();
+    if (preview) {
+      this.requireAdmin(viewer);
+      const result = await this.build(viewer);
+      if (!result.ok) {
+        throw new BadRequestException(`La vista previa tiene errores: ${result.problems.map((p) => `${p.file} ${p.message}`).join(' · ')}`);
+      }
+      const page = result.pages[name];
+      if (!page) throw new NotFoundException('Esa página no existe');
+      return page;
+    }
+    const page = await findPublishedPage(this.pool, viewer.communityId, name);
+    if (!page) throw new NotFoundException('Esa página no existe');
+    return page;
   }
 
   async publications(viewer: Viewer): Promise<CustomizationPublicationSummary[]> {

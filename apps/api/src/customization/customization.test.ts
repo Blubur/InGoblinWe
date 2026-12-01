@@ -63,6 +63,7 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
     (r) => c.version(r, id, '1'),
     (r) => c.restore(r, id, '1'),
     (r) => c.published(r),
+    (r) => c.page(r, 'normas', undefined),
     (r) => c.preview(r),
     (r) => c.publish(r),
     (r) => c.unpublish(r),
@@ -224,4 +225,27 @@ test('personalización, servicio: vista previa, publicar, lo ve cualquier miembr
 
   await service.unpublish(admin);
   assert.equal(await service.published(member), null);
+});
+
+test('personalización, servicio: zonas y páginas propias se publican con lo demás', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member } = await world();
+  const files = (await service.list(admin)).files;
+  const byPath = (path: string) => files.find((f) => f.path === path)!;
+  await service.save(admin, byPath('styles/main.scss').id, { content: '' });
+  await service.save(admin, byPath('templates/header.html').id, { content: '<div class="aviso">Bienvenidos</div>' });
+
+  // Vista previa: el administrador ve la página sin publicar; los miembros no.
+  assert.equal((await service.page(admin, 'normas', true)).title, 'Normas de la comunidad');
+  await assert.rejects(service.page(member, 'normas', true), ForbiddenException);
+  await assert.rejects(service.page(member, 'normas', false), NotFoundException);
+
+  const published = await service.publish(admin);
+  assert.ok(published.ok);
+  const site = await service.published(member);
+  assert.deepEqual(site!.zones, { header: '<div class="aviso">Bienvenidos</div>' });
+  assert.deepEqual(site!.pages, { normas: 'Normas de la comunidad' });
+  const page = await service.page(member, 'Normas', false);
+  assert.match(page.html, /<h2>Normas de la comunidad<\/h2>/);
+  await assert.rejects(service.page(member, 'otra', false), NotFoundException);
 });

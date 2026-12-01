@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, type NavItem } from './AppShell';
-import { CommunityCustomization } from './CommunityCustomization';
+import { CommunityCustomization, HtmlZone, isAdminPath, useSiteCustomization } from './CommunityCustomization';
 
 export type Session = Me['user'];
 
@@ -62,6 +62,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [problem, setProblem] = useState<string | undefined>();
   const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
+  const pathname = usePathname();
+  const custom = useSiteCustomization(Boolean(session && communityName), session?.role === 'admin');
+  // Las zonas de la comunidad no se muestran en Administración.
+  const zones = isAdminPath(pathname) ? {} : (custom.site?.zones ?? {});
 
   useEffect(() => {
     let cancelled = false;
@@ -141,12 +145,16 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       tagline="comunidad"
       user={{ name: session.displayName, avatarUrl: session.avatarUrl, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
       nav={nav}
+      sidebarExtra={<HtmlZone html={zones.sidebar} zone="sidebar" />}
       quick={quick}
       userMenu={userMenu}
       onLogout={logout}
     >
-      <CommunityCustomization isAdmin={session.role === 'admin'} />
+      <CommunityCustomization {...custom} />
+      <HtmlZone html={zones.header} zone="header" />
+      {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}
       {children(session)}
+      <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
   );
 }

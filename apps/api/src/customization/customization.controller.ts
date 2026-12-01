@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { requireViewer } from '../forum/forum.controller';
 import { idSchema } from '../forum/schemas';
 import { CustomizationService } from './customization.service';
-import { createFileSchema, importSchema, moveFileSchema, saveFileSchema, versionSchema } from './schemas';
+import { createFileSchema, importSchema, moveFileSchema, pageSlugSchema, saveFileSchema, versionSchema } from './schemas';
 
 /** Personalización de la comunidad (archivos e historial). Solo administradores de la comunidad. */
 @Controller('customization')
@@ -37,6 +37,16 @@ export class CustomizationController {
   @Get('published')
   async published(@Req() req: AuthRequest) {
     return { site: await this.service.published(requireViewer(req)) };
+  }
+
+  /**
+   * Una página propia publicada: GET /customization/page?nombre=normas (o guia/inicio). Con
+   * vista-previa=1, la de los archivos sin publicar (solo administradores).
+   */
+  @Get('page')
+  async page(@Req() req: AuthRequest, @Query('nombre') name: unknown, @Query('vista-previa') preview: unknown) {
+    const viewer = requireViewer(req);
+    return { page: await this.service.page(viewer, parse(pageSlugSchema, name), preview === '1') };
   }
 
   /** Compilar sin publicar: errores o el resultado para la vista previa. */

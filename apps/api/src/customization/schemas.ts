@@ -29,3 +29,9 @@ export const importSchema = z.object({
     .min(1, 'No hay archivos que importar')
     .max(CUSTOMIZATION_LIMITS.maxFiles, `Como mucho ${CUSTOMIZATION_LIMITS.maxFiles} archivos`),
 });
+
+/** Nombre de una página propia (/p/<nombre>, con subcarpetas): letras, números, - y _. */
+export const pageSlugSchema = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, 'Nombre de página no válido');

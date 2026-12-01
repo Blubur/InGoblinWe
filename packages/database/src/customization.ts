@@ -260,11 +260,21 @@ export async function findCustomizationVersion(
 /** Publicaciones que se guardan por comunidad (las más recientes; la activa nunca se borra). */
 export const KEEP_PUBLICATIONS = 20;
 
+/** Página propia publicada (de pages/). */
+export interface PublishedPage {
+  title: string;
+  html: string;
+}
+
 export interface CustomizationPublication {
   id: string;
   css: string;
   js: string;
   library: string;
+  /** HTML de las zonas (header, footer, home, sidebar). */
+  zones: Record<string, string>;
+  /** Títulos de las páginas propias, por nombre (el contenido se pide aparte). */
+  pageTitles: Record<string, string>;
   createdAt: Date;
   createdByName: string | null;
 }
@@ -283,16 +293,23 @@ export interface CustomizationPublicationSummary {
 export async function createCustomizationPublication(
   pool: Pool,
   communityId: string,
-  input: { css: string; js: string; library: string; userId: string },
+  input: {
+    css: string;
+    js: string;
+    library: string;
+    zones?: Record<string, string>;
+    pages?: Record<string, PublishedPage>;
+    userId: string;
+  },
 ): Promise<CustomizationPublication> {
   const id = await withTransaction(pool, async (client) => {
     await client.query(`UPDATE customization_publications SET is_active = false WHERE community_id = $1 AND is_active`, [
       communityId,
     ]);
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO customization_publications (community_id, css, js, library, is_active, created_by)
-       VALUES ($1, $2, $3, $4, true, $5) RETURNING id`,
-      [communityId, input.css, input.js, input.library, input.userId],
+      `INSERT INTO customization_publications (community_id, css, js, library, zones, pages, is_active, created_by)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, true, $7) RETURNING id`,
+      [communityId, input.css, input.js, input.library, JSON.stringify(input.zones ?? {}), JSON.stringify(input.pages ?? {}), input.userId],
     );
     await client.query(
       `DELETE FROM customization_publications
@@ -306,9 +323,20 @@ export async function createCustomizationPublication(
   return (await findPublication(pool, communityId, id))!;
 }
 
+const PAGE_TITLES = `(SELECT COALESCE(jsonb_object_agg(e.key, e.value ->> 'title'), '{}'::jsonb) FROM jsonb_each(p.pages) AS e)`;
+
+/** Una página propia de la publicación activa (null si no hay publicación o no existe esa página). */
+export async function findPublishedPage(db: Queryable, communityId: string, slug: string): Promise<PublishedPage | null> {
+  const result = await db.query<{ page: PublishedPage | null }>(
+    `SELECT pages -> $2 AS page FROM customization_publications WHERE community_id = $1 AND is_active`,
+    [communityId, slug],
+  );
+  return result.rows[0]?.page ?? null;
+}
+
 async function findPublication(db: Queryable, communityId: string, id: string): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.zones, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
       WHERE p.community_id = $1 AND p.id = $2`,
     [communityId, id],
@@ -322,7 +350,7 @@ export async function findActiveCustomizationPublication(
   communityId: string,
 ): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.zones, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
       WHERE p.community_id = $1 AND p.is_active`,
     [communityId],

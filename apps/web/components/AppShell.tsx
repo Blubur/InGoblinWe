@@ -32,6 +32,7 @@ export function AppShell({
   nav,
   userMenu,
   quick,
+  sidebarExtra,
   onLogout,
   children,
 }: {
@@ -41,6 +42,8 @@ export function AppShell({
   nav: NavItem[];
   userMenu?: NavItem[];
   quick?: NavItem[];
+  /** Contenido extra bajo la navegación (la zona «sidebar» de la comunidad). */
+  sidebarExtra?: ReactNode;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -186,6 +189,8 @@ export function AppShell({
               );
             })}
           </nav>
+
+          {sidebarExtra}
 
           {!userMenu && (
             <button type="button" className="secondary logout" onClick={onLogout}>

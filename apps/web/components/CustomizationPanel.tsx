@@ -26,8 +26,8 @@ const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
 const FOLDERS = [
   { name: 'styles', label: 'Estilos (CSS y SCSS)' },
   { name: 'scripts', label: 'JavaScript' },
-  { name: 'templates', label: 'Plantillas (HTML)' },
-  { name: 'pages', label: 'Páginas propias' },
+  { name: 'templates', label: 'Zonas (HTML)' },
+  { name: 'pages', label: 'Páginas propias (/p/…)' },
   { name: 'config', label: 'Configuración (JSON)' },
 ] as const;
 
@@ -257,6 +257,31 @@ export function CustomizationPanel() {
         guardado queda en el historial. Los cambios guardados no se ven en el foro hasta que pulsas «Publicar»; con «Vista
         previa» los ves antes solo tú. Nada de esto se aplica a Administración.
       </p>
+      <details className="muted small-text custom-help">
+        <summary>¿Qué hace cada archivo?</summary>
+        <ul>
+          <li>
+            <code>styles/main.scss</code> se compila a CSS (puede traer otros con <code>@use</code>); los <code>.css</code> de
+            styles/ van detrás, <code>custom.css</code> el último.
+          </li>
+          <li>
+            <code>scripts/*.js</code> se ejecutan en las páginas del foro, cada uno por separado (<code>custom.js</code> el
+            último). El evento <code>goblins:navegacion</code> avisa de cada cambio de página.
+          </li>
+          <li>
+            <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (portada) y{' '}
+            <code>sidebar.html</code> (barra lateral) son zonas HTML. Los comentarios no se publican.
+          </li>
+          <li>
+            <code>pages/nombre.html</code> o <code>.md</code> se abre en <code>/p/nombre</code>; el título sale del primer
+            encabezado.
+          </li>
+          <li>
+            <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
+            bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna).
+          </li>
+        </ul>
+      </details>
       <PublishBar
         unsaved={tabs.filter(isDirty).map((t) => t.file.path)}
         onOpenFile={(path) => {

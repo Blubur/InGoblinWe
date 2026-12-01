@@ -63,28 +63,43 @@ function runScripts(site: SiteCustomization) {
 }
 
 /**
- * Aplica la personalización publicada de la comunidad (o la vista previa, para un administrador
+ * Aplica la personalización (cargada con useSiteCustomization) a las páginas del foro (o la vista previa, para un administrador
  * que la abrió desde el panel) a las páginas del foro: librería CSS, CSS compilado y scripts.
  * En /admin no se aplica nada; si se llega a /admin después de haber ejecutado scripts, se recarga
  * la página para que Administración quede limpia. Los scripts pueden escuchar el evento
  * «goblins:navegacion» (window) para enterarse de los cambios de página sin recarga.
  */
-export function CommunityCustomization({ isAdmin }: { isAdmin: boolean }) {
-  const pathname = usePathname();
-  const inAdmin = isAdminPath(pathname);
-  const [site, setSite] = useState<SiteCustomization | null | undefined>();
-  const [preview, setPreview] = useState(false);
-  const [problems, setProblems] = useState<{ file: string; line?: number; message: string }[]>([]);
+export interface SiteState {
+  site: SiteCustomization | null | undefined;
+  preview: boolean;
+  problems: { file: string; line?: number; message: string }[];
+}
+
+/** ¿Está activa la vista previa en esta pestaña? (la abre el panel con ?vista-previa=1). */
+export function previewActive(isAdmin: boolean): boolean {
+  if (!isAdmin) return false;
+  try {
+    return window.sessionStorage.getItem(PREVIEW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Carga la personalización publicada (o la vista previa, para un administrador que la abrió desde
+ * el panel). enabled: cuando ya se sabe quién es (sesión cargada).
+ */
+export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteState {
+  const [state, setState] = useState<SiteState>({ site: undefined, preview: false, problems: [] });
 
   useEffect(() => {
-    let wantsPreview = false;
+    if (!enabled) return;
     try {
       if (new URLSearchParams(window.location.search).has('vista-previa')) window.sessionStorage.setItem(PREVIEW_KEY, '1');
-      wantsPreview = isAdmin && window.sessionStorage.getItem(PREVIEW_KEY) === '1';
     } catch {
       // Sin almacenamiento de sesión: sin vista previa.
     }
-    setPreview(wantsPreview);
+    const wantsPreview = previewActive(isAdmin);
     let cancelled = false;
     (async () => {
       if (wantsPreview) {
@@ -92,20 +107,31 @@ export function CommunityCustomization({ isAdmin }: { isAdmin: boolean }) {
           { ok: true; site: SiteCustomization } | { ok: false; problems: { file: string; line?: number; message: string }[] }
         >('/customization/preview');
         if (cancelled || !result.ok) return;
-        if (result.data.ok) setSite(result.data.site);
-        else {
-          setProblems(result.data.problems);
-          setSite(null);
-        }
+        if (result.data.ok) setState({ site: result.data.site, preview: true, problems: [] });
+        else setState({ site: null, preview: true, problems: result.data.problems });
         return;
       }
       const result = await api<{ site: SiteCustomization | null }>('/customization/published');
-      if (!cancelled && result.ok) setSite(result.data.site);
+      if (!cancelled && result.ok) setState({ site: result.data.site, preview: false, problems: [] });
     })();
     return () => {
       cancelled = true;
     };
-  }, [isAdmin]);
+  }, [enabled, isAdmin]);
+
+  return state;
+}
+
+/** Una zona HTML de la comunidad (cabecera, pie, portada o barra lateral). */
+export function HtmlZone({ html, zone }: { html: string | undefined; zone: string }) {
+  if (!html) return null;
+  // HTML que escriben los administradores de la comunidad (de confianza, como su JavaScript).
+  return <div className={`goblins-zone goblins-zone-${zone}`} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+export function CommunityCustomization({ site, preview, problems }: SiteState) {
+  const pathname = usePathname();
+  const inAdmin = isAdminPath(pathname);
 
   // CSS: se pone fuera de /admin y se quita al entrar.
   useEffect(() => {

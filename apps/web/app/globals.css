@@ -2081,3 +2081,45 @@ button.usercard-button:active:not(:disabled) {
   background: #fbf3ff;
   font-size: 0.88rem;
 }
+
+/* ---------- Zonas y páginas propias de la comunidad ---------- */
+
+.goblins-zone {
+  margin: 0 0 16px;
+}
+
+.goblins-zone-footer {
+  margin: 24px 0 0;
+}
+
+.goblins-zone-sidebar {
+  font-size: 0.88rem;
+}
+
+.custom-page {
+  overflow-wrap: anywhere;
+}
+
+.custom-page img {
+  max-width: 100%;
+  height: auto;
+}
+
+.custom-page table {
+  border-collapse: collapse;
+}
+
+.custom-page td,
+.custom-page th {
+  padding: 4px 8px;
+  border: 1px solid var(--sage-soft);
+}
+
+.custom-help {
+  margin: 0 0 8px;
+}
+
+.custom-help ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

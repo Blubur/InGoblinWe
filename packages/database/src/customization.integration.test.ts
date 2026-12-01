@@ -20,6 +20,7 @@ import {
   findActiveCustomizationPublication,
   KEEP_PUBLICATIONS,
   listCustomizationPublications,
+  findPublishedPage,
 } from './customization';
 import { createTempDatabase, type TempDatabase } from './testing';
 
@@ -151,14 +152,31 @@ test('publicaciones: una activa, volver a una anterior, quitar y aislamiento', a
   assert.deepEqual(list.map((p) => [p.id, p.isActive]), [[second.id, true], [first.id, false]]);
   assert.equal(list[1]!.cssSize, 3);
 
+  // Zonas y páginas: las zonas y los títulos vienen con la publicación; cada página, aparte.
+  const third = await createCustomizationPublication(pool, communityId, {
+    css: '',
+    js: '',
+    library: 'ninguna',
+    zones: { header: '<p>Hola</p>' },
+    pages: { normas: { title: 'Normas', html: '<h2>Normas</h2>' }, 'guia/inicio': { title: 'Guía', html: '<p>g</p>' } },
+    userId,
+  });
+  assert.deepEqual(third.zones, { header: '<p>Hola</p>' });
+  assert.deepEqual(third.pageTitles, { normas: 'Normas', 'guia/inicio': 'Guía' });
+  assert.deepEqual(await findPublishedPage(pool, communityId, 'guia/inicio'), { title: 'Guía', html: '<p>g</p>' });
+  assert.equal(await findPublishedPage(pool, communityId, 'nada'), null);
+  assert.equal(await findPublishedPage(pool, other.communityId, 'normas'), null);
+  assert.deepEqual(second.zones, {}, 'sin zonas: objeto vacío');
+
   assert.equal(await activateCustomizationPublication(pool, communityId, first.id), true);
+  assert.equal(await findPublishedPage(pool, communityId, 'normas'), null, 'la página era de otra publicación');
   assert.equal((await findActiveCustomizationPublication(pool, communityId))!.library, 'bulma');
   assert.equal(await activateCustomizationPublication(pool, other.communityId, first.id), false, 'otra comunidad no la toca');
   assert.equal(await findActiveCustomizationPublication(pool, other.communityId), null);
 
   await deactivateCustomizationPublications(pool, communityId);
   assert.equal(await findActiveCustomizationPublication(pool, communityId), null);
-  assert.equal((await listCustomizationPublications(pool, communityId)).length, 2);
+  assert.equal((await listCustomizationPublications(pool, communityId)).length, 3);
 
   for (let i = 0; i < KEEP_PUBLICATIONS + 3; i++) {
     await createCustomizationPublication(pool, communityId, { css: `${i}`, js: '', library: 'ninguna', userId });

@@ -10,7 +10,22 @@ import { z } from 'zod';
  * - styles/**.css: se añaden detrás, por orden alfabético y custom.css al final.
  * - scripts/**.js: se comprueba la sintaxis (sin ejecutarlos) y se guardan por separado, para que
  *   la web los cargue cada uno en su <script> (un error en uno no para a los demás).
+ * - templates/{header,footer,home,sidebar}.html: zonas HTML que la web pinta alrededor del foro
+ *   (sin los comentarios <!-- -->). El resto de templates/ queda para las plantillas (Fase 6).
+ * - pages/**.html y pages/**.md: páginas propias en /p/<nombre> (el Markdown se convierte a HTML).
  */
+
+/** Zonas HTML: archivo de templates/ → dónde se muestra. */
+export const ZONES = ['header', 'footer', 'home', 'sidebar'] as const;
+export type Zone = (typeof ZONES)[number];
+
+export const MAX_ZONES_CHARS = 900_000;
+export const MAX_PAGES_CHARS = 2_900_000;
+
+export interface CompiledPage {
+  title: string;
+  html: string;
+}
 
 /** Librerías CSS que se pueden elegir en config/theme.json (la web sirve sus archivos). */
 export const CSS_LIBRARIES = [
@@ -51,7 +66,14 @@ export interface CompiledScript {
 }
 
 export type CompileResult =
-  | { ok: true; css: string; scripts: CompiledScript[]; library: CssLibrary }
+  | {
+      ok: true;
+      css: string;
+      scripts: CompiledScript[];
+      library: CssLibrary;
+      zones: Partial<Record<Zone, string>>;
+      pages: Record<string, CompiledPage>;
+    }
   | { ok: false; problems: CompileProblem[] };
 
 interface SourceFile {
@@ -202,6 +224,88 @@ function checkScripts(files: SourceFile[], problems: CompileProblem[]): Compiled
   return scripts.map((script) => ({ path: script.path, code: script.content }));
 }
 
+function withoutComments(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, '').trim();
+}
+
+function collectZones(files: Map<string, string>): Partial<Record<Zone, string>> {
+  const zones: Partial<Record<Zone, string>> = {};
+  for (const zone of ZONES) {
+    const html = withoutComments(files.get(`templates/${zone}.html`) ?? '');
+    if (html) zones[zone] = html;
+  }
+  return zones;
+}
+
+type MarkedModule = typeof import('marked');
+let markedModule: Promise<MarkedModule> | undefined;
+/** El conversor de Markdown se carga solo cuando hay páginas .md. */
+export function loadMarked(): Promise<MarkedModule> {
+  markedModule ??= import('marked');
+  return markedModule;
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+/** Título de una página: su primer <h1> o <h2>, o el nombre del archivo. */
+function pageTitle(html: string, slug: string): string {
+  const heading = /<h[12][^>]*>([\s\S]*?)<\/h[12]>/i.exec(html);
+  const text = heading ? stripTags(heading[1]!) : '';
+  const fallback = slug.slice(slug.lastIndexOf('/') + 1).replace(/[-_]+/g, ' ');
+  return (text || fallback.charAt(0).toUpperCase() + fallback.slice(1)).slice(0, 200);
+}
+
+const SLUG_PATTERN = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/;
+
+async function collectPages(sources: SourceFile[], problems: CompileProblem[]): Promise<Record<string, CompiledPage>> {
+  const pages: Record<string, CompiledPage> = {};
+  const origin = new Map<string, string>();
+  for (const file of sources) {
+    const match = /^pages\/(.+)\.(html|md)$/.exec(file.path);
+    if (!match || file.content.trim() === '') continue;
+    const slug = match[1]!.toLowerCase();
+    if (!SLUG_PATTERN.test(slug)) {
+      problems.push({ file: file.path, message: 'El nombre de una página solo admite letras, números, - y _ (sin puntos), para poder abrirla en /p/<nombre>' });
+      continue;
+    }
+    if (origin.has(slug)) {
+      problems.push({ file: file.path, message: `Ya hay otra página con el mismo nombre: ${origin.get(slug)}` });
+      continue;
+    }
+    origin.set(slug, file.path);
+    let html: string;
+    if (match[2] === 'md') {
+      try {
+        const { marked } = await loadMarked();
+        html = await marked.parse(file.content, { gfm: true });
+      } catch (error) {
+        problems.push({
+          file: file.path,
+          message:
+            error instanceof Error && /Cannot find module/.test(error.message)
+              ? 'El conversor de Markdown no está disponible en el servidor.'
+              : `No se pudo convertir el Markdown: ${error instanceof Error ? error.message : String(error)}`,
+        });
+        continue;
+      }
+    } else {
+      html = withoutComments(file.content);
+    }
+    pages[slug] = { title: pageTitle(html, slug), html };
+  }
+  return pages;
+}
+
 export async function compileCustomization(sources: SourceFile[]): Promise<CompileResult> {
   const problems: CompileProblem[] = [];
   const files = new Map(sources.map((file) => [file.path, file.content]));
@@ -217,11 +321,18 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
     .join('\n\n');
   const css = [scssCss && `/* styles/main.scss */\n${scssCss}`, plainCss].filter(Boolean).join('\n\n');
   const scripts = checkScripts(sources, problems);
+  const zones = collectZones(files);
+  const pages = await collectPages(sources, problems);
 
   if (css.length > MAX_CSS_CHARS) problems.push({ file: 'styles/', message: `El CSS resultante pasa de ${MAX_CSS_CHARS} caracteres` });
   const jsChars = scripts.reduce((sum, script) => sum + script.code.length, 0);
   if (jsChars > MAX_JS_CHARS) problems.push({ file: 'scripts/', message: `El JavaScript pasa de ${MAX_JS_CHARS} caracteres` });
 
+  const zoneChars = Object.values(zones).reduce((sum, html) => sum + (html?.length ?? 0), 0);
+  if (zoneChars > MAX_ZONES_CHARS) problems.push({ file: 'templates/', message: `Las zonas pasan de ${MAX_ZONES_CHARS} caracteres` });
+  const pageChars = Object.values(pages).reduce((sum, page) => sum + page.html.length + page.title.length, 0);
+  if (pageChars > MAX_PAGES_CHARS) problems.push({ file: 'pages/', message: `Las páginas pasan de ${MAX_PAGES_CHARS} caracteres` });
+
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, css, scripts, library };
+  return { ok: true, css, scripts, library, zones, pages };
 }

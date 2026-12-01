@@ -43,18 +43,32 @@ $radio: 12px;
   },
   {
     path: 'templates/header.html',
-    content: `<!-- Cabecera de la comunidad: HTML que se mostrará encima del contenido del foro. -->
+    content: `<!-- Cabecera: HTML encima del contenido de todas las páginas del foro (no en Administración).
+     Los comentarios como este no se publican. Ejemplo:
+<div class="mi-cabecera">¡Bienvenidos a la comunidad!</div> -->
 `,
   },
   {
     path: 'templates/footer.html',
-    content: `<!-- Pie de la comunidad: HTML que se mostrará debajo del contenido del foro. -->
+    content: `<!-- Pie: HTML debajo del contenido de todas las páginas del foro. -->
+`,
+  },
+  {
+    path: 'templates/home.html',
+    content: `<!-- Portada: HTML encima de la lista de foros, solo en la página de inicio. -->
+`,
+  },
+  {
+    path: 'templates/sidebar.html',
+    content: `<!-- Barra lateral: HTML bajo el menú. Ejemplo:
+<p><a href="/p/normas">Normas de la comunidad</a></p> -->
 `,
   },
   {
     path: 'pages/normas.html',
     content: `<h2>Normas de la comunidad</h2>
-<p>Escribe aquí las normas. Las páginas propias se podrán abrir en /p/normas.</p>
+<p>Escribe aquí las normas. Cada archivo de pages/ (HTML o Markdown) se abre en /p/&lt;nombre&gt;
+cuando publicas: esta, en /p/normas.</p>
 `,
   },
 ];
