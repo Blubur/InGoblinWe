@@ -22,9 +22,41 @@ import 'tinymce/plugins/visualblocks';
 import 'tinymce/plugins/wordcount';
 import 'tinymce-i18n/langs7/es.js';
 import { Editor } from '@tinymce/tinymce-react';
+import { api } from '../lib/api';
+
+interface MentionName {
+  name: string;
+  kind: 'account' | 'character';
+  owner?: string;
+}
+
+// Nombres para @menciones: se piden una vez por página y se comparten entre editores.
+let mentionNames: Promise<MentionName[]> | undefined;
+function loadMentionNames(): Promise<MentionName[]> {
+  mentionNames ??= api<{ names: MentionName[] }>('/mention-names').then((result) => {
+    if (result.ok) return result.data.names;
+    mentionNames = undefined; // Se reintenta la próxima vez.
+    return [];
+  });
+  return mentionNames;
+}
+
+/** Hasta 10 nombres que contienen lo escrito tras @ (primero los que empiezan así). */
+function matchNames(names: MentionName[], pattern: string): MentionName[] {
+  const q = pattern.trim().toLowerCase();
+  const scored = names
+    .map((n) => ({ n, at: n.name.toLowerCase().indexOf(q) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => (a.at === 0 ? 0 : 1) - (b.at === 0 ? 0 : 1) || a.n.name.localeCompare(b.n.name, 'es'));
+  return scored.slice(0, 10).map((x) => x.n);
+}
 
 /**
- * Modo visual. No limpia nada: deja pasar todo el HTML (también style con grid/flex y los
+ * Modo visual. Al escribir @ salen las cuentas y personajes de la comunidad que coinciden; al
+ * elegir uno se escribe @Nombre completo (así la API reconoce la mención). mentions=false lo
+ * desactiva (en los mensajes privados las menciones no avisan).
+ *
+ * No limpia nada: deja pasar todo el HTML (también style con grid/flex y los
  * <script src>) para que la pestaña HTML y la visual no se peleen. La limpieza de verdad la hace la
  * API al guardar.
  */
@@ -32,10 +64,12 @@ export default function TinyEditor({
   value,
   onChange,
   disabled,
+  mentions = true,
 }: {
   value: string;
   onChange: (html: string) => void;
   disabled?: boolean;
+  mentions?: boolean;
 }) {
   return (
     <Editor
@@ -73,6 +107,27 @@ export default function TinyEditor({
         relative_urls: false,
         browser_spellcheck: true,
         contextmenu: false,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        setup: (editor: any) => {
+          if (!mentions) return;
+          editor.ui.registry.addAutocompleter('menciones', {
+            trigger: '@',
+            minChars: 1,
+            columns: 1,
+            fetch: async (pattern: string) =>
+              matchNames(await loadMentionNames(), pattern).map((n) => ({
+                type: 'autocompleteitem',
+                value: n.name,
+                text: n.kind === 'character' ? `${n.name} · personaje de ${n.owner}` : n.name,
+              })),
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            onAction: (autocompleteApi: any, range: Range, value: string) => {
+              editor.selection.setRng(range);
+              editor.insertContent(`@${editor.dom.encode(value)}&nbsp;`);
+              autocompleteApi.hide();
+            },
+          });
+        },
         // Dentro del editor, los bloques de código y las citas se ven como en el mensaje publicado.
         content_style:
           "pre{padding:12px 14px;border:1px solid #b6d6bb;border-radius:10px;background:#f6f3ec;font:13px/1.5 ui-monospace,'Cascadia Code',Consolas,Menlo,monospace;white-space:pre-wrap}" +

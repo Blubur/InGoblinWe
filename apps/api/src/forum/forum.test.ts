@@ -134,6 +134,7 @@ const operations: Operation[] = [
   ['deletePrefix', (c, r) => c.deletePrefix(r, ID)],
   ['getPoll', (c, r) => c.getPoll(r, ID)],
   ['vote', (c, r) => c.vote(r, ID, { optionIds: [ID] })],
+  ['mentionNames', (c, r) => c.mentionNames(r)],
   ['listCharacters', (c, r) => c.listCharacters(r)],
   ['getCharacter', (c, r) => c.getCharacter(r, ID)],
   ['createCharacter', (c, r) => c.createCharacter(r, { name: 'P' })],
@@ -913,6 +914,12 @@ test('personajes: cada uno escribe con los suyos; el mensaje muestra el personaj
   await s.controller.editPost(member, post.id, { body: 'Entra', characterId: elara.id });
   // Editar sin characterId lo deja como estaba.
   assert.equal((await s.controller.editPost(admin, post.id, { body: 'Entra (corregido)' })).post.characterName, 'Elara');
+
+  // Para autocompletar: cuentas y personajes, con la cuenta que lleva cada personaje.
+  const { names } = await s.controller.mentionNames(other);
+  const memberName = names.find((n) => n.kind === 'account' && n.name.startsWith('miembro '))?.name;
+  assert.ok(memberName);
+  assert.deepEqual(names.find((n) => n.kind === 'character'), { name: 'Elara', kind: 'character', owner: memberName });
 
   // Mencionar al personaje avisa a quien lo lleva.
   await s.controller.createPost(other, topic.id, { body: '<p>Saludos, @Elara</p>' });

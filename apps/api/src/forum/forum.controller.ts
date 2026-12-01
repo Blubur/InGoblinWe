@@ -136,6 +136,12 @@ export class ForumController {
 
   // ---------- Personajes ----------
 
+  /** Nombres de cuentas y personajes para autocompletar las @menciones. */
+  @Get('mention-names')
+  async mentionNames(@Req() req: AuthRequest) {
+    return { names: await this.forum.mentionNames(requireViewer(req)) };
+  }
+
   /** Personajes de una persona en esta comunidad: ?de=<userId>; sin él, los propios. */
   @Get('characters')
   async listCharacters(@Req() req: AuthRequest, @Query('de') of?: string) {

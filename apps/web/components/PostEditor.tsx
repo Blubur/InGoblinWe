@@ -27,10 +27,13 @@ export function PostEditor({
   value,
   onChange,
   disabled,
+  mentions = true,
 }: {
   value: string;
   onChange: (html: string) => void;
   disabled?: boolean;
+  /** Autocompletar @menciones en el modo visual (no en los privados, donde no avisan). */
+  mentions?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>('visual');
   const [showSnippets, setShowSnippets] = useState(false);
@@ -72,7 +75,7 @@ export function PostEditor({
       </div>
       {showSnippets && <SnippetsPanel value={value} onInsert={(html) => onChange(value + html)} />}
       {mode === 'visual' ? (
-        <TinyEditor value={value} onChange={onChange} disabled={disabled} />
+        <TinyEditor value={value} onChange={onChange} disabled={disabled} mentions={mentions} />
       ) : (
         <div className="html-split">
           <HtmlCodeEditor value={value} onChange={onChange} />

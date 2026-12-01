@@ -142,7 +142,7 @@ function ConversationView({ conversationId, session }: { conversationId: string;
       <form className="card form" onSubmit={reply}>
         <div className="field">
           <span>Mensaje</span>
-          <PostEditor value={body} onChange={setBody} disabled={busy} />
+          <PostEditor value={body} onChange={setBody} disabled={busy} mentions={false} />
         </div>
         <DraftNotice draft={draft} />
         {formError && <p className="error">{formError}</p>}

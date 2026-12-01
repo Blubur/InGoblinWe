@@ -72,7 +72,7 @@ function NewConversation() {
         </label>
         <div className="field">
           <span>Mensaje</span>
-          <PostEditor value={body} onChange={setBody} disabled={busy} />
+          <PostEditor value={body} onChange={setBody} disabled={busy} mentions={false} />
         </div>
         <DraftNotice draft={draft} />
         {error && <p className="error">{error}</p>}

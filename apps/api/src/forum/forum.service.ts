@@ -445,6 +445,22 @@ export class ForumService {
   }
 
   /** Personajes de una persona en esta comunidad (por defecto, los propios). */
+  /**
+   * Nombres que se pueden mencionar con @ (para autocompletar): las cuentas activas y los
+   * personajes de la comunidad, con la cuenta que lleva cada personaje.
+   */
+  async mentionNames(viewer: Viewer): Promise<{ name: string; kind: 'account' | 'character'; owner?: string }[]> {
+    const members = await listCommunityMembers(this.pool, viewer.communityId);
+    const owners = new Map(members.map((member) => [member.userId, member.displayName]));
+    const characters = await listCommunityCharacterNames(this.pool, viewer.communityId);
+    return [
+      ...members.map((member) => ({ name: member.displayName, kind: 'account' as const })),
+      ...characters
+        .filter((character) => owners.has(character.userId))
+        .map((character) => ({ name: character.displayName, kind: 'character' as const, owner: owners.get(character.userId)! })),
+    ];
+  }
+
   async listCharacters(viewer: Viewer, userId = viewer.userId): Promise<Character[]> {
     return listCharactersOf(this.pool, viewer.communityId, userId);
   }
