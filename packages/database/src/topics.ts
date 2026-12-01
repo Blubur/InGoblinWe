@@ -35,6 +35,19 @@ export interface Topic {
   replyCount: number;
   lastPostAt: Date;
   createdAt: Date;
+  /** Personaje con el que se abrió el tema (el del primer mensaje), si lo hay. */
+  characterId: string | null;
+  characterName: string | null;
+  /** Último mensaje no borrado: quién lo escribió y con qué personaje (null si no queda ninguno). */
+  lastPost: TopicLastPost | null;
+}
+
+export interface TopicLastPost {
+  id: string;
+  authorId: string | null;
+  authorName: string | null;
+  characterId: string | null;
+  characterName: string | null;
 }
 
 export interface Post {
@@ -81,7 +94,18 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
   t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt",
   t.prefix_id AS "prefixId",
   (SELECT px.name FROM topic_prefixes px WHERE px.community_id = t.community_id AND px.id = t.prefix_id) AS "prefixName",
-  (SELECT px.color FROM topic_prefixes px WHERE px.community_id = t.community_id AND px.id = t.prefix_id) AS "prefixColor"`;
+  (SELECT px.color FROM topic_prefixes px WHERE px.community_id = t.community_id AND px.id = t.prefix_id) AS "prefixColor",
+  (SELECT f.character_id FROM posts f WHERE f.community_id = t.community_id AND f.topic_id = t.id ORDER BY f.seq LIMIT 1) AS "characterId",
+  (SELECT ch.name FROM characters ch
+    WHERE ch.community_id = t.community_id
+      AND ch.id = (SELECT f.character_id FROM posts f WHERE f.community_id = t.community_id AND f.topic_id = t.id ORDER BY f.seq LIMIT 1)) AS "characterName",
+  (SELECT json_build_object('id', lp.id, 'authorId', lp.author_id, 'authorName', lu.display_name,
+                            'characterId', lp.character_id, 'characterName', lc.name)
+     FROM posts lp
+     LEFT JOIN users lu ON lu.id = lp.author_id
+     LEFT JOIN characters lc ON lc.community_id = lp.community_id AND lc.id = lp.character_id
+    WHERE lp.community_id = t.community_id AND lp.topic_id = t.id AND lp.deleted_at IS NULL
+    ORDER BY lp.seq DESC LIMIT 1) AS "lastPost"`;
 
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",

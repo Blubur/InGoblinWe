@@ -205,8 +205,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
                     </Link>
                   )}
                   <p className="muted">
-                    por{' '}
-                    {topic.authorId ? <Link href={`/users/${topic.authorId}`}>{authorLabel(topic.authorName)}</Link> : authorLabel(topic.authorName)}{' '}
+                    por <Writer authorId={topic.authorId} authorName={topic.authorName} characterId={topic.characterId} characterName={topic.characterName} />{' '}
                     · {formatDate(topic.createdAt)}
                     {topic.replyCount + 1 > POSTS_PER_PAGE && (
                       <>
@@ -222,6 +221,12 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
                   {topic.replyCount} {topic.replyCount === 1 ? 'respuesta' : 'respuestas'}
                   <br />
                   {formatDate(topic.lastPostAt)}
+                  {topic.replyCount > 0 && topic.lastPost && (
+                    <>
+                      <br />
+                      último: <Writer {...topic.lastPost} />
+                    </>
+                  )}
                 </span>
               </li>
             ))}
@@ -286,6 +291,27 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
           </button>
         </form>
       )}
+    </>
+  );
+}
+
+/** Quién escribió: el personaje (con la cuenta entre paréntesis) o la cuenta. */
+function Writer({
+  authorId,
+  authorName,
+  characterId,
+  characterName,
+}: {
+  authorId: string | null;
+  authorName: string | null;
+  characterId?: string | null;
+  characterName?: string | null;
+}) {
+  const account = authorId ? <Link href={`/users/${authorId}`}>{authorLabel(authorName)}</Link> : authorLabel(authorName);
+  if (!characterId || !characterName) return account;
+  return (
+    <>
+      <Link href={`/personajes/${characterId}`}>{characterName}</Link> <span className="played-by-inline">({account})</span>
     </>
   );
 }

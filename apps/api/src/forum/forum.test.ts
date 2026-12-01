@@ -903,6 +903,16 @@ test('personajes: cada uno escribe con los suyos; el mensaje muestra el personaj
   assert.equal(post.characterAvatarUrl, 'https://i.imgur.com/elara.png');
   assert.equal(post.signature, '— Elara, de los bosques');
   assert.equal(post.authorId, s.memberId);
+  // En el listado del foro: el tema muestra el personaje con que se abrió y quién escribió el último.
+  const listed = (await s.controller.listTopics(other, forumId, {})).topics.find((x) => x.id === topic.id)!;
+  assert.equal(listed.characterName, 'Elara');
+  assert.equal(listed.lastPost?.characterName, 'Elara');
+  await s.controller.createPost(other, topic.id, { body: 'Bienvenida' });
+  const after = (await s.controller.listTopics(member, forumId, {})).topics.find((x) => x.id === topic.id)!;
+  assert.equal(after.characterName, 'Elara', 'sigue siendo el del primer mensaje');
+  assert.equal(after.lastPost?.authorId, s.otherId);
+  assert.equal(after.lastPost?.characterName, null);
+
   // Nadie escribe con un personaje ajeno, ni siquiera el administrador.
   await assert.rejects(s.controller.createPost(admin, topic.id, { body: 'x', characterId: elara.id }), BAD_REQUEST);
   await assert.rejects(s.controller.createPost(other, topic.id, { body: 'x', characterId: randomUUID() }), BAD_REQUEST);

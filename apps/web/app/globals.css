@@ -1864,3 +1864,13 @@ button.usercard-button:active:not(:disabled) {
   background: var(--moss);
   color: #ffffff;
 }
+
+/* Listado de temas: la cuenta junto al personaje, más discreta. */
+.played-by-inline {
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+.forum-row .count a {
+  font-weight: 600;
+}

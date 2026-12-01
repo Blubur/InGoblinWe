@@ -94,6 +94,17 @@ export interface Topic {
   replyCount: number;
   lastPostAt: string;
   createdAt: string;
+  /** Personaje con el que se abrió el tema (el del primer mensaje), si lo hay. */
+  characterId?: string | null;
+  characterName?: string | null;
+  /** Último mensaje: quién lo escribió y con qué personaje. */
+  lastPost?: {
+    id: string;
+    authorId: string | null;
+    authorName: string | null;
+    characterId: string | null;
+    characterName: string | null;
+  } | null;
   /** Solo en GET /topics/:id: si el usuario puede responder (la API lo vuelve a comprobar al responder). */
   canReply?: boolean;
   /** Solo en GET /topics/:id: número total de mensajes (para la paginación). */

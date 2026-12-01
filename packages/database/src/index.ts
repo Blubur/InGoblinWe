@@ -52,6 +52,7 @@ export {
 } from './topics';
 export type {
   Topic,
+  TopicLastPost,
   Post,
   PageOptions,
   CreateTopicResult,
