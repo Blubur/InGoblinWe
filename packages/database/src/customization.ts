@@ -18,7 +18,7 @@ export const CUSTOMIZATION_LIMITS = {
 } as const;
 
 /** Carpetas de primer nivel y extensiones permitidas. */
-export const CUSTOMIZATION_FOLDERS = ['templates', 'styles', 'scripts', 'config', 'pages'] as const;
+export const CUSTOMIZATION_FOLDERS = ['templates', 'styles', 'scripts', 'config', 'pages', 'icons'] as const;
 export const CUSTOMIZATION_EXTENSIONS = ['html', 'css', 'scss', 'js', 'json', 'md', 'svg', 'txt'] as const;
 
 const PATH_PATTERN = new RegExp(

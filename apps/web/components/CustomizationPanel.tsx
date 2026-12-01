@@ -35,6 +35,7 @@ const EXPLORER_TABS = [
   { folder: 'scripts', label: 'JS', hint: 'JavaScript (scripts/)' },
   { folder: 'pages', label: 'Páginas', hint: 'Páginas propias en /p/… (pages/)' },
   { folder: 'config', label: 'Ajustes', hint: 'Configuración en JSON (config/)' },
+  { folder: 'icons', label: 'Iconos', hint: 'Iconos SVG propios (icons/): {{ "nombre" | icono }}' },
 ] as const;
 type ExplorerFolder = (typeof EXPLORER_TABS)[number]['folder'];
 
@@ -335,7 +336,9 @@ export function CustomizationPanel() {
             ? 'menu.js'
             : folder === 'config'
               ? 'menu.json'
-              : 'extra.css o partes/botones.scss';
+              : folder === 'icons'
+                ? 'dado.svg (se usa con {{ "dado" | icono }})'
+                : 'extra.css o partes/botones.scss';
     const name = window.prompt(`Nombre del archivo nuevo en ${folder}/ (por ejemplo: ${example}):`);
     if (!name) return;
     const result = await api<{ file: CustomizationFile }>(`/customization/files${envQuery}`, {
@@ -554,6 +557,12 @@ export function CustomizationPanel() {
                   hay que salir de la cuenta.
                 </li>
                 <li>
+                  <code>icons/nombre.svg</code> son iconos propios: en las plantillas,{' '}
+                  <code>{'{{ "nombre" | icono }}'}</code> (o <code>{'{{ "dados" | icono: 24 }}'}</code> con tamaño). Sin
+                  subir nada tienes los de Lucide, también por su nombre en español (dados, espadas, corona…); uno propio
+                  con el mismo nombre los sustituye en todas las plantillas. Al publicar se limpian (sin scripts ni enlaces).
+                </li>
+                <li>
                   <code>templates/barra_lateral.html</code> es la barra lateral entera: marca, cuenta, menú (puedes añadir o quitar
                   enlaces, o mostrarlos solo a algunos). En Administración siempre se ve la de Goblins.
                 </li>
@@ -769,6 +778,9 @@ export function CustomizationPanel() {
                   {showVariables && (
                     <VariablesPanel
                       path={active.file.path}
+                      customIcons={(listing?.files ?? [])
+                        .map((file) => /^icons\/([a-z0-9_-]+)\.svg$/.exec(file.path)?.[1])
+                        .filter((name): name is string => Boolean(name))}
                       onInsert={(text) => setInsert({ text, id: Date.now() })}
                       onVariablesSaved={(file) => {
                         if (tabs.some((t) => t.file.id === file.id)) replaceFile({ ...file, problems: [] });

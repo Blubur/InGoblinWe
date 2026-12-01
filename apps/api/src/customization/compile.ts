@@ -2,6 +2,7 @@ import { Script } from 'node:vm';
 import { z } from 'zod';
 import { checkTemplate, MAX_PARTS, PART_NAME, partFile, RESERVED_NAMES, templateReferences, VARIABLE_NAME } from './templates';
 import { PAGE_TEMPLATES } from './page-templates';
+import { ICON_NAME, iconReferences, isBuiltInIcon, MAX_ICON_CHARS, MAX_ICONS } from './icons';
 
 /**
  * Compilación de la personalización de una comunidad (Fase 5, tanda 2). Trabaja solo con los
@@ -19,6 +20,8 @@ import { PAGE_TEMPLATES } from './page-templates';
  * - templates/componentes/<nombre>.html y templates/layouts/<nombre>.html: piezas reutilizables
  *   ({% incluir "nombre" %}, {% extender "nombre" %}); viajan con las zonas como componentes/<nombre>
  *   y layouts/<nombre>. Al publicar se comprueba que existen y que no se incluyen en círculo.
+ * - icons/<nombre>.svg: iconos propios ({{ "nombre" | icono }}), saneados; viajan con las zonas como
+ *   iconos/<nombre>. Se comprueba que cada icono que usan las plantillas existe (propio o de Lucide).
  * - pages/**.html y pages/**.md: páginas propias en /p/<nombre> (el Markdown se convierte a HTML).
  * - config/variables.json: variables propias ({ "nombre": "texto o HTML" }).
  * Las zonas y las páginas son plantillas (Liquid en español, ver templates.ts): aquí se comprueba
@@ -426,6 +429,59 @@ function collectZones(files: Map<string, string>, problems: CompileProblem[]): R
   return zones;
 }
 
+/** Iconos propios de icons/: saneados y con nombre válido (sin subcarpetas). */
+async function collectIcons(files: Map<string, string>, problems: CompileProblem[]): Promise<Record<string, string>> {
+  const icons: Record<string, string> = {};
+  if (![...files.keys()].some((path) => path.startsWith('icons/'))) return icons;
+  const { sanitizeSvg } = await import('./icon-svg');
+  let count = 0;
+  for (const [path, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!path.startsWith('icons/')) continue;
+    const match = /^icons\/(.+)\.svg$/.exec(path);
+    if (!match || !ICON_NAME.test(match[1]!)) {
+      problems.push({ file: path, message: 'Los iconos van en icons/<nombre>.svg: minúsculas, números, - y _ (sin subcarpetas)' });
+      continue;
+    }
+    if (++count > MAX_ICONS) {
+      problems.push({ file: path, message: `Como mucho ${MAX_ICONS} iconos propios` });
+      break;
+    }
+    if (content.length > MAX_ICON_CHARS) {
+      problems.push({ file: path, message: `Un icono puede tener como mucho ${MAX_ICON_CHARS} caracteres` });
+      continue;
+    }
+    const svg = sanitizeSvg(content);
+    if (!svg) {
+      problems.push({ file: path, message: 'No es un SVG (debe empezar por <svg …>) o no queda nada de dibujo al limpiarlo' });
+      continue;
+    }
+    icons[`iconos/${match[1]}`] = svg;
+  }
+  return icons;
+}
+
+/** Cada {{ "nombre" | icono }} de las plantillas debe ser un icono propio o de Lucide. */
+function checkIconReferences(
+  zones: Record<string, string>,
+  pages: Record<string, CompiledPage>,
+  pageFiles: Map<string, string>,
+  problems: CompileProblem[],
+): void {
+  const sources: [string, string][] = [
+    ...Object.entries(zones)
+      .filter(([zone]) => !zone.startsWith('iconos/'))
+      .map(([zone, html]): [string, string] => [partFile(zone), html]),
+    ...Object.entries(pages).map(([slug, page]): [string, string] => [pageFiles.get(slug) ?? `pages/${slug}`, page.html]),
+  ];
+  for (const [file, source] of sources) {
+    for (const { name, line } of iconReferences(source)) {
+      if (!isBuiltInIcon(name) && !(`iconos/${name}` in zones)) {
+        problems.push({ file, line, message: `Plantilla: el icono «${name}» no existe (súbelo a icons/${name}.svg o usa uno de Lucide)` });
+      }
+    }
+  }
+}
+
 /**
  * Comprueba los incluir/extender de todas las plantillas: el componente o layout existe, el nombre va
  * entre comillas y ninguno acaba incluyéndose a sí mismo (colgaría la página).
@@ -569,7 +625,9 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   const pages = await collectPages(sources, problems, pageFiles);
   const variables = checkVariables(files, problems);
   await checkTemplates(zones, pages, pageFiles, problems);
+  Object.assign(zones, await collectIcons(files, problems));
   checkParts(zones, pages, pageFiles, problems);
+  checkIconReferences(zones, pages, pageFiles, problems);
 
   if (css.length > MAX_CSS_CHARS) problems.push({ file: 'styles/', message: `El CSS resultante pasa de ${MAX_CSS_CHARS} caracteres` });
   const jsChars = scripts.reduce((sum, script) => sum + script.code.length, 0);

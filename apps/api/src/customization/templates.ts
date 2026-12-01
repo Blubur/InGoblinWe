@@ -170,6 +170,7 @@ export const SPANISH_FILTERS = [
   'escapar',
   'sin_html',
   'reemplazar',
+  'icono',
 ] as const;
 
 /** Nombres de las variables integradas: una variable propia no puede llamarse igual. */

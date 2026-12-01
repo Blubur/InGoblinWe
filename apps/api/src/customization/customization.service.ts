@@ -544,7 +544,7 @@ export class CustomizationService {
     const publication = await findActiveCustomizationPublication(this.pool, communityId);
     if (!publication) return null;
     const zones = Object.fromEntries(
-      Object.entries(publication.zones).filter(([name]) => PUBLIC_TEMPLATES.includes(name) || /^(componentes|layouts)\//.test(name)),
+      Object.entries(publication.zones).filter(([name]) => PUBLIC_TEMPLATES.includes(name) || /^(componentes|layouts|iconos)\//.test(name)),
     );
     return { css: publication.css, library: publication.library, baseCss: publication.baseCss, zones, variables: publication.variables };
   }

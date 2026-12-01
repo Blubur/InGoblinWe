@@ -59,7 +59,7 @@ async function setup(): Promise<{ communityId: string; userId: string }> {
 }
 
 test('rutas: carpetas y extensiones permitidas, sin subir de carpeta ni archivos ocultos', () => {
-  for (const ok of ['styles/main.css', 'styles/parts/_vars.scss', 'config/theme.json', 'pages/normas.md', 'templates/header.html', 'scripts/a.b.js']) {
+  for (const ok of ['styles/main.css', 'styles/parts/_vars.scss', 'config/theme.json', 'pages/normas.md', 'templates/header.html', 'scripts/a.b.js', 'icons/dado.svg']) {
     assert.equal(isValidCustomizationPath(ok), true, ok);
   }
   for (const bad of ['main.css', 'styles/', 'styles/x.exe', 'otros/x.css', 'styles/../x.css', 'styles/.oculto.css', '/styles/x.css', 'styles/x.css/', 'styles/a b.css', `styles/${'x'.repeat(200)}.css`]) {

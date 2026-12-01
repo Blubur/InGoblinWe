@@ -1,5 +1,6 @@
 'use client';
 
+import { IconsPicker } from './IconsPicker';
 import { useEffect, useState } from 'react';
 import { api, type CustomizationFile, type CustomizationListing } from '../../lib/api';
 import { TEMPLATE_CATALOG } from '../../lib/templateCatalog';
@@ -19,11 +20,14 @@ interface Row {
  */
 export function VariablesPanel({
   path,
+  customIcons = [],
   onInsert,
   onVariablesSaved,
 }: {
   /** Archivo abierto: se muestran también las variables propias de su página. */
   path: string;
+  /** Nombres de los iconos propios (icons/<nombre>.svg) del tema abierto. */
+  customIcons?: string[];
   onInsert: (text: string) => void;
   onVariablesSaved: (file: CustomizationFile) => void;
 }) {
@@ -106,7 +110,7 @@ export function VariablesPanel({
 
   return (
     <aside className="variables-panel" aria-label="Variables">
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar variable…" aria-label="Buscar variable" />
+      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar variable o icono…" aria-label="Buscar variable o icono" />
       {error && <p className="error small-text">{error}</p>}
 
       <details open className="variables-group">
@@ -192,6 +196,7 @@ export function VariablesPanel({
           </ul>
         </details>
       ))}
+      <IconsPicker query={query} customIcons={customIcons} onInsert={onInsert} />
     </aside>
   );
 }

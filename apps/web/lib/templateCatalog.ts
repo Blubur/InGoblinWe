@@ -339,6 +339,13 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Iconos',
+    items: [
+      { code: '{{ "dados" | icono }}', description: 'Un icono de Lucide por su nombre en español o inglés, o uno propio de icons/ (toma el color del texto)' },
+      { code: '{{ "corona" | icono: 24 }}', description: 'Con tamaño en píxeles (y un segundo número, el grosor del trazo: icono: 24, 1.5)' },
+    ],
+  },
+  {
     title: 'Filtros (después de |)',
     items: [
       { code: ' | mayusculas', description: 'MAYÚSCULAS (también minusculas, capitalizar)' },

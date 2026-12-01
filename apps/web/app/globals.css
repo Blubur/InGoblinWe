@@ -2772,3 +2772,66 @@ button.usercard-button:active:not(:disabled) {
   width: auto;
   margin-top: 4px;
 }
+
+/* ---------- Iconos de las plantillas ({{ "nombre" | icono }}) ---------- */
+
+.icono {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.15em;
+}
+
+svg.icono:not([width]) {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.icono-propio {
+  width: var(--icono-tamano, 1.15em);
+  height: var(--icono-tamano, 1.15em);
+  line-height: 0;
+}
+
+.icono-propio > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- Selector de iconos (panel «Variables») ---------- */
+
+.icons-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.icons-picker-item {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1px solid var(--sage-line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.2;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.icons-picker-item:hover {
+  border-color: var(--moss);
+  color: var(--moss-d);
+}
+
+.icons-picker-custom {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--sage);
+  font-size: 0.6rem;
+  font-weight: 700;
+}

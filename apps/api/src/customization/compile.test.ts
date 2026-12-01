@@ -223,3 +223,34 @@ test('compilar: la apariencia de theme.json se convierte en variables del CSS ba
   const nothing = await compileCustomization([{ path: 'config/theme.json', content: '{ "library": "ninguna" }' }]);
   assert.ok(nothing.ok && !nothing.css.includes('apariencia'));
 });
+
+test('compilar: iconos propios saneados y los que usan las plantillas deben existir', async () => {
+  const result = await compileCustomization([
+    {
+      path: 'icons/dado.svg',
+      content:
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="alert(1)"><script>alert(1)</script><path d="M1 1h22" fill="url(#g)"/><rect style="x" fill="url(https://mal.example/x)" width="2" height="2"/><foreignObject><p>x</p></foreignObject><use href="#a"/></svg>',
+    },
+    { path: 'templates/header.html', content: '{{ "dado" | icono }} {{ "dados" | icono: 20 }} {{ "dices" | icono }}' },
+  ]);
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
+  const svg = result.zones['iconos/dado']!;
+  assert.match(svg, /^<svg/);
+  assert.match(svg, /viewBox="0 0 24 24"/);
+  assert.match(svg, /fill="url\(#g\)"/);
+  for (const bad of ['onload', '<script', 'alert', 'mal.example', 'style=', 'foreignObject', '<use']) assert.ok(!svg.includes(bad), bad);
+  const notSvg = await compileCustomization([{ path: 'icons/x.svg', content: '<p>hola</p>' }]);
+  assert.ok(!notSvg.ok && /SVG/.test(notSvg.problems[0]!.message));
+  const badName = await compileCustomization([{ path: 'icons/sub/x.svg', content: '<svg/>' }]);
+  assert.ok(!badName.ok && /icons\/<nombre>\.svg/.test(badName.problems[0]!.message));
+});
+
+test('compilar: los iconos que usan las plantillas deben existir (propios o de Lucide)', async () => {
+  const ok = await compileCustomization([{ path: 'templates/header.html', content: '{{ "dados" | icono: 20 }} {{ "dices" | icono }}' }]);
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.problems));
+  const missing = await compileCustomization([{ path: 'templates/footer.html', content: '<p>\n{{ "inventado" | icono }}</p>' }]);
+  assert.ok(!missing.ok);
+  assert.deepEqual([missing.problems[0]!.file, missing.problems[0]!.line], ['templates/footer.html', 2]);
+  assert.match(missing.problems[0]!.message, /icons\/inventado\.svg/);
+
+});

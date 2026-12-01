@@ -6,6 +6,7 @@
  * Aquí, además, se implementan los filtros y se pintan las plantillas en el navegador.
  */
 import { Liquid } from 'liquidjs';
+import { lucideName, lucideSvg } from './icons';
 
 const TAG = /\{%(-?)([\s\S]*?)(-?)%\}/g;
 
@@ -163,6 +164,7 @@ export const SPANISH_FILTERS = [
   'escapar',
   'sin_html',
   'reemplazar',
+  'icono',
 ] as const;
 
 /** Nombres de las variables integradas: una variable propia no puede llamarse igual. */
@@ -288,7 +290,26 @@ const FILTERS: Record<(typeof SPANISH_FILTERS)[number], (value: unknown, ...args
   escapar: (v) => escapeHtml(text(v)),
   sin_html: (v) => text(v).replace(/<[^>]*>/g, ''),
   reemplazar: (v, from = '', to = '') => text(v).split(text(from)).join(text(to)),
+  // Sin biblioteca publicada, solo Lucide (el motor de cada biblioteca lo sustituye: ver getEngine).
+  icono: (v, size, stroke) => iconHtml(undefined, text(v), size, stroke),
 };
+
+/**
+ * {{ "nombre" | icono: tamaño, grosor }}: el icono propio (icons/<nombre>.svg, ya saneado al
+ * publicar) o el de Lucide por su nombre o alias en español. Si no existe, nada.
+ */
+function iconHtml(library: Record<string, string> | undefined, name: string, size?: unknown, stroke?: unknown): TrustedHtml {
+  const px = Number(size) > 0 && Number(size) <= 512 ? Number(size) : undefined;
+  const custom = library?.[`iconos/${name}`];
+  if (custom) {
+    const style = px ? ` style="--icono-tamano:${px}px"` : '';
+    return new TrustedHtml(`<span class="icono icono-propio icono-${escapeHtml(name)}"${style} aria-hidden="true">${custom}</span>`);
+  }
+  const lucide = lucideName(name);
+  if (!lucide) return new TrustedHtml('');
+  const width = Number(stroke) > 0 && Number(stroke) <= 4 ? Number(stroke) : 2;
+  return new TrustedHtml(lucideSvg(lucide, px, width));
+}
 
 /**
  * Componentes y layouts publicados (claves componentes/<nombre> y layouts/<nombre>), ya traducidos,
@@ -339,6 +360,8 @@ function getEngine(library: Record<string, string> = EMPTY_LIBRARY): Liquid {
   for (const [name, filter] of Object.entries(FILTERS)) {
     engine.registerFilter(name, (value: unknown, ...args: unknown[]) => filter(value instanceof TrustedHtml ? value.html : value, ...args));
   }
+  // Los iconos propios de esta biblioteca tienen prioridad sobre los de Lucide.
+  engine.registerFilter('icono', (value: unknown, size?: unknown, stroke?: unknown) => iconHtml(library, text(value), size, stroke));
   engines.set(library, engine);
   return engine;
 }

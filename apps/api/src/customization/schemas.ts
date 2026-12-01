@@ -6,7 +6,7 @@ export const filePathSchema = z
   .trim()
   .refine(isValidCustomizationPath, {
     message:
-      'Ruta no válida: debe empezar por templates/, styles/, scripts/, config/ o pages/, usar solo letras, números, - _ y . y terminar en .html, .css, .scss, .js, .json, .md, .svg o .txt',
+      'Ruta no válida: debe empezar por templates/, styles/, scripts/, config/, pages/ o icons/, usar solo letras, números, - _ y . y terminar en .html, .css, .scss, .js, .json, .md, .svg o .txt',
   });
 
 const content = z.string().max(CUSTOMIZATION_LIMITS.maxFileChars, `Máximo ${CUSTOMIZATION_LIMITS.maxFileChars} caracteres`);
