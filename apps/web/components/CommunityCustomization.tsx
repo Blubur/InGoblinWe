@@ -1,7 +1,8 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
 import { api, type SiteCustomization } from '../lib/api';
 
@@ -127,9 +128,11 @@ export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteSt
 export interface TemplateData {
   data: Record<string, unknown> | null;
   isAdmin: boolean;
+  /** Plantillas publicadas (zonas y páginas). undefined: aún cargando. */
+  templates?: Record<string, string>;
 }
 
-const TemplateDataContext = createContext<TemplateData>({ data: null, isAdmin: false });
+const TemplateDataContext = createContext<TemplateData>({ data: null, isAdmin: false, templates: {} });
 export const TemplateDataProvider = TemplateDataContext.Provider;
 export function useTemplateData(): TemplateData {
   return useContext(TemplateDataContext);
@@ -150,7 +153,8 @@ export function useTemplateContext(site: SiteCustomization | null | undefined): 
     if (!site || !usesTemplates(site)) return;
     let cancelled = false;
     void api<{ context: Record<string, unknown> }>('/customization/context').then((result) => {
-      if (cancelled || !result.ok) return;
+      if (cancelled) return;
+      if (!result.ok) return setData({}); // Sin datos, las plantillas se pintan igual (con huecos).
       const own = Object.fromEntries(
         Object.entries(site.variables ?? {}).map(([name, value]) => [name, typeof value === 'string' ? new TrustedHtml(value) : value]),
       );
@@ -175,6 +179,7 @@ export function useTemplateContext(site: SiteCustomization | null | undefined): 
 export function TemplateHtml({ source, className }: { source: string | undefined; className: string }) {
   const { data, isAdmin } = useTemplateData();
   const pathname = usePathname();
+  const router = useRouter();
   const [html, setHtml] = useState<string | undefined>(source && !hasTemplate(source) ? source : undefined);
   const [error, setError] = useState<string | undefined>();
 
@@ -197,7 +202,118 @@ export function TemplateHtml({ source, className }: { source: string | undefined
   if (!html) return null;
   // HTML que escriben los administradores de la comunidad (de confianza, como su JavaScript); lo
   // que viene de los miembros (títulos, nombres…) ya sale escapado del motor de plantillas.
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div
+      className={className}
+      onClick={(event) => internalNavigation(event, (href) => router.push(href))}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/** Si el clic es en un enlace interno normal, navega sin recargar la página. */
+function internalNavigation(event: MouseEvent<HTMLElement>, push: (href: string) => void) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = (event.target as HTMLElement).closest('a');
+  const href = link?.getAttribute('href');
+  if (!link || !href || !href.startsWith('/') || href.startsWith('//') || (link.target && link.target !== '_self') || link.hasAttribute('download')) {
+    return;
+  }
+  event.preventDefault();
+  push(href);
+}
+
+/** Hueco donde la web monta un componente interactivo dentro de una plantilla. */
+export function componentSlot(name: string, attrs: Record<string, string> = {}): TrustedHtml {
+  const extra = Object.entries(attrs)
+    .map(([key, value]) => ` data-${key}="${value.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`)}"`)
+    .join('');
+  return new TrustedHtml(`<div class="goblins-componente" data-goblins-componente="${name}"${extra}></div>`);
+}
+
+export type TemplateComponents = Record<string, (attrs: Record<string, string>) => ReactNode>;
+
+/**
+ * Página pintada desde su plantilla publicada (templates/<name>.html), con los datos de la página
+ * y los componentes interactivos montados donde la plantilla los coloca ({{ componentes.x }} o
+ * huecos dentro de los datos). Sin plantilla publicada, o si la plantilla falla, se pinta fallback
+ * (el diseño de Goblins); los administradores ven el error.
+ * data debe venir de useMemo: cada objeto nuevo vuelve a pintar la plantilla.
+ */
+export function TemplatePage({
+  name,
+  data,
+  components,
+  fallback,
+}: {
+  name: string;
+  data: Record<string, unknown>;
+  components: TemplateComponents;
+  fallback: ReactNode;
+}) {
+  const { data: globalData, isAdmin, templates } = useTemplateData();
+  const router = useRouter();
+  const pathname = usePathname();
+  const container = useRef<HTMLDivElement>(null);
+  const source = templates?.[name];
+  const [html, setHtml] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [slots, setSlots] = useState<{ element: HTMLElement; name: string; attrs: Record<string, string> }[]>([]);
+  const componentNames = Object.keys(components).sort().join(',');
+
+  useEffect(() => {
+    if (!source || !globalData) return;
+    let cancelled = false;
+    const placeholders = Object.fromEntries(componentNames.split(',').filter(Boolean).map((key) => [key, componentSlot(key)]));
+    renderTemplate(source, { ...globalData, ...data, pagina: { ruta: pathname }, componentes: placeholders }).then(
+      (rendered) => {
+        if (cancelled) return;
+        setHtml(rendered);
+        setError(undefined);
+      },
+      (failure: unknown) => !cancelled && setError(failure instanceof Error ? failure.message.split('\n')[0] : String(failure)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [source, globalData, data, pathname, componentNames]);
+
+  // Tras pintar el HTML, se buscan los huecos de componentes para montarlos con portales.
+  useEffect(() => {
+    const root = container.current;
+    if (!root || html === undefined) return setSlots([]);
+    setSlots(
+      [...root.querySelectorAll<HTMLElement>('[data-goblins-componente]')].map((element) => {
+        const { goblinsComponente, ...attrs } = element.dataset;
+        return { element, name: goblinsComponente ?? '', attrs: attrs as Record<string, string> };
+      }),
+    );
+  }, [html]);
+
+  if (templates === undefined) return <p className="notice">Cargando…</p>;
+  if (!source || error) {
+    return (
+      <>
+        {error && isAdmin && <p className="template-error">La plantilla {name}.html falla y se muestra el diseño original: {error}</p>}
+        {fallback}
+      </>
+    );
+  }
+  if (html === undefined) return <p className="notice">Cargando…</p>;
+  return (
+    <>
+      <div
+        ref={container}
+        className={`goblins-plantilla goblins-plantilla-${name}`}
+        onClick={(event) => internalNavigation(event, (href) => router.push(href))}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      {slots.map((slot, index) => {
+        const render = components[slot.name];
+        return render ? createPortal(render(slot.attrs), slot.element, `${slot.name}-${index}`) : null;
+      })}
+    </>
+  );
 }
 
 /** Una zona HTML de la comunidad (cabecera, pie, portada o barra lateral). */

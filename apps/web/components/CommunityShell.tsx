@@ -148,7 +148,13 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   ];
 
   return (
-    <TemplateDataProvider value={{ data: templateData, isAdmin: session.role === 'admin' }}>
+    <TemplateDataProvider
+      value={{
+        data: templateData,
+        isAdmin: session.role === 'admin',
+        templates: custom.site === undefined ? undefined : (custom.site?.zones ?? {}),
+      }}
+    >
     <AppShell
       brand={communityName}
       tagline="comunidad"

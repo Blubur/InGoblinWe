@@ -1,6 +1,7 @@
 import { Script } from 'node:vm';
 import { z } from 'zod';
 import { checkTemplate, RESERVED_NAMES, VARIABLE_NAME } from './templates';
+import { PAGE_TEMPLATES } from './page-templates';
 
 /**
  * Compilación de la personalización de una comunidad (Fase 5, tanda 2). Trabaja solo con los
@@ -12,7 +13,8 @@ import { checkTemplate, RESERVED_NAMES, VARIABLE_NAME } from './templates';
  * - scripts/**.js: se comprueba la sintaxis (sin ejecutarlos) y se guardan por separado, para que
  *   la web los cargue cada uno en su <script> (un error en uno no para a los demás).
  * - templates/{header,footer,home,sidebar}.html: zonas HTML que la web pinta alrededor del foro
- *   (sin los comentarios <!-- -->). El resto de templates/ queda para las plantillas (Fase 6).
+ *   (sin los comentarios <!-- -->), y templates/{portada,foro}.html: plantillas de página
+ *   completas (ver page-templates.ts), que se guardan con las zonas.
  * - pages/**.html y pages/**.md: páginas propias en /p/<nombre> (el Markdown se convierte a HTML).
  * - config/variables.json: variables propias ({ "nombre": "texto o HTML" }).
  * Las zonas y las páginas son plantillas (Liquid en español, ver templates.ts): aquí se comprueba
@@ -78,7 +80,8 @@ export type CompileResult =
       css: string;
       scripts: CompiledScript[];
       library: CssLibrary;
-      zones: Partial<Record<Zone, string>>;
+      /** Zonas (header, footer, home, sidebar) y plantillas de página (portada, foro…). */
+      zones: Record<string, string>;
       pages: Record<string, CompiledPage>;
       variables: CustomVariables;
     }
@@ -265,7 +268,7 @@ function checkVariables(files: Map<string, string>, problems: CompileProblem[]):
 }
 
 async function checkTemplates(
-  zones: Partial<Record<Zone, string>>,
+  zones: Record<string, string>,
   pages: Record<string, CompiledPage>,
   pageFiles: Map<string, string>,
   problems: CompileProblem[],
@@ -284,9 +287,10 @@ function withoutComments(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, '').trim();
 }
 
-function collectZones(files: Map<string, string>): Partial<Record<Zone, string>> {
-  const zones: Partial<Record<Zone, string>> = {};
-  for (const zone of ZONES) {
+function collectZones(files: Map<string, string>): Record<string, string> {
+  const zones: Record<string, string> = {};
+  // Las plantillas de página (portada, foro…) viajan con las zonas: la web las busca por nombre.
+  for (const zone of [...ZONES, ...PAGE_TEMPLATES]) {
     const html = withoutComments(files.get(`templates/${zone}.html`) ?? '');
     if (html) zones[zone] = html;
   }

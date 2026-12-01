@@ -115,6 +115,11 @@ export class CustomizationController {
     await this.service.remove(requireViewer(req), parse(idSchema, id));
   }
 
+  @Post('files/:id/original')
+  async resetToOriginal(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { file: await this.service.resetToOriginal(requireViewer(req), parse(idSchema, id)) };
+  }
+
   @Get('files/:id/versions')
   async versions(@Req() req: AuthRequest, @Param('id') id: string) {
     return { versions: await this.service.versions(requireViewer(req), parse(idSchema, id)) };

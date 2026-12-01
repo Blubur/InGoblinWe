@@ -206,6 +206,16 @@ export function CustomizationPanel() {
     await reload();
   }
 
+  async function resetToOriginal(tab: OpenFile) {
+    const warning = isDirty(tab) ? ' Tus cambios sin guardar se perderán.' : '';
+    if (!window.confirm(`¿Volver a la plantilla original de ${tab.file.path}? Lo actual queda en el historial.${warning}`)) return;
+    const result = await api<{ file: CustomizationFile }>(`/customization/files/${tab.file.id}/original`, { method: 'POST' });
+    if (!result.ok) return setError(result.message);
+    replaceFile(result.data.file);
+    flash(`Plantilla original recuperada (versión ${result.data.file.version}). Publica para verla en el foro.`);
+    void reload();
+  }
+
   async function exportAll() {
     const result = await api<unknown>('/customization/export');
     if (!result.ok) return setError(result.message);
@@ -273,8 +283,13 @@ export function CustomizationPanel() {
             último). El evento <code>goblins:navegacion</code> avisa de cada cambio de página.
           </li>
           <li>
-            <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (portada) y{' '}
+            <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (encima de la portada) y{' '}
             <code>sidebar.html</code> (barra lateral) son zonas HTML. Los comentarios no se publican.
+          </li>
+          <li>
+            <code>templates/portada.html</code> y <code>foro.html</code> son las páginas enteras, ya hechas con el diseño
+            actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
+            botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
           </li>
           <li>
             <code>pages/nombre.html</code> o <code>.md</code> se abre en <code>/p/nombre</code>; el título sale del primer
@@ -399,6 +414,11 @@ export function CustomizationPanel() {
                   >
                     Variables
                   </button>
+                  {listing.originals.includes(active.file.path) && (
+                    <button type="button" className="secondary small" onClick={() => void resetToOriginal(active)}>
+                      Volver a la original
+                    </button>
+                  )}
                   <button type="button" className="secondary small" onClick={() => setShowHistory(!showHistory)}>
                     {showHistory ? 'Volver al editor' : 'Historial'}
                   </button>
@@ -443,6 +463,7 @@ export function CustomizationPanel() {
                   />
                   {showVariables && (
                     <VariablesPanel
+                      path={active.file.path}
                       onInsert={(text) => setInsert({ text, id: Date.now() })}
                       onVariablesSaved={(file) => {
                         if (tabs.some((t) => t.file.id === file.id)) replaceFile({ ...file, problems: [] });

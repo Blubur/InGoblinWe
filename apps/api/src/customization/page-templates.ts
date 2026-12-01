@@ -1,0 +1,154 @@
+/**
+ * Plantillas originales de las páginas del foro (Fase 6, tanda 2). Reproducen la estructura que
+ * Goblins pinta sin personalizar: al publicarlas tal cual, el foro se ve igual. Cada comunidad las
+ * tiene en templates/ y las edita a su gusto; «Volver a la original» recupera estas.
+ *
+ * Variables de cada página: ver el panel «Variables» del editor (apps/web/lib/templateCatalog.ts).
+ * Los {{ componentes.x }} son las partes interactivas (formularios, botones…), que la web monta
+ * donde estén; se pueden mover o quitar.
+ */
+
+export const PAGE_TEMPLATES = ['portada', 'foro'] as const;
+export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
+
+const PORTADA = `{% comentario %}
+  Portada del foro: saludo, cifras y categorías con sus foros.
+  Variables: usuario, categorias (con sus foros y subforos), foros, estadisticas.
+  Componentes: administracion (crear categorías y foros; solo lo ven los administradores).
+{% fincomentario %}
+<h1 class="hero-title">Hola, {{ usuario.nombre }}</h1>
+<p class="subtitle">Esto es lo que hay hoy sobre la mesa.</p>
+
+<div class="stats-row">
+  <div class="stat-card lilac">
+    <span class="d20 hex">{{ categorias | tamano }}</span>
+    <p class="stat-label">Categorías</p>
+    <p class="stat-note">para organizarlo todo</p>
+  </div>
+  <div class="stat-card orchid">
+    <span class="d20 hex">{{ foros | tamano }}</span>
+    <p class="stat-label">Foros</p>
+    <p class="stat-note">para charlar</p>
+  </div>
+  <div class="stat-card periwinkle">
+    <span class="d20 hex{% si estadisticas.temas > 999 %} long{% finsi %}">{{ estadisticas.temas }}</span>
+    <p class="stat-label">Temas</p>
+    <p class="stat-note">conversaciones</p>
+  </div>
+</div>
+
+{% si categorias.size == 0 %}
+  <p class="notice">{% si usuario.es_admin %}Todavía no hay nada. Crea la primera categoría aquí abajo.{% sino %}Este foro aún está vacío.{% finsi %}</p>
+{% finsi %}
+
+{% para categoria en categorias %}
+<section class="category">
+  <h2><span class="hl">{{ categoria.nombre }}</span> {{ categoria.acceso }}</h2>
+  <div class="card forum-card">
+    {% si categoria.foros.size == 0 %}
+      <p class="notice">Sin foros todavía.</p>
+    {% sino %}
+    <ul class="forum-list">
+      {% para foro en categoria.foros %}
+      <li>
+        <div class="forum-row">
+          <div>
+            {% si foro.accesible %}<a href="{{ foro.url }}">{{ foro.nombre }}</a>{% sino %}<span>{{ foro.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
+            {% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}
+            {% si foro.descripcion != "" %}<p class="muted">{{ foro.descripcion }}</p>{% finsi %}
+            {% si foro.acceso %}<p>{{ foro.acceso }}</p>{% finsi %}
+          </div>
+          <span class="muted count">{{ foro.temas | plural: "tema", "temas" }}</span>
+        </div>
+        {% si foro.subforos.size > 0 %}
+        <ul class="forum-list">
+          {% para subforo en foro.subforos %}
+          <li>
+            <div class="forum-row" style="padding-left: 20px">
+              <div>
+                {% si subforo.accesible %}<a href="{{ subforo.url }}">{{ subforo.nombre }}</a>{% sino %}<span>{{ subforo.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
+                {% si subforo.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}
+                {% si subforo.descripcion != "" %}<p class="muted">{{ subforo.descripcion }}</p>{% finsi %}
+                {% si subforo.acceso %}<p>{{ subforo.acceso }}</p>{% finsi %}
+              </div>
+              <span class="muted count">{{ subforo.temas | plural: "tema", "temas" }}</span>
+            </div>
+          </li>
+          {% finpara %}
+        </ul>
+        {% finsi %}
+      </li>
+      {% finpara %}
+    </ul>
+    {% finsi %}
+  </div>
+</section>
+{% finpara %}
+
+{{ componentes.administracion }}
+`;
+
+const FORO = `{% comentario %}
+  Página de un foro: migas, título, filtros y lista de temas.
+  Variables: foro, migas (foros padre), temas (cada tema: titulo, url, autor_enlace, creado,
+  respuestas, ultimo_mensaje, ultimo_enlace, sin_leer, fijado, cerrado, prefijo_html…).
+  Componentes: filtro_prefijos, marcar_leido, cargar_mas, nuevo_tema.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a>{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %} › {{ foro.nombre }}</p>
+
+<h2 class="page-title">{{ foro.nombre }}{% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}</h2>
+{% si foro.descripcion != "" %}<p class="muted">{{ foro.descripcion }}</p>{% finsi %}
+{% si foro.acceso %}<p>{{ foro.acceso }}</p>{% finsi %}
+
+{{ componentes.filtro_prefijos }}
+{{ componentes.marcar_leido }}
+
+<div class="card forum-card">
+  {% si temas.size == 0 %}
+    <p class="notice">Todavía no hay temas. Crea el primero.</p>
+  {% sino %}
+  <ul class="forum-list">
+    {% para tema en temas %}
+    <li class="forum-row{% si tema.sin_leer %} unread{% finsi %}">
+      <div>
+        {% si tema.sin_leer %}<span class="unread-dot" title="Mensajes sin leer" aria-label="Mensajes sin leer"></span>{% finsi %}
+        {{ tema.prefijo_html }}
+        <a href="{{ tema.url }}" class="topic-title">{{ tema.titulo }}</a>
+        {% si tema.fijado %}<span class="badge active">fijado</span>{% finsi %}
+        {% si tema.cerrado %}<span class="badge suspended">cerrado</span>{% finsi %}
+        {% si tema.sin_leer %}<a href="{{ tema.url_primer_sin_leer }}" class="badge new">nuevo · ir al primero sin leer</a>{% finsi %}
+        <p class="muted">
+          por {{ tema.autor_enlace }} · {{ tema.creado | fecha }}{% si tema.ultima_pagina_url %} · <a href="{{ tema.ultima_pagina_url }}">última página</a>{% finsi %}
+        </p>
+      </div>
+      <span class="muted count">
+        {{ tema.respuestas | plural: "respuesta", "respuestas" }}<br>
+        {{ tema.ultimo_mensaje | fecha }}
+        {% si tema.respuestas > 0 y tema.ultimo_enlace %}<br>último: {{ tema.ultimo_enlace }}{% finsi %}
+      </span>
+    </li>
+    {% finpara %}
+  </ul>
+  {% finsi %}
+</div>
+{{ componentes.cargar_mas }}
+
+<h2>Nuevo tema</h2>
+{{ componentes.nuevo_tema }}
+`;
+
+export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
+  portada: PORTADA,
+  foro: FORO,
+};
+
+/** Ruta del archivo de una plantilla de página. */
+export function pageTemplatePath(name: PageTemplate): string {
+  return `templates/${name}.html`;
+}
+
+/** Contenido original de un archivo, si es una plantilla de página (si no, null). */
+export function originalContent(path: string): string | null {
+  const name = PAGE_TEMPLATES.find((template) => pageTemplatePath(template) === path);
+  return name ? PAGE_TEMPLATE_DEFAULTS[name] : null;
+}

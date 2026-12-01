@@ -18,9 +18,12 @@ interface Row {
  * comunidad (config/variables.json), que se editan en una tabla.
  */
 export function VariablesPanel({
+  path,
   onInsert,
   onVariablesSaved,
 }: {
+  /** Archivo abierto: se muestran también las variables propias de su página. */
+  path: string;
   onInsert: (text: string) => void;
   onVariablesSaved: (file: CustomizationFile) => void;
 }) {
@@ -96,7 +99,7 @@ export function VariablesPanel({
   }
 
   const q = query.trim().toLowerCase();
-  const groups = TEMPLATE_CATALOG.map((group) => ({
+  const groups = TEMPLATE_CATALOG.filter((group) => !group.onlyFor || group.onlyFor === path).map((group) => ({
     ...group,
     items: group.items.filter((item) => !q || item.code.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)),
   })).filter((group) => group.items.length > 0);
@@ -175,7 +178,7 @@ export function VariablesPanel({
       </details>
 
       {groups.map((group) => (
-        <details key={group.title} className="variables-group" open={Boolean(q)}>
+        <details key={group.title} className="variables-group" open={Boolean(q) || Boolean(group.onlyFor)}>
           <summary>{group.title}</summary>
           <ul>
             {group.items.map((item) => (

@@ -14,9 +14,43 @@ export interface CatalogItem {
 export interface CatalogGroup {
   title: string;
   items: CatalogItem[];
+  /** Solo para esta plantilla de página (sus variables propias). */
+  onlyFor?: string;
 }
 
 export const TEMPLATE_CATALOG: CatalogGroup[] = [
+  {
+    title: 'Esta página: portada',
+    onlyFor: 'templates/portada.html',
+    items: [
+      {
+        code: '{% para categoria en categorias %}\n  <h2>{{ categoria.nombre }}</h2>\n  {% para foro en categoria.foros %}\n    <a href="{{ foro.url }}">{{ foro.nombre }}</a> {{ foro.temas | plural: "tema", "temas" }}\n  {% finpara %}\n{% finpara %}',
+        description: 'Categorías con sus foros (aquí también los privados: foro.accesible es falso y no tienen url)',
+      },
+      { code: '{{ foro.descripcion }}', description: 'Dentro del bucle: descripción (también bloqueado, accesible, subforos)' },
+      { code: '{{ categoria.acceso }}', description: 'Selector de acceso de la categoría (solo para administradores; también foro.acceso)' },
+      { code: '{{ componentes.administracion }}', description: 'Formularios para crear categorías y foros (solo administradores)' },
+    ],
+  },
+  {
+    title: 'Esta página: foro',
+    onlyFor: 'templates/foro.html',
+    items: [
+      { code: '{{ foro.nombre }}', description: 'Nombre del foro (también descripcion, bloqueado, temas, puede_crear_tema, acceso)' },
+      { code: '{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}', description: 'Foros padre (migas de pan)' },
+      {
+        code: '{% para tema en temas %}\n  {{ tema.prefijo_html }} <a href="{{ tema.url }}">{{ tema.titulo }}</a> por {{ tema.autor_enlace }}\n{% finpara %}',
+        description: 'Temas del foro (fijados primero)',
+      },
+      { code: '{{ tema.autor_enlace }}', description: 'Dentro del bucle: «Personaje (cuenta)» con enlaces (también autor, personaje, cuenta)' },
+      { code: '{{ tema.creado | fecha }}', description: 'Dentro del bucle: apertura (ultimo_mensaje: último mensaje; ultimo_enlace: quién)' },
+      { code: '{% si tema.sin_leer %}nuevo{% finsi %}', description: 'Dentro del bucle: sin leer (url_primer_sin_leer, fijado, cerrado, ultima_pagina_url)' },
+      { code: '{{ componentes.nuevo_tema }}', description: 'Formulario para crear un tema (o el aviso si no se puede)' },
+      { code: '{{ componentes.filtro_prefijos }}', description: 'Botones para filtrar por prefijo' },
+      { code: '{{ componentes.marcar_leido }}', description: 'Botón «Marcar todo como leído» (solo si hay algo sin leer)' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón «Cargar más temas»' },
+    ],
+  },
   {
     title: 'Comunidad',
     items: [

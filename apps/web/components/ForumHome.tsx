@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, type Category, type Forum } from '../lib/api';
 import { AccessSelect } from './AccessSelect';
 import { StatCard } from './AppShell';
 import { CommunityShell, type Session } from './CommunityShell';
+import { componentSlot, TemplatePage, type TemplateComponents } from './CommunityCustomization';
 
 /** Portada del foro: categorías con sus foros y subforos. Los administradores pueden crearlos. */
 export function ForumHome() {
@@ -34,9 +35,68 @@ function Index({ session }: { session: Session }) {
     void load();
   }, [load]);
 
+  // Datos de la plantilla templates/portada.html (mismos que pinta el diseño original).
+  const templateData = useMemo(() => {
+    if (!categories) return {};
+    const forumView = (forum: Forum): Record<string, unknown> => ({
+      id: forum.id,
+      nombre: forum.name,
+      descripcion: forum.description,
+      url: forum.accessible ? `/forums/${forum.id}` : '',
+      accesible: forum.accessible,
+      bloqueado: forum.isLocked,
+      temas: forum.topicCount,
+      acceso: isAdmin && forum.access ? componentSlot('acceso', { tipo: 'forums', id: forum.id }) : null,
+      subforos: forums.filter((child) => child.parentForumId === forum.id).map(forumView),
+    });
+    return {
+      categorias: categories.map((category) => ({
+        id: category.id,
+        nombre: category.name,
+        acceso: isAdmin && category.access ? componentSlot('acceso', { tipo: 'categories', id: category.id }) : null,
+        foros: forums.filter((forum) => forum.categoryId === category.id && forum.parentForumId === null).map(forumView),
+      })),
+      foros: forums.map(forumView),
+      estadisticas: { temas: forums.reduce((sum, forum) => sum + forum.topicCount, 0), foros: forums.length },
+    };
+  }, [categories, forums, isAdmin]);
+
+  const components: TemplateComponents = {
+    administracion: () => (isAdmin && categories ? <AdminForms categories={categories} forums={forums} onChanged={load} /> : null),
+    acceso: ({ tipo, id }) => {
+      const item = tipo === 'categories' ? categories?.find((c) => c.id === id) : forums.find((f) => f.id === id);
+      if (!isAdmin || !item?.access || !item.visibility) return null;
+      return (
+        <AccessSelect
+          kind={tipo === 'categories' ? 'categories' : 'forums'}
+          id={item.id}
+          access={item.access}
+          visibility={item.visibility}
+          onSaved={() => void load()}
+        />
+      );
+    },
+  };
+
   if (error) return <p className="error">{error}</p>;
   if (!categories) return <p className="notice">Cargando…</p>;
 
+  return <TemplatePage name="portada" data={templateData} components={components} fallback={<IndexDefault session={session} categories={categories} forums={forums} load={load} />} />;
+}
+
+/** Portada con el diseño de Goblins (sin plantilla publicada, o si la plantilla falla). */
+function IndexDefault({
+  session,
+  categories,
+  forums,
+  load,
+}: {
+  session: Session;
+  categories: Category[];
+  forums: Forum[];
+  load: () => Promise<void>;
+}) {
+  const isAdmin = session.role === 'admin';
   const topicTotal = forums.reduce((sum, forum) => sum + forum.topicCount, 0);
 
   return (

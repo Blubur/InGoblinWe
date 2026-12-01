@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileCustomization, loadMarked, loadSass } from './compile';
+import { PAGE_TEMPLATE_DEFAULTS } from './page-templates';
 
 const sassAvailable = loadSass().then(
   () => true,
@@ -138,4 +139,12 @@ test('compilar: variables propias validadas; plantillas con errores no se public
   assert.match(messages, /variable de Goblins/);
   assert.match(messages, /lista/);
   assert.match(messages, /templates\/footer\.html: Plantilla/);
+});
+
+test('compilar: las plantillas originales de página son válidas y se publican con las zonas', async () => {
+  const result = await compileCustomization(
+    Object.entries(PAGE_TEMPLATE_DEFAULTS).map(([name, content]) => ({ path: `templates/${name}.html`, content })),
+  );
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
+  assert.ok(result.zones.portada && result.zones.foro);
 });

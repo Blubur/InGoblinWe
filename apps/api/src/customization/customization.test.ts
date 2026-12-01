@@ -11,6 +11,7 @@ import { ForumService } from '../forum/forum.service';
 import { CustomizationController } from './customization.controller';
 import { checkContent, CustomizationService } from './customization.service';
 import { DEFAULT_FILES } from './defaults';
+import { PAGE_TEMPLATE_DEFAULTS, PAGE_TEMPLATES, pageTemplatePath } from './page-templates';
 import { createFileSchema, importSchema } from './schemas';
 
 loadRootEnv();
@@ -63,6 +64,7 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
     (r) => c.versions(r, id),
     (r) => c.version(r, id, '1'),
     (r) => c.restore(r, id, '1'),
+    (r) => c.resetToOriginal(r, id),
     (r) => c.published(r),
     (r) => c.context(r),
     (r) => c.page(r, 'normas', undefined),
@@ -138,10 +140,22 @@ test('personalización, servicio: estructura inicial, guardar, conflicto, histor
 
   await assert.rejects(service.list(member), ForbiddenException);
   const listing = await service.list(admin);
-  assert.deepEqual(listing.files.map((f) => f.path).sort(), DEFAULT_FILES.map((f) => f.path).sort());
-  assert.equal(listing.usage.files, DEFAULT_FILES.length);
+  const expected = [...DEFAULT_FILES.map((f) => f.path), ...PAGE_TEMPLATES.map(pageTemplatePath)].sort();
+  assert.deepEqual(listing.files.map((f) => f.path).sort(), expected);
+  assert.equal(listing.usage.files, expected.length);
+  assert.deepEqual(listing.originals, PAGE_TEMPLATES.map(pageTemplatePath));
   // La segunda vez no duplica nada.
-  assert.equal((await service.list(admin)).files.length, DEFAULT_FILES.length);
+  assert.equal((await service.list(admin)).files.length, expected.length);
+
+  // Plantillas de página: se editan, vuelven a la original y, si se borran, reaparecen.
+  const portada = listing.files.find((f) => f.path === 'templates/portada.html')!;
+  await service.save(admin, portada.id, { content: '<p>mía</p>' });
+  const back = await service.resetToOriginal(admin, portada.id);
+  assert.equal(back.content, PAGE_TEMPLATE_DEFAULTS.portada);
+  await service.remove(admin, portada.id);
+  assert.ok((await service.list(admin)).files.some((f) => f.path === 'templates/portada.html'));
+  const css = listing.files.find((f) => f.path === 'styles/custom.css')!;
+  await assert.rejects(service.resetToOriginal(admin, css.id), BadRequestException);
 
   const theme = listing.files.find((f) => f.path === 'config/theme.json')!;
   const broken = await service.save(admin, theme.id, { content: '{ "library": ', baseVersion: 1 });
@@ -177,14 +191,14 @@ test('personalización, servicio: exportar e importar sin borrar nada; aislado p
 
   const exported = await one.service.exportAll(one.admin);
   assert.equal(exported.format, 'goblins-customization');
-  assert.equal(exported.files.length, DEFAULT_FILES.length);
+  assert.equal(exported.files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length);
 
   const files = exported.files.map((f) => (f.path === 'styles/custom.css' ? { ...f, content: 'body{color:red}' } : f));
   files.push({ path: 'pages/nueva.md', content: '# Hola' });
   const report = await two.service.importFiles(two.admin, files);
-  assert.deepEqual(report, { created: 1, updated: 1, unchanged: DEFAULT_FILES.length - 1, errors: [] });
-  assert.equal((await two.service.list(two.admin)).files.length, DEFAULT_FILES.length + 1);
-  assert.equal((await one.service.list(one.admin)).files.length, DEFAULT_FILES.length, 'la otra comunidad no cambia');
+  assert.deepEqual(report, { created: 1, updated: 1, unchanged: DEFAULT_FILES.length + PAGE_TEMPLATES.length - 1, errors: [] });
+  assert.equal((await two.service.list(two.admin)).files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length + 1);
+  assert.equal((await one.service.list(one.admin)).files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length, 'la otra comunidad no cambia');
 
   // Un id de otra comunidad no existe para esta.
   const foreign = (await one.service.list(one.admin)).files[0]!;
@@ -255,7 +269,8 @@ test('personalización, servicio: zonas y páginas propias se publican con lo de
   const published = await service.publish(admin);
   assert.ok(published.ok);
   const site = await service.published(member);
-  assert.deepEqual(site!.zones, { header: '<div class="aviso">Bienvenidos</div>' });
+  assert.equal(site!.zones.header, '<div class="aviso">Bienvenidos</div>');
+  assert.ok(site!.zones.portada?.includes('categoria.nombre'), 'las plantillas de página se publican con las zonas');
   assert.deepEqual(site!.pages, { normas: 'Normas de la comunidad' });
   const page = await service.page(member, 'Normas', false);
   assert.match(page.html, /<h2>Normas de la comunidad<\/h2>/);

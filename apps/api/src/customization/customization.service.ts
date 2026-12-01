@@ -30,6 +30,7 @@ import type { Viewer } from '../forum/viewer';
 import type { ForumService } from '../forum/forum.service';
 import { listCommunityMembers } from '@goblins/database';
 import { DEFAULT_FILES } from './defaults';
+import { originalContent, PAGE_TEMPLATE_DEFAULTS, PAGE_TEMPLATES, pageTemplatePath } from './page-templates';
 
 /** Aviso sobre el contenido de un archivo (no impide guardarlo). */
 export interface FileProblem {
@@ -107,6 +108,8 @@ function parseScripts(js: string): CompiledScript[] {
 
 export interface FileListing {
   files: CustomizationFileSummary[];
+  /** Rutas que tienen versión original (se pueden devolver a ella). */
+  originals: string[];
   usage: { files: number; chars: number };
   limits: typeof CUSTOMIZATION_LIMITS;
 }
@@ -171,17 +174,46 @@ export class CustomizationService {
     return file;
   }
 
-  /** Lista los archivos; la primera vez crea la estructura inicial. */
+  /**
+   * Lista los archivos. La primera vez crea la estructura inicial, y siempre añade las plantillas
+   * de página que falten (también en comunidades creadas antes de que existieran): si se borra
+   * una, vuelve la original.
+   */
   async list(viewer: Viewer): Promise<FileListing> {
     this.requireAdmin(viewer);
     let files = await listCustomizationFiles(this.pool, viewer.communityId);
-    if (files.length === 0) {
-      for (const file of DEFAULT_FILES) {
-        await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId, note: 'Estructura inicial' });
-      }
-      files = await listCustomizationFiles(this.pool, viewer.communityId);
+    const missing: { path: string; content: string; note: string }[] = [];
+    if (files.length === 0) missing.push(...DEFAULT_FILES.map((file) => ({ ...file, note: 'Estructura inicial' })));
+    const present = new Set(files.map((file) => file.path.toLowerCase()));
+    for (const name of PAGE_TEMPLATES) {
+      const path = pageTemplatePath(name);
+      if (!present.has(path)) missing.push({ path, content: PAGE_TEMPLATE_DEFAULTS[name], note: 'Plantilla original' });
     }
-    return { files, usage: await customizationUsage(this.pool, viewer.communityId), limits: CUSTOMIZATION_LIMITS };
+    for (const file of missing) {
+      await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId });
+    }
+    if (missing.length > 0) files = await listCustomizationFiles(this.pool, viewer.communityId);
+    return {
+      files,
+      originals: PAGE_TEMPLATES.map(pageTemplatePath),
+      usage: await customizationUsage(this.pool, viewer.communityId),
+      limits: CUSTOMIZATION_LIMITS,
+    };
+  }
+
+  /** Devuelve una plantilla de página a su versión original (como una versión nueva). */
+  async resetToOriginal(viewer: Viewer, id: string): Promise<CustomizationFile & { problems: FileProblem[] }> {
+    this.requireAdmin(viewer);
+    const file = await this.requireFile(viewer, id);
+    const original = originalContent(file.path);
+    if (original === null) throw new BadRequestException('Este archivo no tiene versión original');
+    const result = await saveCustomizationFile(this.pool, viewer.communityId, id, {
+      content: original,
+      userId: viewer.userId,
+      note: 'Vuelta a la plantilla original',
+    });
+    if (!result.ok) fail(result);
+    return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
   }
 
   async get(viewer: Viewer, id: string): Promise<CustomizationFile & { problems: FileProblem[] }> {

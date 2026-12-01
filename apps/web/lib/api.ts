@@ -295,6 +295,8 @@ export interface CompileProblem {
 
 export interface CustomizationListing {
   files: CustomizationFileSummary[];
+  /** Rutas con versión original (plantillas de página): se pueden devolver a ella. */
+  originals: string[];
   usage: { files: number; chars: number };
   limits: { maxFiles: number; maxFileChars: number; maxTotalChars: number; keepVersions: number };
 }
