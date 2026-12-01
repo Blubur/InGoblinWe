@@ -48,3 +48,8 @@ test('plantillas: se encuentran los componentes y layouts que usa una plantilla'
     ],
   );
 });
+
+test('plantillas: lo que hay dentro de un comentario no cuenta como uso', () => {
+  const refs = templateReferences('{% comentario %}\nusa {% incluir "a" %}\n{% fincomentario %}\n{% incluir "b" %}');
+  assert.deepEqual(refs.map((r) => [r.key, r.line]), [['componentes/b', 4]]);
+});

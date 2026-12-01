@@ -94,7 +94,7 @@ const FORO = `{% comentario %}
   respuestas, ultimo_mensaje, ultimo_enlace, sin_leer, fijado, cerrado, prefijo_html…).
   Componentes: filtro_prefijos, marcar_leido, cargar_mas, nuevo_tema.
 {% fincomentario %}
-<p class="crumbs"><a href="/">Inicio</a>{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %} › {{ foro.nombre }}</p>
+{% incluir "migas" actual: foro.nombre %}
 
 <h2 class="page-title">{{ foro.nombre }}{% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}</h2>
 {% si foro.descripcion != "" %}<p class="muted">{{ foro.descripcion }}</p>{% finsi %}
@@ -145,7 +145,7 @@ const TEMA = `{% comentario %}
   Componentes: titulo (título o el formulario para editarlo), moderacion (editar título, fijar,
   cerrar), seguir (seguir el tema, mover, dividir, unir), acceso, encuesta, paginacion, responder.
 {% fincomentario %}
-<p class="crumbs"><a href="/">Inicio</a>{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}</p>
+{% incluir "migas" %}
 
 {{ componentes.titulo }}
 {{ componentes.moderacion }}
@@ -203,8 +203,47 @@ export function pageTemplatePath(name: PageTemplate): string {
   return `templates/${name}.html`;
 }
 
-/** Contenido original de un archivo, si es una plantilla de página (si no, null). */
+/**
+ * Componentes y layouts originales (templates/componentes/ y templates/layouts/): ejemplos ya
+ * hechos que también usan las plantillas originales. Como las de página, vuelven si se borran.
+ */
+const MIGAS = `{% comentario %}
+  Componente «migas»: Inicio › foros padre › página actual.
+  Se pone con {% incluir "migas" %} o {% incluir "migas" actual: foro.nombre %}.
+  Usa la lista «migas» de la página (cada paso: nombre, url) y, si se le pasa, «actual» (el último
+  tramo, sin enlace).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a>{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}{% si actual %} › {{ actual }}{% finsi %}</p>
+`;
+
+const LAYOUT_PAGINA = `{% comentario %}
+  Layout «pagina»: marco de ejemplo para las páginas propias (pages/). Una página lo usa así:
+
+    {% extender "pagina" %}
+    {% bloque titulo %}Normas del foro{% finbloque %}
+    {% bloque contenido %}
+      <p>Sé amable…</p>
+    {% finbloque %}
+
+  Cada {% bloque … %} de aquí es un hueco: la página lo rellena o se queda el texto por defecto.
+  Lo que la página escriba fuera de los bloques no se pinta.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a></p>
+<h2 class="page-title">{% bloque titulo %}{{ comunidad.nombre }}{% finbloque %}</h2>
+<div class="card">
+  {% bloque contenido %}<p class="muted">Esta página aún no tiene contenido.</p>{% finbloque %}
+</div>
+`;
+
+/** Todos los archivos con versión original: ruta → contenido. */
+export const ORIGINAL_FILES: Record<string, string> = {
+  ...Object.fromEntries(PAGE_TEMPLATES.map((name) => [pageTemplatePath(name), PAGE_TEMPLATE_DEFAULTS[name]])),
+  'templates/componentes/migas.html': MIGAS,
+  'templates/layouts/pagina.html': LAYOUT_PAGINA,
+};
+export const ORIGINAL_PATHS = Object.keys(ORIGINAL_FILES);
+
+/** Contenido original de un archivo (plantilla de página, componente o layout original), o null. */
 export function originalContent(path: string): string | null {
-  const name = PAGE_TEMPLATES.find((template) => pageTemplatePath(template) === path);
-  return name ? PAGE_TEMPLATE_DEFAULTS[name] : null;
+  return Object.hasOwn(ORIGINAL_FILES, path) ? ORIGINAL_FILES[path]! : null;
 }

@@ -30,7 +30,7 @@ import type { Viewer } from '../forum/viewer';
 import type { ForumService } from '../forum/forum.service';
 import { listCommunityMembers } from '@goblins/database';
 import { DEFAULT_FILES } from './defaults';
-import { originalContent, PAGE_TEMPLATE_DEFAULTS, PAGE_TEMPLATES, pageTemplatePath } from './page-templates';
+import { ORIGINAL_FILES, ORIGINAL_PATHS, originalContent } from './page-templates';
 
 /** Aviso sobre el contenido de un archivo (no impide guardarlo). */
 export interface FileProblem {
@@ -176,7 +176,7 @@ export class CustomizationService {
 
   /**
    * Lista los archivos. La primera vez crea la estructura inicial, y siempre añade las plantillas
-   * de página que falten (también en comunidades creadas antes de que existieran): si se borra
+   * originales que falten (páginas, componentes y layouts) (también en comunidades creadas antes de que existieran): si se borra
    * una, vuelve la original.
    */
   async list(viewer: Viewer): Promise<FileListing> {
@@ -185,9 +185,8 @@ export class CustomizationService {
     const missing: { path: string; content: string; note: string }[] = [];
     if (files.length === 0) missing.push(...DEFAULT_FILES.map((file) => ({ ...file, note: 'Estructura inicial' })));
     const present = new Set(files.map((file) => file.path.toLowerCase()));
-    for (const name of PAGE_TEMPLATES) {
-      const path = pageTemplatePath(name);
-      if (!present.has(path)) missing.push({ path, content: PAGE_TEMPLATE_DEFAULTS[name], note: 'Plantilla original' });
+    for (const [path, content] of Object.entries(ORIGINAL_FILES)) {
+      if (!present.has(path)) missing.push({ path, content, note: 'Plantilla original' });
     }
     for (const file of missing) {
       await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId });
@@ -195,7 +194,7 @@ export class CustomizationService {
     if (missing.length > 0) files = await listCustomizationFiles(this.pool, viewer.communityId);
     return {
       files,
-      originals: PAGE_TEMPLATES.map(pageTemplatePath),
+      originals: ORIGINAL_PATHS,
       usage: await customizationUsage(this.pool, viewer.communityId),
       limits: CUSTOMIZATION_LIMITS,
     };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileCustomization, loadMarked, loadSass } from './compile';
-import { PAGE_TEMPLATE_DEFAULTS } from './page-templates';
+import { ORIGINAL_FILES } from './page-templates';
 
 const sassAvailable = loadSass().then(
   () => true,
@@ -143,10 +143,10 @@ test('compilar: variables propias validadas; plantillas con errores no se public
 
 test('compilar: las plantillas originales de página son válidas y se publican con las zonas', async () => {
   const result = await compileCustomization(
-    Object.entries(PAGE_TEMPLATE_DEFAULTS).map(([name, content]) => ({ path: `templates/${name}.html`, content })),
+    Object.entries(ORIGINAL_FILES).map(([path, content]) => ({ path, content })),
   );
   assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
-  assert.ok(result.zones.portada && result.zones.foro);
+  assert.ok(result.zones.portada && result.zones.foro && result.zones['componentes/migas'] && result.zones['layouts/pagina']);
 });
 
 test('compilar: componentes y layouts viajan con las zonas y se comprueban', async () => {
@@ -171,7 +171,7 @@ test('compilar: componentes y layouts viajan con las zonas y se comprueban', asy
   assert.match(missing.problems[0]!.message, /templates\/componentes\/nada\.html/);
 
   const dynamic = await compileCustomization([{ path: 'templates/footer.html', content: '{% incluir cual %}' }]);
-  assert.ok(!dynamic.ok && /comillas/.test(dynamic.problems[0]!.message));
+  assert.ok(!dynamic.ok && dynamic.problems.some((p) => /comillas/.test(p.message)));
 
   const loop = await compileCustomization([
     { path: 'templates/componentes/a.html', content: '{% incluir "b" %}' },

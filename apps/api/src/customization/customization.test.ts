@@ -11,7 +11,7 @@ import { ForumService } from '../forum/forum.service';
 import { CustomizationController } from './customization.controller';
 import { checkContent, CustomizationService } from './customization.service';
 import { DEFAULT_FILES } from './defaults';
-import { PAGE_TEMPLATE_DEFAULTS, PAGE_TEMPLATES, pageTemplatePath } from './page-templates';
+import { ORIGINAL_PATHS, PAGE_TEMPLATE_DEFAULTS } from './page-templates';
 import { createFileSchema, importSchema } from './schemas';
 
 loadRootEnv();
@@ -140,10 +140,10 @@ test('personalización, servicio: estructura inicial, guardar, conflicto, histor
 
   await assert.rejects(service.list(member), ForbiddenException);
   const listing = await service.list(admin);
-  const expected = [...DEFAULT_FILES.map((f) => f.path), ...PAGE_TEMPLATES.map(pageTemplatePath)].sort();
+  const expected = [...DEFAULT_FILES.map((f) => f.path), ...ORIGINAL_PATHS].sort();
   assert.deepEqual(listing.files.map((f) => f.path).sort(), expected);
   assert.equal(listing.usage.files, expected.length);
-  assert.deepEqual(listing.originals, PAGE_TEMPLATES.map(pageTemplatePath));
+  assert.deepEqual(listing.originals, ORIGINAL_PATHS);
   // La segunda vez no duplica nada.
   assert.equal((await service.list(admin)).files.length, expected.length);
 
@@ -191,14 +191,14 @@ test('personalización, servicio: exportar e importar sin borrar nada; aislado p
 
   const exported = await one.service.exportAll(one.admin);
   assert.equal(exported.format, 'goblins-customization');
-  assert.equal(exported.files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length);
+  assert.equal(exported.files.length, DEFAULT_FILES.length + ORIGINAL_PATHS.length);
 
   const files = exported.files.map((f) => (f.path === 'styles/custom.css' ? { ...f, content: 'body{color:red}' } : f));
   files.push({ path: 'pages/nueva.md', content: '# Hola' });
   const report = await two.service.importFiles(two.admin, files);
-  assert.deepEqual(report, { created: 1, updated: 1, unchanged: DEFAULT_FILES.length + PAGE_TEMPLATES.length - 1, errors: [] });
-  assert.equal((await two.service.list(two.admin)).files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length + 1);
-  assert.equal((await one.service.list(one.admin)).files.length, DEFAULT_FILES.length + PAGE_TEMPLATES.length, 'la otra comunidad no cambia');
+  assert.deepEqual(report, { created: 1, updated: 1, unchanged: DEFAULT_FILES.length + ORIGINAL_PATHS.length - 1, errors: [] });
+  assert.equal((await two.service.list(two.admin)).files.length, DEFAULT_FILES.length + ORIGINAL_PATHS.length + 1);
+  assert.equal((await one.service.list(one.admin)).files.length, DEFAULT_FILES.length + ORIGINAL_PATHS.length, 'la otra comunidad no cambia');
 
   // Un id de otra comunidad no existe para esta.
   const foreign = (await one.service.list(one.admin)).files[0]!;

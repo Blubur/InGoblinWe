@@ -102,8 +102,13 @@ export interface PartReference {
 }
 
 /** Componentes y layouts que usa una plantilla, con su línea (para comprobarlos al publicar). */
-export function templateReferences(source: string): PartReference[] {
+export function templateReferences(template: string): PartReference[] {
   const references: PartReference[] = [];
+  // Lo de dentro de los comentarios (y de raw) no cuenta; se blanquea conservando los saltos de línea.
+  const source = template.replace(
+    /\{%-?\s*(comentario|comment|raw)\s*-?%\}[\s\S]*?\{%-?\s*(fincomentario|endcomment|endraw)\s*-?%\}/g,
+    (block) => block.replace(/[^\n]/g, ' '),
+  );
   const pattern = /\{%-?\s*(incluir|extender|include|render|layout)\s+(?:(["'])([^"']*)\2|(\S+))/g;
   for (const match of source.matchAll(pattern)) {
     const [, tag, , quoted, bare] = match;
