@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   api,
   type CompileProblem,
@@ -59,6 +59,9 @@ export function CustomizationPanel() {
   const [showHistory, setShowHistory] = useState(false);
   const [autosave, setAutosave] = useState(false);
   const [showVariables, setShowVariables] = useState(false);
+  /** En pantallas estrechas el explorador se pliega; se abre solo mientras no hay archivo abierto. */
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [openFolders, setOpenFolders] = useState<string[]>(['styles']);
   const [insert, setInsert] = useState<{ text: string; id: number } | undefined>();
   const importInput = useRef<HTMLInputElement>(null);
 
@@ -102,6 +105,9 @@ export function CustomizationPanel() {
   async function openFile(summary: CustomizationFileSummary) {
     setActiveId(summary.id);
     setShowHistory(false);
+    setExplorerOpen(false);
+    const folder = summary.path.split('/')[0]!;
+    setOpenFolders((current) => (current.includes(folder) ? current : [...current, folder]));
     if (tabs.some((tab) => tab.file.id === summary.id)) return;
     const result = await api<{ file: CustomizationFile }>(`/customization/files/${summary.id}`);
     if (!result.ok) return setError(result.message);
@@ -266,69 +272,72 @@ export function CustomizationPanel() {
   return (
     <>
       <h2 className="page-title">Personalización</h2>
-      <p className="muted">
-        Archivos de la comunidad: estilos (CSS y SCSS), JavaScript, plantillas HTML, páginas propias y configuración. Cada
-        guardado queda en el historial. Los cambios guardados no se ven en el foro hasta que pulsas «Publicar»; con «Vista
-        previa» los ves antes solo tú. Nada de esto se aplica a Administración.
+      <p className="muted small-text">
+        Lo que guardas aquí no se ve en el foro hasta que pulsas «Publicar»; con «Vista previa» lo ves antes solo tú.
+        Nada de esto se aplica a Administración.
       </p>
-      <details className="muted small-text custom-help">
-        <summary>¿Qué hace cada archivo?</summary>
-        <ul>
-          <li>
-            <code>styles/main.scss</code> se compila a CSS (puede traer otros con <code>@use</code>); los <code>.css</code> de
-            styles/ van detrás, <code>custom.css</code> el último.
-          </li>
-          <li>
-            <code>scripts/*.js</code> se ejecutan en las páginas del foro, cada uno por separado (<code>custom.js</code> el
-            último). El evento <code>goblins:navegacion</code> avisa de cada cambio de página.
-          </li>
-          <li>
-            <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (encima de la portada) y{' '}
-            <code>sidebar.html</code> (barra lateral) son zonas HTML. Los comentarios no se publican.
-          </li>
-          <li>
-            <code>templates/portada.html</code>, <code>foro.html</code>, <code>tema.html</code> y <code>mensaje.html</code>{' '}
-            (cada mensaje de un tema) son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
-            botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
-          </li>
-          <li>
-            <code>pages/nombre.html</code> o <code>.md</code> se abre en <code>/p/nombre</code>; el título sale del primer
-            encabezado.
-          </li>
-          <li>
-            Las zonas y las páginas son <strong>plantillas</strong>: <code>{'{{ comunidad.nombre }}'}</code>,{' '}
-            <code>{'{% si usuario.es_admin %}…{% finsi %}'}</code>, <code>{'{% para tema en ultimos_temas %}…{% finpara %}'}</code>.
-            El botón «Variables» del editor las explica y las inserta; ahí también creas tus variables propias.
-          </li>
-          <li>
-            <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
-            bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna).
-          </li>
-        </ul>
-      </details>
       <PublishBar
         unsaved={tabs.filter(isDirty).map((t) => t.file.path)}
         onOpenFile={(path) => {
           const file = listing.files.find((f) => f.path === path);
           if (file) void openFile(file);
         }}
+        more={
+          <>
+            <div className="row-actions">
+              <button type="button" className="secondary small" onClick={() => void exportAll()}>
+                Exportar todo
+              </button>
+              <button type="button" className="secondary small" onClick={() => importInput.current?.click()}>
+                Importar…
+              </button>
+              <label className="inline-check">
+                <input type="checkbox" checked={autosave} onChange={(e) => toggleAutosave(e.target.checked)} /> Guardar automáticamente
+              </label>
+            </div>
+            <p className="muted small-text">
+              {listing.usage.files}/{listing.limits.maxFiles} archivos · {Math.round(listing.usage.chars / 1000)} de{' '}
+              {listing.limits.maxTotalChars / 1000} mil caracteres
+            </p>
+            <details className="small-text custom-help">
+              <summary>¿Qué hace cada archivo?</summary>
+              <ul>
+                <li>
+                  <code>styles/main.scss</code> se compila a CSS (puede traer otros con <code>@use</code>); los <code>.css</code> de
+                  styles/ van detrás, <code>custom.css</code> el último.
+                </li>
+                <li>
+                  <code>scripts/*.js</code> se ejecutan en las páginas del foro, cada uno por separado (<code>custom.js</code> el
+                  último). El evento <code>goblins:navegacion</code> avisa de cada cambio de página.
+                </li>
+                <li>
+                  <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (encima de la portada) y{' '}
+                  <code>sidebar.html</code> (barra lateral) son zonas HTML. Los comentarios no se publican.
+                </li>
+                <li>
+                  <code>templates/portada.html</code>, <code>foro.html</code>, <code>tema.html</code> y <code>mensaje.html</code>{' '}
+                  (cada mensaje de un tema) son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
+                  botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
+                </li>
+                <li>
+                  <code>pages/nombre.html</code> o <code>.md</code> se abre en <code>/p/nombre</code>; el título sale del primer
+                  encabezado.
+                </li>
+                <li>
+                  Las zonas y las páginas son <strong>plantillas</strong>: <code>{'{{ comunidad.nombre }}'}</code>,{' '}
+                  <code>{'{% si usuario.es_admin %}…{% finsi %}'}</code>, <code>{'{% para tema en ultimos_temas %}…{% finpara %}'}</code>.
+                  El botón «Variables» del editor las explica y las inserta; ahí también creas tus variables propias.
+                </li>
+                <li>
+                  <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
+                  bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna).
+                </li>
+              </ul>
+            </details>
+          </>
+        }
       />
-      <div className="row-actions">
-        <button type="button" className="secondary small" onClick={() => void exportAll()}>
-          Exportar todo
-        </button>
-        <button type="button" className="secondary small" onClick={() => importInput.current?.click()}>
-          Importar…
-        </button>
-        <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e)} />
-        <label className="inline-check">
-          <input type="checkbox" checked={autosave} onChange={(e) => toggleAutosave(e.target.checked)} /> Guardar automáticamente
-        </label>
-        <span className="muted small-text">
-          {listing.usage.files}/{listing.limits.maxFiles} archivos · {Math.round(listing.usage.chars / 1000)} de{' '}
-          {listing.limits.maxTotalChars / 1000} mil caracteres
-        </span>
-      </div>
+      <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e)} />
       {error && (
         <p className="error">
           {error}{' '}
@@ -340,41 +349,72 @@ export function CustomizationPanel() {
       {notice && <p className="success">{notice}</p>}
 
       <div className="custom-layout">
-        <nav className="card file-explorer" aria-label="Archivos">
-          {FOLDERS.map((folder) => (
-            <section key={folder.name}>
-              <header className="folder-head">
-                <strong title={`${folder.name}/`}>{folder.label}</strong>
-                <button type="button" className="link-button" title={`Nuevo archivo en ${folder.name}/`} onClick={() => void createFile(folder.name)}>
-                  + nuevo
-                </button>
-              </header>
-              <ul>
-                {(byFolder.get(folder.name) ?? []).map((file) => {
-                  const tab = tabs.find((t) => t.file.id === file.id);
-                  return (
-                    <li key={file.id} className={file.id === activeId ? 'file-row active' : 'file-row'}>
-                      <button type="button" className="link-button file-name" title={file.path} onClick={() => void openFile(file)}>
-                        {file.path.slice(folder.name.length + 1)}
-                        {tab && isDirty(tab) ? ' •' : ''}
-                      </button>
-                      <span className="file-actions">
-                        <button type="button" className="link-button" title="Renombrar o mover" onClick={() => void moveFile(file)}>
-                          mover
-                        </button>
-                        <button type="button" className="link-button" title="Duplicar" onClick={() => void duplicateFile(file)}>
-                          copiar
-                        </button>
-                        <button type="button" className="link-button" title="Borrar" onClick={() => void deleteFile(file)}>
-                          borrar
-                        </button>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
+        <nav className={explorerOpen ? 'card file-explorer open' : 'card file-explorer'} aria-label="Archivos">
+          <button type="button" className="explorer-toggle" aria-expanded={explorerOpen} onClick={() => setExplorerOpen(!explorerOpen)}>
+            <span>Archivos</span>
+            <code>{active ? active.file.path : 'elige uno'}</code>
+            <span aria-hidden="true">{explorerOpen ? '▴' : '▾'}</span>
+          </button>
+          <div className="explorer-body">
+            {FOLDERS.map((folder) => {
+              const files = byFolder.get(folder.name) ?? [];
+              return (
+                <details
+                  key={folder.name}
+                  className="folder"
+                  open={openFolders.includes(folder.name)}
+                  onToggle={(event) => {
+                    const isOpen = (event.currentTarget as HTMLDetailsElement).open;
+                    setOpenFolders((current) =>
+                      isOpen ? (current.includes(folder.name) ? current : [...current, folder.name]) : current.filter((f) => f !== folder.name),
+                    );
+                  }}
+                >
+                  <summary className="folder-head">
+                    <strong title={`${folder.name}/`}>{folder.label}</strong>
+                    <span className="muted folder-count">{files.length}</span>
+                    <button
+                      type="button"
+                      className="link-button folder-new"
+                      title={`Nuevo archivo en ${folder.name}/`}
+                      aria-label={`Nuevo archivo en ${folder.name}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void createFile(folder.name);
+                      }}
+                    >
+                      +
+                    </button>
+                  </summary>
+                  <ul>
+                    {files.map((file) => {
+                      const tab = tabs.find((t) => t.file.id === file.id);
+                      return (
+                        <li key={file.id} className={file.id === activeId ? 'file-row active' : 'file-row'}>
+                          <button type="button" className="link-button file-name" title={file.path} onClick={() => void openFile(file)}>
+                            {file.path.slice(folder.name.length + 1)}
+                            {tab && isDirty(tab) ? ' •' : ''}
+                          </button>
+                          <span className="file-actions">
+                            <button type="button" className="link-button" title="Renombrar o mover" aria-label={`Renombrar o mover ${file.path}`} onClick={() => void moveFile(file)}>
+                              ✎
+                            </button>
+                            <button type="button" className="link-button" title="Duplicar" aria-label={`Duplicar ${file.path}`} onClick={() => void duplicateFile(file)}>
+                              ⧉
+                            </button>
+                            <button type="button" className="link-button" title="Borrar" aria-label={`Borrar ${file.path}`} onClick={() => void deleteFile(file)}>
+                              ×
+                            </button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                    {files.length === 0 && <li className="muted small-text">Vacía</li>}
+                  </ul>
+                </details>
+              );
+            })}
+          </div>
         </nav>
 
         <section className="editor-area">
@@ -395,7 +435,7 @@ export function CustomizationPanel() {
           )}
           {!active ? (
             <div className="card">
-              <p className="notice">Elige un archivo a la izquierda para editarlo.</p>
+              <p className="notice">Elige un archivo en «Archivos» para editarlo.</p>
             </div>
           ) : (
             <div className="card editor-card">
@@ -567,7 +607,7 @@ type BuildResponse = { ok: true; site: SiteCustomization } | { ok: false; proble
  * Comprobar, ver la vista previa y publicar. Los errores (SCSS, JS, JSON) salen con su archivo y
  * línea, y se pueden abrir con un clic. Debajo, las publicaciones anteriores para volver a una.
  */
-function PublishBar({ unsaved, onOpenFile }: { unsaved: string[]; onOpenFile: (path: string) => void }) {
+function PublishBar({ unsaved, onOpenFile, more }: { unsaved: string[]; onOpenFile: (path: string) => void; more?: ReactNode }) {
   const [problems, setProblems] = useState<CompileProblem[]>([]);
   const [status, setStatus] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -653,6 +693,12 @@ function PublishBar({ unsaved, onOpenFile }: { unsaved: string[]; onOpenFile: (p
           <button type="button" className="link-button small-text" onClick={() => setShowHistory(!showHistory)}>
             {showHistory ? 'Ocultar publicaciones' : `Publicaciones (${publications.length})`}
           </button>
+        )}
+        {more && (
+          <details className="more-menu">
+            <summary className="secondary small">Más</summary>
+            <div className="more-panel">{more}</div>
+          </details>
         )}
       </div>
       {status && <p className="success">{status}</p>}
