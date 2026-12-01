@@ -9,6 +9,9 @@ import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
 import { api, type SiteCustomization } from '../lib/api';
 
 const PREVIEW_KEY = 'goblins:vista-previa';
+/** Entorno que se previsualiza (id) y si se mira como miembro. */
+const PREVIEW_ENV_KEY = 'goblins:vista-previa-entorno';
+const PREVIEW_AS_KEY = 'goblins:vista-previa-como';
 const LIB_ID = 'goblins-custom-library';
 const CSS_ID = 'goblins-custom-css';
 
@@ -62,6 +65,18 @@ export interface SiteState {
   site: SiteCustomization | null | undefined;
   preview: boolean;
   problems: { file: string; line?: number; message: string }[];
+  /** Vista previa «como miembro»: las plantillas ven a quien mira como un miembro normal. */
+  asMember?: boolean;
+  /** Nombre del entorno que se previsualiza. */
+  environmentName?: string;
+}
+
+function readSession(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 /** ¿Está activa la vista previa en esta pestaña? (la abre el panel con ?vista-previa=1). */
@@ -74,6 +89,11 @@ export function previewActive(isAdmin: boolean): boolean {
   }
 }
 
+/** Entorno que se está previsualizando (id), si la vista previa lo indica. */
+export function previewEnvironment(): string | null {
+  return readSession(PREVIEW_ENV_KEY);
+}
+
 /**
  * Carga la personalización publicada (o la vista previa, para un administrador que la abrió desde
  * el panel). enabled: cuando ya se sabe quién es (sesión cargada).
@@ -84,7 +104,15 @@ export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteSt
   useEffect(() => {
     if (!enabled) return;
     try {
-      if (new URLSearchParams(window.location.search).has('vista-previa')) window.sessionStorage.setItem(PREVIEW_KEY, '1');
+      const query = new URLSearchParams(window.location.search);
+      if (query.has('vista-previa')) {
+        window.sessionStorage.setItem(PREVIEW_KEY, '1');
+        const environment = query.get('entorno');
+        if (environment && /^[0-9a-f-]{36}$/i.test(environment)) window.sessionStorage.setItem(PREVIEW_ENV_KEY, environment);
+        else window.sessionStorage.removeItem(PREVIEW_ENV_KEY);
+        if (query.get('como') === 'miembro') window.sessionStorage.setItem(PREVIEW_AS_KEY, 'miembro');
+        else window.sessionStorage.removeItem(PREVIEW_AS_KEY);
+      }
     } catch {
       // Sin almacenamiento de sesión: sin vista previa.
     }
@@ -92,12 +120,20 @@ export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteSt
     let cancelled = false;
     (async () => {
       if (wantsPreview) {
-        const result = await api<
-          { ok: true; site: SiteCustomization } | { ok: false; problems: { file: string; line?: number; message: string }[] }
-        >('/customization/preview');
+        const environment = readSession(PREVIEW_ENV_KEY);
+        const asMember = readSession(PREVIEW_AS_KEY) === 'miembro';
+        const [result, environments] = await Promise.all([
+          api<{ ok: true; site: SiteCustomization } | { ok: false; problems: { file: string; line?: number; message: string }[] }>(
+            `/customization/preview${environment ? `?entorno=${environment}` : ''}`,
+          ),
+          api<{ environments: { id: string; name: string; isMain: boolean }[] }>('/customization/environments'),
+        ]);
         if (cancelled || !result.ok) return;
-        if (result.data.ok) setState({ site: result.data.site, preview: true, problems: [] });
-        else setState({ site: null, preview: true, problems: result.data.problems });
+        const environmentName = environments.ok
+          ? environments.data.environments.find((e) => (environment ? e.id === environment : e.isMain))?.name
+          : undefined;
+        if (result.data.ok) setState({ site: result.data.site, preview: true, problems: [], asMember, environmentName });
+        else setState({ site: null, preview: true, problems: result.data.problems, asMember, environmentName });
         return;
       }
       const result = await api<{ site: SiteCustomization | null }>('/customization/published');
@@ -407,6 +443,8 @@ export function CommunityCustomization({
   site,
   preview,
   problems,
+  asMember,
+  environmentName,
   viewer,
 }: SiteState & { viewer?: { id: string; nombre: string; es_admin: boolean } }) {
   const pathname = usePathname();
@@ -473,7 +511,15 @@ export function CommunityCustomization({
   if (!preview || inAdmin) return null;
   return (
     <div className="preview-banner" role="status">
-      <strong>Vista previa</strong> de la personalización sin publicar.
+      <strong>Vista previa</strong>
+      {environmentName ? <> de «{environmentName}»</> : ' de la personalización'} sin publicar
+      {asMember ? (
+        <span title="Las plantillas ven usuario.es_admin = falso y el menú no lleva Administración. Los foros y temas que ves siguen siendo los tuyos.">
+          {' '}
+          · <strong>como miembro</strong>
+        </span>
+      ) : null}
+      .
       {problems.length > 0 && <span className="error"> Hay errores: {problems.map((p) => `${p.file}${p.line ? `:${p.line}` : ''} ${p.message}`).join(' · ')}</span>}
       <button
         type="button"
@@ -481,11 +527,15 @@ export function CommunityCustomization({
         onClick={() => {
           try {
             window.sessionStorage.removeItem(PREVIEW_KEY);
+            window.sessionStorage.removeItem(PREVIEW_ENV_KEY);
+            window.sessionStorage.removeItem(PREVIEW_AS_KEY);
           } catch {
             // Nada que limpiar.
           }
           const url = new URL(window.location.href);
           url.searchParams.delete('vista-previa');
+          url.searchParams.delete('entorno');
+          url.searchParams.delete('como');
           window.location.assign(url.toString());
         }}
       >

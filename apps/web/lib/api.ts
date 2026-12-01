@@ -282,6 +282,8 @@ export interface SiteCustomization {
 export interface CustomizationPublication {
   id: string;
   library: string;
+  /** Entorno del que salió (null si ya no existe). */
+  environmentName: string | null;
   isActive: boolean;
   cssSize: number;
   jsSize: number;
@@ -295,7 +297,18 @@ export interface CompileProblem {
   message: string;
 }
 
+/** Entorno de pruebas: un juego completo de archivos («Principal» y los que se creen). */
+export interface CustomizationEnvironment {
+  id: string;
+  name: string;
+  isMain: boolean;
+  files: number;
+  createdAt: string;
+}
+
 export interface CustomizationListing {
+  /** Entorno cuyos archivos se listan. */
+  environment: CustomizationEnvironment;
   files: CustomizationFileSummary[];
   /** Rutas con versión original (plantillas de página): se pueden devolver a ella. */
   originals: string[];

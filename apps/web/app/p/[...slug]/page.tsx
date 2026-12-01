@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { previewActive, TemplateHtml } from '../../../components/CommunityCustomization';
+import { previewActive, previewEnvironment, TemplateHtml } from '../../../components/CommunityCustomization';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api } from '../../../lib/api';
 
@@ -24,7 +24,11 @@ function PageView({ name, session }: { name: string; session: Session }) {
     setError(undefined);
     const preview = previewActive(session.role === 'admin');
     const query = new URLSearchParams({ nombre: name });
-    if (preview) query.set('vista-previa', '1');
+    if (preview) {
+      query.set('vista-previa', '1');
+      const environment = previewEnvironment();
+      if (environment) query.set('entorno', environment);
+    }
     void api<{ page: { title: string; html: string } }>(`/customization/page?${query.toString()}`).then((result) => {
       if (cancelled) return;
       if (result.ok) {

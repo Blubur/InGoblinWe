@@ -35,3 +35,20 @@ export const pageSlugSchema = z
   .string()
   .max(200)
   .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, 'Nombre de página no válido');
+
+/** Entorno de pruebas: nombre (1-60) y, al crearlo, de cuál se copia (por defecto, el principal). */
+const environmentName = z
+  .string()
+  .trim()
+  .min(1, 'El nombre es obligatorio')
+  .max(60, 'Máximo 60 caracteres');
+
+export const createEnvironmentSchema = z.object({
+  name: environmentName,
+  copyFrom: z.uuid({ message: 'Entorno de origen no válido' }).optional(),
+});
+
+export const renameEnvironmentSchema = z.object({ name: environmentName });
+
+/** ?entorno=<id> en las rutas de archivos, vista previa y publicar (sin él, el principal). */
+export const environmentQuerySchema = z.uuid({ message: 'Entorno no válido' }).optional();

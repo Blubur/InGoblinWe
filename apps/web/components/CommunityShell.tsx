@@ -123,7 +123,14 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
   const pathname = usePathname();
   const custom = useSiteCustomization(Boolean(session && communityName), session?.role === 'admin');
-  const templateData = useTemplateContext(custom.site);
+  const rawTemplateData = useTemplateContext(custom.site);
+  // Vista previa «como miembro»: las plantillas ven a quien mira como un miembro normal.
+  const asMember = Boolean(custom.preview && custom.asMember);
+  const templateData = useMemo(() => {
+    if (!asMember || !rawTemplateData) return rawTemplateData;
+    const usuario = (rawTemplateData.usuario ?? {}) as Record<string, unknown>;
+    return { ...rawTemplateData, usuario: { ...usuario, es_admin: false } };
+  }, [rawTemplateData, asMember]);
   // Las zonas de la comunidad no se muestran en Administración.
   const zones = isAdminPath(pathname) ? NO_TEMPLATES : (custom.site?.zones ?? NO_TEMPLATES);
   // El mismo objeto mientras no cambie la personalización: si no, cada aviso nuevo repintaría las
@@ -194,7 +201,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
   ];
-  if (session.role === 'admin') nav.push({ href: '/admin', label: 'Administración' });
+  if (session.role === 'admin' && !asMember) nav.push({ href: '/admin', label: 'Administración' });
   const quick: NavItem[] = [
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
     { href: '/mensajes', label: 'Mensajes', icon: 'mail', badge: unreadMessages },
@@ -218,7 +225,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     <TemplateDataProvider
       value={{
         data: templateData,
-        isAdmin: session.role === 'admin',
+        isAdmin: session.role === 'admin' && !asMember,
         templates,
       }}
     >
@@ -236,7 +243,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     >
       <CommunityCustomization
         {...custom}
-        viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' }}
+        viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
       />
       <HtmlZone html={zones.header} zone="header" />
       {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}

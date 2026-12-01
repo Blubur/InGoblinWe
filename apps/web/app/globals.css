@@ -2638,3 +2638,24 @@ button.usercard-button:active:not(:disabled) {
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Personalización: entornos de pruebas ---------- */
+
+.environment-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.environment-bar label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.environment-bar select {
+  min-width: 180px;
+}

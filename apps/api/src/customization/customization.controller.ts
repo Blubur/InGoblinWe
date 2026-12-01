@@ -4,33 +4,72 @@ import { parse } from '../common/parse';
 import { requireViewer } from '../forum/forum.controller';
 import { idSchema } from '../forum/schemas';
 import { CustomizationService } from './customization.service';
-import { createFileSchema, importSchema, moveFileSchema, pageSlugSchema, saveFileSchema, versionSchema } from './schemas';
+import {
+  createEnvironmentSchema,
+  createFileSchema,
+  environmentQuerySchema,
+  importSchema,
+  moveFileSchema,
+  pageSlugSchema,
+  renameEnvironmentSchema,
+  saveFileSchema,
+  versionSchema,
+} from './schemas';
 
 /** Personalización de la comunidad (archivos e historial). Solo administradores de la comunidad. */
 @Controller('customization')
 export class CustomizationController {
   constructor(@Inject(CustomizationService) private readonly service: CustomizationService) {}
 
+  // ---------- Entornos de pruebas ----------
+
+  @Get('environments')
+  async environments(@Req() req: AuthRequest) {
+    return { environments: await this.service.environments(requireViewer(req)) };
+  }
+
+  @Post('environments')
+  async createEnvironment(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { environment: await this.service.createEnvironment(viewer, parse(createEnvironmentSchema, body)) };
+  }
+
+  @Patch('environments/:id')
+  async renameEnvironment(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { environment: await this.service.renameEnvironment(viewer, parse(idSchema, id), parse(renameEnvironmentSchema, body).name) };
+  }
+
+  @Delete('environments/:id')
+  @HttpCode(204)
+  async deleteEnvironment(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.service.deleteEnvironment(requireViewer(req), parse(idSchema, id));
+  }
+
+  // ---------- Archivos (?entorno=<id>; sin él, el principal) ----------
+
   @Get('files')
-  async list(@Req() req: AuthRequest) {
-    return this.service.list(requireViewer(req));
+  async list(@Req() req: AuthRequest, @Query('entorno') environment: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.list(viewer, parse(environmentQuerySchema, environment));
   }
 
   @Post('files')
-  async create(@Req() req: AuthRequest, @Body() body: unknown) {
+  async create(@Req() req: AuthRequest, @Body() body: unknown, @Query('entorno') environment: unknown) {
     const viewer = requireViewer(req);
-    return { file: await this.service.create(viewer, parse(createFileSchema, body)) };
+    return { file: await this.service.create(viewer, parse(createFileSchema, body), parse(environmentQuerySchema, environment)) };
   }
 
   @Get('export')
-  async exportAll(@Req() req: AuthRequest) {
-    return this.service.exportAll(requireViewer(req));
+  async exportAll(@Req() req: AuthRequest, @Query('entorno') environment: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.exportAll(viewer, parse(environmentQuerySchema, environment));
   }
 
   @Post('import')
-  async importFiles(@Req() req: AuthRequest, @Body() body: unknown) {
+  async importFiles(@Req() req: AuthRequest, @Body() body: unknown, @Query('entorno') environment: unknown) {
     const viewer = requireViewer(req);
-    return this.service.importFiles(viewer, parse(importSchema, body).files);
+    return this.service.importFiles(viewer, parse(importSchema, body).files, parse(environmentQuerySchema, environment));
   }
 
   /** Lo publicado, para las páginas del foro (cualquier miembro). */
@@ -54,9 +93,16 @@ export class CustomizationController {
    * vista-previa=1, la de los archivos sin publicar (solo administradores).
    */
   @Get('page')
-  async page(@Req() req: AuthRequest, @Query('nombre') name: unknown, @Query('vista-previa') preview: unknown) {
+  async page(
+    @Req() req: AuthRequest,
+    @Query('nombre') name: unknown,
+    @Query('vista-previa') preview: unknown,
+    @Query('entorno') environment: unknown,
+  ) {
     const viewer = requireViewer(req);
-    return { page: await this.service.page(viewer, parse(pageSlugSchema, name), preview === '1') };
+    return {
+      page: await this.service.page(viewer, parse(pageSlugSchema, name), preview === '1', parse(environmentQuerySchema, environment)),
+    };
   }
 
   /** Variables integradas de las plantillas, con los datos que puede ver quien pregunta. */
@@ -70,13 +116,15 @@ export class CustomizationController {
 
   /** Compilar sin publicar: errores o el resultado para la vista previa. */
   @Get('preview')
-  async preview(@Req() req: AuthRequest) {
-    return this.service.preview(requireViewer(req));
+  async preview(@Req() req: AuthRequest, @Query('entorno') environment: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.preview(viewer, parse(environmentQuerySchema, environment));
   }
 
   @Post('publish')
-  async publish(@Req() req: AuthRequest) {
-    return this.service.publish(requireViewer(req));
+  async publish(@Req() req: AuthRequest, @Query('entorno') environment: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.publish(viewer, parse(environmentQuerySchema, environment));
   }
 
   @Post('unpublish')

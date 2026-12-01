@@ -1,5 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
+  createCustomizationEnvironment,
+  deleteCustomizationEnvironment,
+  findCustomizationEnvironment,
+  listCustomizationEnvironments,
+  renameCustomizationEnvironment,
+  MAX_ENVIRONMENTS,
+  type CustomizationEnvironment,
+  type EnvironmentResult,
   createCustomizationFile,
   CUSTOMIZATION_LIMITS,
   customizationUsage,
@@ -121,6 +129,8 @@ function parseScripts(js: string): CompiledScript[] {
 }
 
 export interface FileListing {
+  /** Entorno cuyos archivos se listan. */
+  environment: CustomizationEnvironment;
   files: CustomizationFileSummary[];
   /** Rutas que tienen versión original (se pueden devolver a ella). */
   originals: string[];
@@ -142,6 +152,25 @@ export function checkContent(path: string, content: string): FileProblem[] {
     const position = /position (\d+)/.exec(message);
     const line = position ? content.slice(0, Number(position[1])).split('\n').length : undefined;
     return [{ line, message: `JSON no válido: ${message}` }];
+  }
+}
+
+function environmentFail(reason: Exclude<EnvironmentResult, { ok: true }>['reason']): never {
+  switch (reason) {
+    case 'not_found':
+      throw new NotFoundException('Ese entorno no existe');
+    case 'duplicate':
+      throw new ConflictException('Ya hay un entorno con ese nombre');
+    case 'main':
+      throw new BadRequestException('El entorno principal no se puede borrar');
+    case 'too_many':
+      throw new BadRequestException(
+        `No caben más: como mucho ${MAX_ENVIRONMENTS} entornos y ${CUSTOMIZATION_LIMITS.maxFiles} archivos entre todos. Borra algún entorno que ya no uses.`,
+      );
+    case 'too_large':
+      throw new BadRequestException(
+        `No cabe: entre todos los entornos, como mucho ${CUSTOMIZATION_LIMITS.maxTotalChars / 1_000_000} millones de caracteres.`,
+      );
   }
 }
 
@@ -182,6 +211,50 @@ export class CustomizationService {
     if (!viewer.isAdmin) throw new ForbiddenException('Solo los administradores personalizan la comunidad');
   }
 
+  /** El entorno pedido (debe ser de esta comunidad) o el principal. */
+  private async environment(viewer: Viewer, id?: string): Promise<CustomizationEnvironment> {
+    if (!id) {
+      const all = await listCustomizationEnvironments(this.pool, viewer.communityId);
+      return all.find((environment) => environment.isMain)!;
+    }
+    const found = await findCustomizationEnvironment(this.pool, viewer.communityId, id);
+    if (!found) throw new NotFoundException('Ese entorno no existe');
+    return found;
+  }
+
+  // ---------- Entornos de pruebas ----------
+
+  async environments(viewer: Viewer): Promise<CustomizationEnvironment[]> {
+    this.requireAdmin(viewer);
+    return listCustomizationEnvironments(this.pool, viewer.communityId);
+  }
+
+  /** Entorno nuevo, copia de otro (por defecto, del principal). */
+  async createEnvironment(viewer: Viewer, input: { name: string; copyFrom?: string }): Promise<CustomizationEnvironment> {
+    this.requireAdmin(viewer);
+    const source = await this.environment(viewer, input.copyFrom);
+    const result = await createCustomizationEnvironment(this.pool, viewer.communityId, {
+      name: input.name,
+      copyFrom: source.id,
+      userId: viewer.userId,
+    });
+    if (!result.ok) environmentFail(result.reason);
+    return result.environment;
+  }
+
+  async renameEnvironment(viewer: Viewer, id: string, name: string): Promise<CustomizationEnvironment> {
+    this.requireAdmin(viewer);
+    const result = await renameCustomizationEnvironment(this.pool, viewer.communityId, id, name);
+    if (!result.ok) environmentFail(result.reason);
+    return result.environment;
+  }
+
+  async deleteEnvironment(viewer: Viewer, id: string): Promise<void> {
+    this.requireAdmin(viewer);
+    const result = await deleteCustomizationEnvironment(this.pool, viewer.communityId, id);
+    if (!result.ok) environmentFail(result.reason);
+  }
+
   private async requireFile(viewer: Viewer, id: string): Promise<CustomizationFile> {
     const file = await findCustomizationFile(this.pool, viewer.communityId, id);
     if (!file) throw new NotFoundException('El archivo no existe');
@@ -193,9 +266,10 @@ export class CustomizationService {
    * originales que falten (páginas, componentes y layouts) (también en comunidades creadas antes de que existieran): si se borra
    * una, vuelve la original.
    */
-  async list(viewer: Viewer): Promise<FileListing> {
+  async list(viewer: Viewer, environmentId?: string): Promise<FileListing> {
     this.requireAdmin(viewer);
-    let files = await listCustomizationFiles(this.pool, viewer.communityId);
+    const environment = await this.environment(viewer, environmentId);
+    let files = await listCustomizationFiles(this.pool, viewer.communityId, environment.id);
     const missing: { path: string; content: string; note: string }[] = [];
     if (files.length === 0) missing.push(...DEFAULT_FILES.map((file) => ({ ...file, note: 'Estructura inicial' })));
     const present = new Set(files.map((file) => file.path.toLowerCase()));
@@ -203,10 +277,11 @@ export class CustomizationService {
       if (!present.has(path)) missing.push({ path, content, note: 'Plantilla original' });
     }
     for (const file of missing) {
-      await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId });
+      await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId, environmentId: environment.id });
     }
-    if (missing.length > 0) files = await listCustomizationFiles(this.pool, viewer.communityId);
+    if (missing.length > 0) files = await listCustomizationFiles(this.pool, viewer.communityId, environment.id);
     return {
+      environment,
       files,
       originals: ORIGINAL_PATHS,
       usage: await customizationUsage(this.pool, viewer.communityId),
@@ -235,9 +310,14 @@ export class CustomizationService {
     return { ...file, problems: checkContent(file.path, file.content) };
   }
 
-  async create(viewer: Viewer, input: { path: string; content?: string }): Promise<CustomizationFile & { problems: FileProblem[] }> {
+  async create(
+    viewer: Viewer,
+    input: { path: string; content?: string },
+    environmentId?: string,
+  ): Promise<CustomizationFile & { problems: FileProblem[] }> {
     this.requireAdmin(viewer);
-    const result = await createCustomizationFile(this.pool, viewer.communityId, { ...input, userId: viewer.userId });
+    const environment = await this.environment(viewer, environmentId);
+    const result = await createCustomizationFile(this.pool, viewer.communityId, { ...input, userId: viewer.userId, environmentId: environment.id });
     if (!result.ok) fail(result);
     return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
   }
@@ -269,6 +349,7 @@ export class CustomizationService {
       content: source.content,
       userId: viewer.userId,
       note: `Copia de ${source.path}`,
+      environmentId: source.environmentId,
     });
     if (!result.ok) fail(result);
     return result.file;
@@ -306,9 +387,17 @@ export class CustomizationService {
   }
 
   /** Todos los archivos, para descargarlos como copia o llevarlos a otra comunidad. */
-  async exportAll(viewer: Viewer): Promise<{ format: 'goblins-customization'; version: 1; files: { path: string; content: string }[] }> {
+  async exportAll(
+    viewer: Viewer,
+    environmentId?: string,
+  ): Promise<{ format: 'goblins-customization'; version: 1; files: { path: string; content: string }[] }> {
     this.requireAdmin(viewer);
-    return { format: 'goblins-customization', version: 1, files: await listCustomizationFilesWithContent(this.pool, viewer.communityId) };
+    const environment = await this.environment(viewer, environmentId);
+    return {
+      format: 'goblins-customization',
+      version: 1,
+      files: await listCustomizationFilesWithContent(this.pool, viewer.communityId, environment.id),
+    };
   }
 
   /**
@@ -318,10 +407,12 @@ export class CustomizationService {
   async importFiles(
     viewer: Viewer,
     files: { path: string; content: string }[],
+    environmentId?: string,
   ): Promise<{ created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] }> {
     this.requireAdmin(viewer);
+    const environment = await this.environment(viewer, environmentId);
     const existing = new Map(
-      (await listCustomizationFiles(this.pool, viewer.communityId)).map((file) => [file.path.toLowerCase(), file]),
+      (await listCustomizationFiles(this.pool, viewer.communityId, environment.id)).map((file) => [file.path.toLowerCase(), file]),
     );
     const report = { created: 0, updated: 0, unchanged: 0, errors: [] as { path: string; message: string }[] };
     for (const file of files) {
@@ -340,6 +431,7 @@ export class CustomizationService {
             ...file,
             userId: viewer.userId,
             note: 'Importado',
+            environmentId: environment.id,
           });
           if (!result.ok) fail(result);
           existing.set(file.path.toLowerCase(), result.file);
@@ -354,14 +446,15 @@ export class CustomizationService {
 
   // ---------- Compilar y publicar ----------
 
-  private async build(viewer: Viewer): Promise<ReturnType<typeof compileCustomization>> {
-    return compileCustomization(await listCustomizationFilesWithContent(this.pool, viewer.communityId));
+  private async build(viewer: Viewer, environmentId: string): Promise<ReturnType<typeof compileCustomization>> {
+    return compileCustomization(await listCustomizationFilesWithContent(this.pool, viewer.communityId, environmentId));
   }
 
-  /** Compila los archivos tal como están, sin publicar (para la vista previa y para ver errores). */
-  async preview(viewer: Viewer): Promise<BuildOutcome> {
+  /** Compila los archivos de un entorno tal como están, sin publicar (vista previa y errores). */
+  async preview(viewer: Viewer, environmentId?: string): Promise<BuildOutcome> {
     this.requireAdmin(viewer);
-    const result = await this.build(viewer);
+    const environment = await this.environment(viewer, environmentId);
+    const result = await this.build(viewer, environment.id);
     if (!result.ok) return result;
     return {
       ok: true,
@@ -379,10 +472,11 @@ export class CustomizationService {
     };
   }
 
-  /** Compila y, si no hay errores, publica: desde ese momento lo ven todas las páginas del foro. */
-  async publish(viewer: Viewer): Promise<BuildOutcome> {
+  /** Compila un entorno y, si no hay errores, lo publica: desde ese momento lo ven todas las páginas del foro. */
+  async publish(viewer: Viewer, environmentId?: string): Promise<BuildOutcome> {
     this.requireAdmin(viewer);
-    const result = await this.build(viewer);
+    const environment = await this.environment(viewer, environmentId);
+    const result = await this.build(viewer, environment.id);
     if (!result.ok) return result;
     const publication = await createCustomizationPublication(this.pool, viewer.communityId, {
       css: result.css,
@@ -393,6 +487,7 @@ export class CustomizationService {
       pages: result.pages,
       variables: result.variables,
       userId: viewer.userId,
+      environmentId: environment.id,
     });
     return {
       ok: true,
@@ -511,11 +606,12 @@ export class CustomizationService {
    * Una página propia (/p/<nombre>): la publicada, para cualquier miembro; con preview, la de los
    * archivos tal como están (solo administradores).
    */
-  async page(viewer: Viewer, slug: string, preview: boolean): Promise<PublishedPage> {
+  async page(viewer: Viewer, slug: string, preview: boolean, environmentId?: string): Promise<PublishedPage> {
     const name = slug.toLowerCase();
     if (preview) {
       this.requireAdmin(viewer);
-      const result = await this.build(viewer);
+      const environment = await this.environment(viewer, environmentId);
+      const result = await this.build(viewer, environment.id);
       if (!result.ok) {
         throw new BadRequestException(`La vista previa tiene errores: ${result.problems.map((p) => `${p.file} ${p.message}`).join(' · ')}`);
       }

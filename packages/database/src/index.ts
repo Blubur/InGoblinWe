@@ -202,6 +202,13 @@ export {
   deleteCustomizationFile,
   listCustomizationVersions,
   findCustomizationVersion,
+  ensureMainEnvironment,
+  listCustomizationEnvironments,
+  findCustomizationEnvironment,
+  createCustomizationEnvironment,
+  renameCustomizationEnvironment,
+  deleteCustomizationEnvironment,
+  MAX_ENVIRONMENTS,
   KEEP_PUBLICATIONS,
   createCustomizationPublication,
   findActiveCustomizationPublication,
@@ -218,6 +225,8 @@ export type {
   CustomizationPublication,
   CustomizationPublicationSummary,
   PublishedPage,
+  CustomizationEnvironment,
+  EnvironmentResult,
 } from './customization';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';

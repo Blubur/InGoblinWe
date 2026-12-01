@@ -9,6 +9,7 @@ import {
   type SiteCustomization,
   type CustomizationFile,
   type CustomizationFileSummary,
+  type CustomizationEnvironment,
   type CustomizationListing,
   type CustomizationVersion,
 } from '../lib/api';
@@ -96,6 +97,25 @@ function groupTemplates(files: CustomizationFileSummary[]): { title: string; ite
 }
 
 const AUTOSAVE_KEY = 'goblins-personalizacion:autoguardado';
+/** Entorno abierto en el panel (cada comunidad tiene su propio origen, así que no se mezclan). */
+const ENVIRONMENT_KEY = 'goblins-personalizacion:entorno';
+
+function storedEnvironment(): string | null {
+  try {
+    return window.localStorage.getItem(ENVIRONMENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeEnvironment(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(ENVIRONMENT_KEY, id);
+    else window.localStorage.removeItem(ENVIRONMENT_KEY);
+  } catch {
+    // Sin almacenamiento: se vuelve al principal en cada visita.
+  }
+}
 
 /** Un archivo abierto en una pestaña: lo guardado y lo que hay en el editor. */
 interface OpenFile {
@@ -136,20 +156,81 @@ export function CustomizationPanel() {
     if (tab) setExplorerTab(tab.folder);
   }, [activeFolder]);
 
+  const [environments, setEnvironments] = useState<CustomizationEnvironment[]>([]);
+  const loadEnvironments = useCallback(async () => {
+    const result = await api<{ environments: CustomizationEnvironment[] }>('/customization/environments');
+    if (result.ok) setEnvironments(result.data.environments);
+  }, []);
+
+  /** Carga los archivos del entorno guardado (si ya no existe, los del principal). */
   const reload = useCallback(async () => {
-    const result = await api<CustomizationListing>('/customization/files');
+    const stored = storedEnvironment();
+    let result = await api<CustomizationListing>(`/customization/files${stored ? `?entorno=${stored}` : ''}`);
+    if (!result.ok && stored && result.status === 404) {
+      storeEnvironment(null);
+      result = await api<CustomizationListing>('/customization/files');
+    }
     if (!result.ok) return setError(result.message);
     setListing(result.data);
   }, []);
 
   useEffect(() => {
     void reload();
+    void loadEnvironments();
     try {
       setAutosave(window.localStorage.getItem(AUTOSAVE_KEY) === '1');
     } catch {
       // Sin almacenamiento: el autoguardado empieza apagado.
     }
-  }, [reload]);
+  }, [reload, loadEnvironments]);
+
+  /** ?entorno=<id> del entorno abierto, para las llamadas que dependen de él. */
+  const envQuery = listing ? `?entorno=${listing.environment.id}` : '';
+
+  /** Cambia de entorno: cierra las pestañas (avisando si hay cambios sin guardar) y carga sus archivos. */
+  async function switchEnvironment(id: string) {
+    if (tabs.some(isDirty) && !window.confirm('Hay archivos con cambios sin guardar; se perderán al cambiar de entorno. ¿Seguir?')) return;
+    storeEnvironment(id);
+    setTabs([]);
+    setActiveId(undefined);
+    await reload();
+  }
+
+  async function createEnvironment() {
+    if (!listing) return;
+    const name = window.prompt(`Nombre del entorno nuevo (será una copia de «${listing.environment.name}»), por ejemplo «Navidad»:`);
+    if (!name?.trim()) return;
+    const result = await api<{ environment: CustomizationEnvironment }>('/customization/environments', {
+      method: 'POST',
+      body: { name: name.trim(), copyFrom: listing.environment.id },
+    });
+    if (!result.ok) return setError(result.message);
+    await loadEnvironments();
+    await switchEnvironment(result.data.environment.id);
+    flash(`Entorno «${result.data.environment.name}» creado: lo que cambies aquí no toca a los demás.`);
+  }
+
+  async function renameEnvironment() {
+    if (!listing) return;
+    const name = window.prompt('Nuevo nombre del entorno:', listing.environment.name);
+    if (!name?.trim() || name.trim() === listing.environment.name) return;
+    const result = await api(`/customization/environments/${listing.environment.id}`, { method: 'PATCH', body: { name: name.trim() } });
+    if (!result.ok) return setError(result.message);
+    await loadEnvironments();
+    await reload();
+  }
+
+  async function deleteEnvironment() {
+    if (!listing || listing.environment.isMain) return;
+    if (!window.confirm(`¿Borrar el entorno «${listing.environment.name}» con todos sus archivos e historial? Lo que ya esté publicado no cambia. No se puede deshacer.`)) return;
+    const result = await api(`/customization/environments/${listing.environment.id}`, { method: 'DELETE' });
+    if (!result.ok) return setError(result.message);
+    storeEnvironment(null);
+    setTabs([]);
+    setActiveId(undefined);
+    await loadEnvironments();
+    await reload();
+  }
 
   // Avisar antes de salir de la página con cambios sin guardar.
   useEffect(() => {
@@ -253,7 +334,7 @@ export function CustomizationPanel() {
               : 'extra.css o partes/botones.scss';
     const name = window.prompt(`Nombre del archivo nuevo en ${folder}/ (por ejemplo: ${example}):`);
     if (!name) return;
-    const result = await api<{ file: CustomizationFile }>('/customization/files', {
+    const result = await api<{ file: CustomizationFile }>(`/customization/files${envQuery}`, {
       method: 'POST',
       body: { path: `${folder}/${name.trim().replace(/^\/+/, '')}` },
     });
@@ -271,7 +352,7 @@ export function CustomizationPanel() {
     const response = await fetch('/goblins-base.css').catch(() => null);
     if (!response?.ok) return setError('No se pudo leer el CSS base de Goblins.');
     const content = `/* Copia del CSS base de Goblins (${new Date().toLocaleDateString('es-ES')}). Edítalo a tu gusto; para que no se\n   apliquen los dos, pon "cssBase": false en config/theme.json. */\n\n${await response.text()}`;
-    const result = await api<{ file: CustomizationFile }>('/customization/files', { method: 'POST', body: { path: 'styles/base.css', content } });
+    const result = await api<{ file: CustomizationFile }>(`/customization/files${envQuery}`, { method: 'POST', body: { path: 'styles/base.css', content } });
     if (!result.ok) return setError(result.message);
     await reload();
     setTabs((current) => [...current, { file: result.data.file, draft: result.data.file.content }]);
@@ -318,7 +399,7 @@ export function CustomizationPanel() {
   }
 
   async function exportAll() {
-    const result = await api<unknown>('/customization/export');
+    const result = await api<unknown>(`/customization/export${envQuery}`);
     if (!result.ok) return setError(result.message);
     const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
@@ -341,7 +422,7 @@ export function CustomizationPanel() {
     if (!Array.isArray(files)) return setError('Ese archivo no es una exportación de Goblins (no tiene «files»).');
     if (!window.confirm(`Importar ${files.length} archivos. Los que ya existen se guardarán como versión nueva; no se borra nada. ¿Seguir?`)) return;
     const result = await api<{ created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] }>(
-      '/customization/import',
+      `/customization/import${envQuery}`,
       { method: 'POST', body: { files } },
     );
     if (!result.ok) return setError(result.message);
@@ -371,7 +452,35 @@ export function CustomizationPanel() {
         Lo que guardas aquí no se ve en el foro hasta que pulsas «Publicar»; con «Vista previa» lo ves antes solo tú.
         Nada de esto se aplica a Administración.
       </p>
+      <div className="environment-bar">
+        <label>
+          Entorno{' '}
+          <select value={listing.environment.id} onChange={(e) => void switchEnvironment(e.target.value)}>
+            {(environments.length ? environments : [listing.environment]).map((environment) => (
+              <option key={environment.id} value={environment.id}>
+                {environment.name}
+                {environment.isMain ? ' (principal)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="secondary small" onClick={() => void createEnvironment()}>
+          Copiar a un entorno nuevo…
+        </button>
+        <button type="button" className="link-button small-text" onClick={() => void renameEnvironment()}>
+          Renombrar
+        </button>
+        {!listing.environment.isMain && (
+          <button type="button" className="link-button small-text" onClick={() => void deleteEnvironment()}>
+            Borrar entorno
+          </button>
+        )}
+        <span className="muted small-text">
+          Cada entorno es una copia completa: prueba cosas sin tocar el foro y publica el que quieras.
+        </span>
+      </div>
       <PublishBar
+        environment={listing.environment}
         unsaved={tabs.filter(isDirty).map((t) => t.file.path)}
         onOpenFile={(path) => {
           const file = listing.files.find((f) => f.path === path);
@@ -744,7 +853,17 @@ type BuildResponse = { ok: true; site: SiteCustomization } | { ok: false; proble
  * Comprobar, ver la vista previa y publicar. Los errores (SCSS, JS, JSON) salen con su archivo y
  * línea, y se pueden abrir con un clic. Debajo, las publicaciones anteriores para volver a una.
  */
-function PublishBar({ unsaved, onOpenFile, more }: { unsaved: string[]; onOpenFile: (path: string) => void; more?: ReactNode }) {
+function PublishBar({
+  environment,
+  unsaved,
+  onOpenFile,
+  more,
+}: {
+  environment: CustomizationEnvironment;
+  unsaved: string[];
+  onOpenFile: (path: string) => void;
+  more?: ReactNode;
+}) {
   const [problems, setProblems] = useState<CompileProblem[]>([]);
   const [status, setStatus] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -765,25 +884,32 @@ function PublishBar({ unsaved, onOpenFile, more }: { unsaved: string[]; onOpenFi
     return window.confirm(`Hay cambios sin guardar en ${unsaved.join(', ')}; no entrarán en ${action}. ¿Seguir?`);
   }
 
-  async function check(openPreview: boolean) {
+  /** Comprueba el entorno y, si se pide, abre la vista previa (como administrador o como miembro). */
+  async function check(openPreview: false | 'admin' | 'miembro') {
     if (!confirmUnsaved(openPreview ? 'la vista previa' : 'la comprobación')) return;
     setBusy(openPreview ? 'preview' : 'check');
     setStatus(undefined);
-    const result = await api<BuildResponse>('/customization/preview');
+    const result = await api<BuildResponse>(`/customization/preview?entorno=${environment.id}`);
     setBusy(undefined);
     if (!result.ok) return setStatus(result.message);
     if (!result.data.ok) return setProblems(result.data.problems);
     setProblems([]);
-    if (openPreview) window.open('/?vista-previa=1', '_blank', 'noopener');
-    else setStatus('Todo correcto: se puede publicar.');
+    if (openPreview) {
+      const como = openPreview === 'miembro' ? '&como=miembro' : '';
+      window.open(`/?vista-previa=1&entorno=${environment.id}${como}`, '_blank', 'noopener');
+    } else setStatus('Todo correcto: se puede publicar.');
   }
 
   async function publish() {
     if (!confirmUnsaved('la publicación')) return;
-    if (!window.confirm('¿Publicar? Todas las páginas del foro pasarán a usar estos estilos y scripts.')) return;
+    const current = publications?.find((p) => p.isActive);
+    const replaces = current
+      ? `\n\nSustituye a lo que hay publicado ahora${current.environmentName ? ` (desde «${current.environmentName}»` : ' ('}, ${formatDate(current.createdAt)}). Podrás volver a ello desde «Publicaciones».`
+      : '';
+    if (!window.confirm(`¿Publicar el entorno «${environment.name}»? Todas las páginas del foro pasarán a usarlo.${replaces}`)) return;
     setBusy('publish');
     setStatus(undefined);
-    const result = await api<BuildResponse>('/customization/publish', { method: 'POST' });
+    const result = await api<BuildResponse>(`/customization/publish?entorno=${environment.id}`, { method: 'POST' });
     setBusy(undefined);
     if (!result.ok) return setStatus(result.message);
     if (!result.data.ok) return setProblems(result.data.problems);
@@ -815,15 +941,24 @@ function PublishBar({ unsaved, onOpenFile, more }: { unsaved: string[]; onOpenFi
         <button type="button" className="secondary small" disabled={Boolean(busy)} onClick={() => void check(false)}>
           {busy === 'check' ? 'Comprobando…' : 'Comprobar'}
         </button>
-        <button type="button" className="secondary small" disabled={Boolean(busy)} onClick={() => void check(true)}>
+        <button type="button" className="secondary small" disabled={Boolean(busy)} onClick={() => void check('admin')}>
           {busy === 'preview' ? 'Preparando…' : 'Vista previa'}
         </button>
+        <button
+          type="button"
+          className="link-button small-text"
+          disabled={Boolean(busy)}
+          title="Abre la vista previa viendo las plantillas como un miembro normal (sin lo de administrador)"
+          onClick={() => void check('miembro')}
+        >
+          como miembro
+        </button>
         <button type="button" className="small" disabled={Boolean(busy)} onClick={() => void publish()}>
-          {busy === 'publish' ? 'Publicando…' : 'Publicar'}
+          {busy === 'publish' ? 'Publicando…' : `Publicar «${environment.name}»`}
         </button>
         <span className="muted small-text">
           {active
-            ? `Publicado: ${formatDate(active.createdAt)}${active.createdByName ? ` por ${active.createdByName}` : ''} · librería ${active.library}`
+            ? `Publicado: ${active.environmentName ? `«${active.environmentName}», ` : ''}${formatDate(active.createdAt)}${active.createdByName ? ` por ${active.createdByName}` : ''} · librería ${active.library}`
             : 'Sin publicar: el foro usa el aspecto de Goblins.'}
         </span>
         {publications && publications.length > 0 && (
@@ -860,7 +995,8 @@ function PublishBar({ unsaved, onOpenFile, more }: { unsaved: string[]; onOpenFi
           {publications.map((p) => (
             <li key={p.id} className={p.isActive ? 'active' : undefined}>
               {formatDate(p.createdAt)}
-              {p.createdByName ? ` · ${p.createdByName}` : ''} · librería {p.library} · {p.cssSize} car. de CSS
+              {p.createdByName ? ` · ${p.createdByName}` : ''}
+              {p.environmentName ? ` · «${p.environmentName}»` : ''} · librería {p.library} · {p.cssSize} car. de CSS
               {p.isActive ? (
                 <>
                   {' · '}

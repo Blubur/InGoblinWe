@@ -32,6 +32,8 @@ export function isValidCustomizationPath(path: string): boolean {
 
 export interface CustomizationFileSummary {
   id: string;
+  /** Entorno al que pertenece. */
+  environmentId: string;
   path: string;
   /** Caracteres del contenido. */
   size: number;
@@ -56,7 +58,7 @@ export type SaveFileResult =
   | { ok: true; file: CustomizationFile }
   | { ok: false; reason: 'not_found' | 'duplicate' | 'too_many' | 'too_large' | 'conflict'; currentVersion?: number };
 
-const SUMMARY = `f.id, f.path, char_length(f.content)::int AS size, f.version, f.updated_at AS "updatedAt",
+const SUMMARY = `f.id, f.environment_id AS "environmentId", f.path, char_length(f.content)::int AS size, f.version, f.updated_at AS "updatedAt",
   u.display_name AS "updatedByName"`;
 
 function isUnique(error: unknown): boolean {
@@ -84,11 +86,20 @@ export async function customizationUsage(db: Queryable, communityId: string): Pr
   return usage(db, communityId);
 }
 
-export async function listCustomizationFiles(db: Queryable, communityId: string): Promise<CustomizationFileSummary[]> {
+/** El entorno pedido o, sin él, el principal de la comunidad (SQL: $1 comunidad, $N entorno o null). */
+const ENVIRONMENT = (param: string) =>
+  `COALESCE(${param}::uuid, (SELECT id FROM customization_environments WHERE community_id = $1 AND is_main))`;
+
+/** Archivos de un entorno (por defecto, el principal). */
+export async function listCustomizationFiles(
+  db: Queryable,
+  communityId: string,
+  environmentId?: string,
+): Promise<CustomizationFileSummary[]> {
   const result = await db.query<CustomizationFileSummary>(
     `SELECT ${SUMMARY} FROM customization_files f LEFT JOIN users u ON u.id = f.updated_by
-      WHERE f.community_id = $1 ORDER BY lower(f.path)`,
-    [communityId],
+      WHERE f.community_id = $1 AND f.environment_id = ${ENVIRONMENT('$2')} ORDER BY lower(f.path)`,
+    [communityId, environmentId ?? null],
   );
   return result.rows;
 }
@@ -102,14 +113,16 @@ export async function findCustomizationFile(db: Queryable, communityId: string, 
   return result.rows[0] ?? null;
 }
 
-/** Todos los archivos con su contenido (para exportar y, más adelante, compilar). */
+/** Todos los archivos de un entorno con su contenido (para exportar y compilar). */
 export async function listCustomizationFilesWithContent(
   db: Queryable,
   communityId: string,
+  environmentId?: string,
 ): Promise<{ path: string; content: string }[]> {
   const result = await db.query<{ path: string; content: string }>(
-    `SELECT path, content FROM customization_files WHERE community_id = $1 ORDER BY lower(path)`,
-    [communityId],
+    `SELECT path, content FROM customization_files
+      WHERE community_id = $1 AND environment_id = ${ENVIRONMENT('$2')} ORDER BY lower(path)`,
+    [communityId, environmentId ?? null],
   );
   return result.rows;
 }
@@ -123,11 +136,11 @@ async function trimVersions(db: Queryable, communityId: string, fileId: string):
   );
 }
 
-/** Crea un archivo con su primera versión, respetando los límites de la comunidad. */
+/** Crea un archivo con su primera versión, respetando los límites de la comunidad (entre todos sus entornos). */
 export async function createCustomizationFile(
   pool: Pool,
   communityId: string,
-  input: { path: string; content?: string; userId: string; note?: string },
+  input: { path: string; content?: string; userId: string; note?: string; environmentId?: string },
 ): Promise<SaveFileResult> {
   const content = input.content ?? '';
   if (content.length > CUSTOMIZATION_LIMITS.maxFileChars) return { ok: false, reason: 'too_large' };
@@ -138,9 +151,11 @@ export async function createCustomizationFile(
       const used = await usage(client, communityId);
       if (used.files >= CUSTOMIZATION_LIMITS.maxFiles) throw new Abort('too_many');
       if (used.chars + content.length > CUSTOMIZATION_LIMITS.maxTotalChars) throw new Abort('too_large');
+      const environmentId = input.environmentId ?? (await ensureMainEnvironment(client, communityId));
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO customization_files (community_id, path, content, updated_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [communityId, input.path, content, input.userId],
+        `INSERT INTO customization_files (community_id, environment_id, path, content, updated_by)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [communityId, environmentId, input.path, content, input.userId],
       );
       const fileId = inserted.rows[0]!.id;
       await client.query(
@@ -255,6 +270,154 @@ export async function findCustomizationVersion(
   return result.rows[0]?.content ?? null;
 }
 
+// ---------- Entornos de pruebas ----------
+
+export interface CustomizationEnvironment {
+  id: string;
+  name: string;
+  isMain: boolean;
+  files: number;
+  createdAt: Date;
+}
+
+export type EnvironmentResult =
+  | { ok: true; environment: CustomizationEnvironment }
+  | { ok: false; reason: 'not_found' | 'duplicate' | 'too_many' | 'too_large' | 'main' };
+
+/** Máximo de entornos por comunidad (el principal incluido). */
+export const MAX_ENVIRONMENTS = 10;
+
+/** Crea el entorno principal si falta (comunidades nuevas) y devuelve su id. */
+export async function ensureMainEnvironment(db: Queryable, communityId: string): Promise<string> {
+  await db.query(
+    `INSERT INTO customization_environments (community_id, name, is_main) VALUES ($1, 'Principal', true) ON CONFLICT DO NOTHING`,
+    [communityId],
+  );
+  const result = await db.query<{ id: string }>(
+    `SELECT id FROM customization_environments WHERE community_id = $1 AND is_main`,
+    [communityId],
+  );
+  return result.rows[0]!.id;
+}
+
+const ENVIRONMENT_COLUMNS = `e.id, e.name, e.is_main AS "isMain", e.created_at AS "createdAt",
+  (SELECT count(*)::int FROM customization_files f WHERE f.environment_id = e.id) AS files`;
+
+/** Entornos de la comunidad: el principal primero y luego por nombre. */
+export async function listCustomizationEnvironments(db: Queryable, communityId: string): Promise<CustomizationEnvironment[]> {
+  await ensureMainEnvironment(db, communityId);
+  const result = await db.query<CustomizationEnvironment>(
+    `SELECT ${ENVIRONMENT_COLUMNS} FROM customization_environments e
+      WHERE e.community_id = $1 ORDER BY e.is_main DESC, lower(e.name)`,
+    [communityId],
+  );
+  return result.rows;
+}
+
+export async function findCustomizationEnvironment(
+  db: Queryable,
+  communityId: string,
+  id: string,
+): Promise<CustomizationEnvironment | null> {
+  const result = await db.query<CustomizationEnvironment>(
+    `SELECT ${ENVIRONMENT_COLUMNS} FROM customization_environments e WHERE e.community_id = $1 AND e.id = $2`,
+    [communityId, id],
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
+ * Crea un entorno nuevo copiando todos los archivos de otro (cada copia empieza su historial en la
+ * versión 1). Respeta los límites de archivos y caracteres de la comunidad.
+ */
+export async function createCustomizationEnvironment(
+  pool: Pool,
+  communityId: string,
+  input: { name: string; copyFrom: string; userId: string },
+): Promise<EnvironmentResult> {
+  try {
+    const id = await withTransaction(pool, async (client) => {
+      await client.query(`SELECT 1 FROM communities WHERE id = $1 FOR UPDATE`, [communityId]);
+      const source = await client.query<{ name: string; files: number; chars: number }>(
+        `SELECT e.name, count(f.id)::int AS files, COALESCE(sum(char_length(f.content)), 0)::bigint::float8 AS chars
+           FROM customization_environments e LEFT JOIN customization_files f ON f.environment_id = e.id
+          WHERE e.community_id = $1 AND e.id = $2 GROUP BY e.id`,
+        [communityId, input.copyFrom],
+      );
+      const from = source.rows[0];
+      if (!from) throw new EnvironmentAbort('not_found');
+      const count = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM customization_environments WHERE community_id = $1`,
+        [communityId],
+      );
+      if ((count.rows[0]?.n ?? 0) >= MAX_ENVIRONMENTS) throw new EnvironmentAbort('too_many');
+      const used = await usage(client, communityId);
+      if (used.files + from.files > CUSTOMIZATION_LIMITS.maxFiles) throw new EnvironmentAbort('too_many');
+      if (used.chars + Number(from.chars) > CUSTOMIZATION_LIMITS.maxTotalChars) throw new EnvironmentAbort('too_large');
+      const created = await client.query<{ id: string }>(
+        `INSERT INTO customization_environments (community_id, name, created_by) VALUES ($1, $2, $3) RETURNING id`,
+        [communityId, input.name, input.userId],
+      );
+      const environmentId = created.rows[0]!.id;
+      await client.query(
+        `INSERT INTO customization_files (community_id, environment_id, path, content, updated_by)
+         SELECT community_id, $3, path, content, $4 FROM customization_files WHERE community_id = $1 AND environment_id = $2`,
+        [communityId, input.copyFrom, environmentId, input.userId],
+      );
+      await client.query(
+        `INSERT INTO customization_file_versions (community_id, file_id, version, content, note, created_by)
+         SELECT community_id, id, 1, content, $3, $4 FROM customization_files WHERE community_id = $1 AND environment_id = $2`,
+        [communityId, environmentId, `Copia de «${from.name}»`.slice(0, 200), input.userId],
+      );
+      return environmentId;
+    });
+    return { ok: true, environment: (await findCustomizationEnvironment(pool, communityId, id))! };
+  } catch (error) {
+    if (error instanceof EnvironmentAbort) return { ok: false, reason: error.reason };
+    if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    throw error;
+  }
+}
+
+export async function renameCustomizationEnvironment(
+  db: Queryable,
+  communityId: string,
+  id: string,
+  name: string,
+): Promise<EnvironmentResult> {
+  try {
+    const result = await db.query(`UPDATE customization_environments SET name = $3 WHERE community_id = $1 AND id = $2`, [
+      communityId,
+      id,
+      name,
+    ]);
+    if (!result.rowCount) return { ok: false, reason: 'not_found' };
+    return { ok: true, environment: (await findCustomizationEnvironment(db, communityId, id))! };
+  } catch (error) {
+    if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    throw error;
+  }
+}
+
+/** Borra un entorno con sus archivos e historial. El principal no se puede borrar. */
+export async function deleteCustomizationEnvironment(
+  db: Queryable,
+  communityId: string,
+  id: string,
+): Promise<{ ok: true } | { ok: false; reason: 'not_found' | 'main' }> {
+  const found = await findCustomizationEnvironment(db, communityId, id);
+  if (!found) return { ok: false, reason: 'not_found' };
+  if (found.isMain) return { ok: false, reason: 'main' };
+  await db.query(`DELETE FROM customization_environments WHERE community_id = $1 AND id = $2 AND NOT is_main`, [communityId, id]);
+  return { ok: true };
+}
+
+class EnvironmentAbort extends Error {
+  constructor(readonly reason: 'not_found' | 'too_many' | 'too_large') {
+    super(reason);
+  }
+}
+
 // ---------- Publicaciones (lo que ven las páginas del foro) ----------
 
 /** Publicaciones que se guardan por comunidad (las más recientes; la activa nunca se borra). */
@@ -279,6 +442,9 @@ export interface CustomizationPublication {
   pageTitles: Record<string, string>;
   /** Variables propias de la comunidad (config/variables.json). */
   variables: Record<string, string | number | boolean>;
+  /** Entorno del que salió (null si ya no existe). */
+  environmentId: string | null;
+  environmentName: string | null;
   createdAt: Date;
   createdByName: string | null;
 }
@@ -286,6 +452,7 @@ export interface CustomizationPublication {
 export interface CustomizationPublicationSummary {
   id: string;
   library: string;
+  environmentName: string | null;
   isActive: boolean;
   cssSize: number;
   jsSize: number;
@@ -303,6 +470,8 @@ export async function createCustomizationPublication(
     library: string;
     /** Por defecto, true (con el CSS base de Goblins). */
     baseCss?: boolean;
+    /** Entorno del que sale. */
+    environmentId?: string;
     zones?: Record<string, string>;
     pages?: Record<string, PublishedPage>;
     variables?: Record<string, string | number | boolean>;
@@ -314,8 +483,8 @@ export async function createCustomizationPublication(
       communityId,
     ]);
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO customization_publications (community_id, css, js, library, zones, pages, variables, is_active, created_by, base_css)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, true, $8, $9) RETURNING id`,
+      `INSERT INTO customization_publications (community_id, css, js, library, zones, pages, variables, is_active, created_by, base_css, environment_id)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, true, $8, $9, $10) RETURNING id`,
       [
         communityId,
         input.css,
@@ -326,6 +495,7 @@ export async function createCustomizationPublication(
         JSON.stringify(input.variables ?? {}),
         input.userId,
         input.baseCss ?? true,
+        input.environmentId ?? null,
       ],
     );
     await client.query(
@@ -353,8 +523,10 @@ export async function findPublishedPage(db: Queryable, communityId: string, slug
 
 async function findPublication(db: Queryable, communityId: string, id: string): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.base_css AS "baseCss", p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.base_css AS "baseCss", p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName",
+            p.environment_id AS "environmentId", e.name AS "environmentName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN customization_environments e ON e.id = p.environment_id
       WHERE p.community_id = $1 AND p.id = $2`,
     [communityId, id],
   );
@@ -367,8 +539,10 @@ export async function findActiveCustomizationPublication(
   communityId: string,
 ): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.base_css AS "baseCss", p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.base_css AS "baseCss", p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName",
+            p.environment_id AS "environmentId", e.name AS "environmentName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN customization_environments e ON e.id = p.environment_id
       WHERE p.community_id = $1 AND p.is_active`,
     [communityId],
   );
@@ -381,8 +555,9 @@ export async function listCustomizationPublications(
 ): Promise<CustomizationPublicationSummary[]> {
   const result = await db.query<CustomizationPublicationSummary>(
     `SELECT p.id, p.library, p.is_active AS "isActive", char_length(p.css)::int AS "cssSize", char_length(p.js)::int AS "jsSize",
-            p.created_at AS "createdAt", u.display_name AS "createdByName"
+            p.created_at AS "createdAt", u.display_name AS "createdByName", e.name AS "environmentName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN customization_environments e ON e.id = p.environment_id
       WHERE p.community_id = $1
       ORDER BY p.created_at DESC, p.id`,
     [communityId],

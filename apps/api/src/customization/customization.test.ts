@@ -52,10 +52,14 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
   const c = new CustomizationController(service);
   const id = randomUUID();
   const ops: ((r: AuthRequest) => Promise<unknown>)[] = [
-    (r) => c.list(r),
-    (r) => c.create(r, { path: 'styles/a.css' }),
-    (r) => c.exportAll(r),
-    (r) => c.importFiles(r, { files: [{ path: 'styles/a.css', content: '' }] }),
+    (r) => c.list(r, undefined),
+    (r) => c.create(r, { path: 'styles/a.css' }, undefined),
+    (r) => c.exportAll(r, undefined),
+    (r) => c.importFiles(r, { files: [{ path: 'styles/a.css', content: '' }] }, undefined),
+    (r) => c.environments(r),
+    (r) => c.createEnvironment(r, { name: 'Navidad' }),
+    (r) => c.renameEnvironment(r, id, { name: 'Navidad 2' }),
+    (r) => c.deleteEnvironment(r, id),
     (r) => c.get(r, id),
     (r) => c.save(r, id, { content: 'x' }),
     (r) => c.move(r, id, { path: 'styles/b.css' }),
@@ -67,9 +71,9 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
     (r) => c.resetToOriginal(r, id),
     (r) => c.published(r),
     (r) => c.context(r),
-    (r) => c.page(r, 'normas', undefined),
-    (r) => c.preview(r),
-    (r) => c.publish(r),
+    (r) => c.page(r, 'normas', undefined, undefined),
+    (r) => c.preview(r, undefined),
+    (r) => c.publish(r, undefined),
     (r) => c.unpublish(r),
     (r) => c.publications(r),
     (r) => c.activate(r, id),
@@ -82,7 +86,9 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
   for (const op of ops) await op(requestOf(community, auth('admin')));
   assert.equal(calls.length, ops.length);
   for (const args of calls) assert.deepEqual(args[0], { communityId: COMMUNITY_ID, userId: 'user-admin', isAdmin: true });
-  await assert.rejects(c.create(requestOf(community, auth('admin')), { path: 'x/a.css' }), BadRequestException);
+  await assert.rejects(c.create(requestOf(community, auth('admin')), { path: 'x/a.css' }, undefined), BadRequestException);
+  await assert.rejects(c.list(requestOf(community, auth('admin')), 'no-es-un-entorno'), BadRequestException);
+  await assert.rejects(c.createEnvironment(requestOf(community, auth('admin')), { name: '  ' }), BadRequestException);
   await assert.rejects(c.version(requestOf(community, auth('admin')), id, '0'), BadRequestException);
 });
 
@@ -311,4 +317,39 @@ test('plantillas, contexto: comunidad, usuario, foros y últimos temas según qu
   const forAdmin = await service.context(admin, { ...info, user: { ...info.user, id: admin.userId } });
   assert.deepEqual(forAdmin.ultimos_temas.map((x) => x.titulo).sort(), ['Hola', 'Secreto']);
   assert.equal(forAdmin.usuario.es_admin, true);
+});
+
+test('personalización, entornos: copiar, editar aparte, publicar desde uno y borrar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member } = await world();
+  const main = await service.list(admin);
+  assert.equal(main.environment.isMain, true);
+  await assert.rejects(service.environments(member), ForbiddenException);
+
+  const navidad = await service.createEnvironment(admin, { name: 'Navidad' });
+  assert.equal(navidad.files, main.files.length);
+  await assert.rejects(service.createEnvironment(admin, { name: 'navidad' }), ConflictException);
+
+  // Se edita en Navidad sin tocar el principal.
+  const css = (await service.list(admin, navidad.id)).files.find((f) => f.path === 'styles/custom.css')!;
+  await service.save(admin, css.id, { content: '.navidad{}' });
+  const mainCss = main.files.find((f) => f.path === 'styles/custom.css')!;
+  assert.notEqual((await service.get(admin, mainCss.id)).content, '.navidad{}');
+  // La misma ruta puede existir en los dos entornos; un archivo nuevo va al entorno pedido.
+  await service.create(admin, { path: 'styles/solo-navidad.css', content: '.x{}' }, navidad.id);
+  assert.ok(!(await service.list(admin)).files.some((f) => f.path === 'styles/solo-navidad.css'));
+
+  const published = await service.publish(admin, navidad.id);
+  assert.ok(published.ok && published.site.css.includes('.navidad{}'));
+  const [latest] = await service.publications(admin);
+  assert.equal(latest!.environmentName, 'Navidad');
+
+  await assert.rejects(service.deleteEnvironment(admin, main.environment.id), BadRequestException);
+  await service.renameEnvironment(admin, navidad.id, 'Invierno');
+  await service.deleteEnvironment(admin, navidad.id);
+  assert.equal((await service.environments(admin)).length, 1);
+  await assert.rejects(service.list(admin, navidad.id), NotFoundException);
+  // Lo publicado sigue en el foro aunque el entorno ya no exista.
+  const site = await service.published(admin);
+  assert.ok(site?.css.includes('.navidad{}'));
 });
