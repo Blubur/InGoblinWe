@@ -1,0 +1,107 @@
+/* Página principal de la plataforma (ingoblin.com). Estilos propios, sin tocar globals.css. */
+.page {
+  --l-bg: #f4f0fb;
+  --l-ink: #3a2a55;
+  --l-muted: #7a6c94;
+  --l-lilac: #e4d9f5;
+  --l-peri: #d3dcf8;
+  --l-orchid: #a266bd;
+  --l-green: #8fd1a8;
+  --l-button: #3f6e53;
+  --l-button-ink: #ffffff;
+
+  position: relative;
+  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: calc(2rem + env(safe-area-inset-top, 0px)) 1.25rem calc(2rem + env(safe-area-inset-bottom, 0px));
+  background: var(--l-bg);
+  color: var(--l-ink);
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  .page {
+    --l-bg: #181122;
+    --l-ink: #f0eafa;
+    --l-muted: #aa9cc4;
+    --l-lilac: #33264b;
+    --l-peri: #2a2f55;
+    --l-orchid: #c796dc;
+    --l-green: #7fc29a;
+    --l-button: #7fc29a;
+    --l-button-ink: #10241a;
+  }
+}
+
+.blob {
+  position: absolute;
+  border-radius: 50%;
+}
+.b1 { width: 22rem; height: 22rem; background: var(--l-lilac); top: -6rem; left: -7rem; }
+.b2 { width: 18rem; height: 18rem; background: var(--l-peri); bottom: -5rem; right: -5rem; }
+
+.spark { position: absolute; fill: var(--l-orchid); }
+.s1 { width: 2rem; top: 16%; left: 14%; }
+.s2 { width: 1.3rem; top: 26%; right: 18%; fill: var(--l-green); }
+.s3 { width: 1.6rem; bottom: 22%; left: 20%; fill: var(--l-green); }
+.s4 { width: 2.2rem; bottom: 16%; right: 16%; }
+.s5 { width: 1rem; top: 12%; right: 34%; }
+
+.mascot {
+  position: relative;
+  width: min(62vw, 15rem);
+  height: auto;
+  animation: bob 3.2s ease-in-out infinite;
+}
+@keyframes bob { 50% { transform: translateY(-0.6rem); } }
+
+.page .title {
+  position: relative;
+  margin: 1rem 0 0.4rem;
+  color: var(--l-ink);
+  font-family: inherit;
+  font-size: clamp(3rem, 12vw, 5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.page .tagline {
+  position: relative;
+  margin: 0 0 1.6rem;
+  color: var(--l-muted);
+}
+.page .button {
+  position: relative;
+  display: inline-block;
+  padding: 1rem 2.4rem;
+  border-radius: 999px;
+  background: var(--l-button);
+  color: var(--l-button-ink);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  box-shadow: 0 0.35rem 0 var(--l-orchid);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.page .button:hover { transform: translateY(0.15rem); box-shadow: 0 0.2rem 0 var(--l-orchid); }
+.page .button:active { transform: translateY(0.35rem); box-shadow: 0 0 0 var(--l-orchid); }
+.page .button:focus-visible { outline: 3px solid var(--l-orchid); outline-offset: 4px; }
+.page .note {
+  position: relative;
+  margin: 2.2rem 0 0;
+  color: var(--l-muted);
+  font-size: 0.95rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot { animation: none; }
+  .page .button { transition: none; }
+}
