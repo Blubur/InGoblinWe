@@ -8,7 +8,7 @@
  * donde estén; se pueden mover o quitar.
  */
 
-export const PAGE_TEMPLATES = ['portada', 'foro'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -137,9 +137,65 @@ const FORO = `{% comentario %}
 {{ componentes.nuevo_tema }}
 `;
 
+const TEMA = `{% comentario %}
+  Página de un tema: migas, título, botones, encuesta, mensajes y respuesta.
+  Variables: tema (titulo, prefijo_html, fijado, cerrado, seguido, mensajes, respuestas), foro,
+  migas, pagina_actual, total_paginas y mensajes (cada uno ya pintado con mensaje.html en
+  {{ mensaje.tarjeta }}; también sus datos: autor, fecha, firma…).
+  Componentes: titulo (título o el formulario para editarlo), moderacion (editar título, fijar,
+  cerrar), seguir (seguir el tema, mover, dividir, unir), acceso, encuesta, paginacion, responder.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a>{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}</p>
+
+{{ componentes.titulo }}
+{{ componentes.moderacion }}
+{{ componentes.seguir }}
+{{ componentes.acceso }}
+
+{{ componentes.encuesta }}
+{{ componentes.paginacion }}
+{% para mensaje en mensajes %}
+  {{ mensaje.tarjeta }}
+{% finpara %}
+{{ componentes.paginacion }}
+
+<h2 id="responder">Responder</h2>
+{{ componentes.responder }}
+`;
+
+const MENSAJE = `{% comentario %}
+  Cada mensaje de un tema (se repite por cada uno; tema.html los coloca con {{ mensaje.tarjeta }}).
+  Variables: mensaje (id, fecha, fecha_edicion, firma, borrado, es_primero, autor, cuenta, personaje,
+  autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url).
+  Componentes del mensaje: miniperfil, seleccionar (al dividir el tema), editado (enlace al
+  historial), enlace (copiar el enlace), historial, cuerpo (el texto, o el editor al editar),
+  acciones (citar, editar, borrar) y avatar.
+{% fincomentario %}
+{% si mensaje.borrado %}
+<article class="card post post-deleted" id="post-{{ mensaje.id }}">
+  <p class="post-meta">{{ mensaje.avatar }}<strong>{% si mensaje.cuenta_url %}<a href="{{ mensaje.cuenta_url }}">{{ mensaje.cuenta }}</a>{% sino %}{{ mensaje.cuenta }}{% finsi %}</strong> · {{ mensaje.fecha | fecha }}</p>
+  <p class="post-body muted">Mensaje borrado.</p>
+</article>
+{% sino %}
+<article class="card post with-mini" id="post-{{ mensaje.id }}">
+  {{ mensaje.miniperfil }}
+  <div class="post-main">
+    {{ mensaje.seleccionar }}
+    <p class="post-meta"><span>{{ mensaje.fecha | fecha }}</span>{{ mensaje.editado }}{{ mensaje.enlace }}</p>
+    {{ mensaje.historial }}
+    {{ mensaje.cuerpo }}
+    {% si mensaje.firma != "" %}<p class="post-signature">{{ mensaje.firma }}</p>{% finsi %}
+    {{ mensaje.acciones }}
+  </div>
+</article>
+{% finsi %}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
+  tema: TEMA,
+  mensaje: MENSAJE,
 };
 
 /** Ruta del archivo de una plantilla de página. */

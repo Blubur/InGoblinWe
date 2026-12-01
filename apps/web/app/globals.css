@@ -2209,3 +2209,8 @@ button.usercard-button:active:not(:disabled) {
     grid-template-columns: 1fr;
   }
 }
+
+/* Huecos de los componentes de las plantillas: no cuentan para la maquetación (su contenido sí). */
+.goblins-componente {
+  display: contents;
+}

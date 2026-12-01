@@ -223,12 +223,26 @@ function internalNavigation(event: MouseEvent<HTMLElement>, push: (href: string)
   push(href);
 }
 
-/** Hueco donde la web monta un componente interactivo dentro de una plantilla. */
-export function componentSlot(name: string, attrs: Record<string, string> = {}): TrustedHtml {
+/**
+ * Hueco donde la web monta un componente interactivo dentro de una plantilla. inline: un <span>
+ * (para ponerlo dentro de un párrafo); si no, un <div>.
+ */
+export function componentSlot(name: string, attrs: Record<string, string> = {}, inline = false): TrustedHtml {
   const extra = Object.entries(attrs)
     .map(([key, value]) => ` data-${key}="${value.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`)}"`)
     .join('');
-  return new TrustedHtml(`<div class="goblins-componente" data-goblins-componente="${name}"${extra}></div>`);
+  const tag = inline ? 'span' : 'div';
+  return new TrustedHtml(`<${tag} class="goblins-componente" data-goblins-componente="${name}"${extra}></${tag}>`);
+}
+
+/** Una lista de la página cuyos elementos se pintan con su propia plantilla (p. ej. mensajes). */
+export interface TemplateItems {
+  /** Nombre de la lista en los datos (mensajes). */
+  list: string;
+  /** Plantilla de cada elemento (mensaje → templates/mensaje.html). */
+  template: string;
+  /** Nombre de cada elemento dentro de su plantilla (mensaje). */
+  as: string;
 }
 
 export type TemplateComponents = Record<string, (attrs: Record<string, string>) => ReactNode>;
@@ -245,11 +259,14 @@ export function TemplatePage({
   data,
   components,
   fallback,
+  items,
 }: {
   name: string;
   data: Record<string, unknown>;
   components: TemplateComponents;
   fallback: ReactNode;
+  /** Elementos que se pintan antes con su plantilla; quedan en elemento.tarjeta. */
+  items?: TemplateItems;
 }) {
   const { data: globalData, isAdmin, templates } = useTemplateData();
   const router = useRouter();
@@ -261,11 +278,23 @@ export function TemplatePage({
   const [slots, setSlots] = useState<{ element: HTMLElement; name: string; attrs: Record<string, string> }[]>([]);
   const componentNames = Object.keys(components).sort().join(',');
 
+  const itemSource = items ? templates?.[items.template] : undefined;
+
   useEffect(() => {
     if (!source || !globalData) return;
     let cancelled = false;
     const placeholders = Object.fromEntries(componentNames.split(',').filter(Boolean).map((key) => [key, componentSlot(key)]));
-    renderTemplate(source, { ...globalData, ...data, pagina: { ruta: pathname }, componentes: placeholders }).then(
+    const base = { ...globalData, ...data, pagina: { ruta: pathname }, componentes: placeholders };
+    (async () => {
+      if (!items) return renderTemplate(source, base);
+      if (!itemSource) throw new Error(`falta la plantilla ${items.template}.html (publícala desde Personalización)`);
+      // Cada elemento con su plantilla; el resultado queda en elemento.tarjeta para la página.
+      const list = (Array.isArray(data[items.list]) ? (data[items.list] as Record<string, unknown>[]) : []);
+      const rendered = await Promise.all(
+        list.map(async (item) => ({ ...item, tarjeta: new TrustedHtml(await renderTemplate(itemSource, { ...base, [items.as]: item })) })),
+      );
+      return renderTemplate(source, { ...base, [items.list]: rendered });
+    })().then(
       (rendered) => {
         if (cancelled) return;
         setHtml(rendered);
@@ -276,7 +305,8 @@ export function TemplatePage({
     return () => {
       cancelled = true;
     };
-  }, [source, globalData, data, pathname, componentNames]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, itemSource, globalData, data, pathname, componentNames]);
 
   // Tras pintar el HTML, se buscan los huecos de componentes para montarlos con portales.
   useEffect(() => {

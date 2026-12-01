@@ -113,6 +113,8 @@ export const RESERVED_NAMES = [
   'temas',
   'forloop',
   'migas',
+  'pagina_actual',
+  'total_paginas',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

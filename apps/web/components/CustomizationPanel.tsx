@@ -287,8 +287,8 @@ export function CustomizationPanel() {
             <code>sidebar.html</code> (barra lateral) son zonas HTML. Los comentarios no se publican.
           </li>
           <li>
-            <code>templates/portada.html</code> y <code>foro.html</code> son las páginas enteras, ya hechas con el diseño
-            actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
+            <code>templates/portada.html</code>, <code>foro.html</code>, <code>tema.html</code> y <code>mensaje.html</code>{' '}
+            (cada mensaje de un tema) son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
             botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
           </li>
           <li>
