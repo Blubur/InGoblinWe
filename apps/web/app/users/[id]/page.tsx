@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
-import { CommunityShell } from '../../../components/CommunityShell';
+import { CommunityShell, useEconomy } from '../../../components/CommunityShell';
 import { TemplatePage } from '../../../components/CommunityCustomization';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
@@ -51,6 +51,12 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
     };
   }, [userId]);
 
+  // Enlace al inventario: con los puntos activos, en el propio o si los inventarios son públicos.
+  const economy = useEconomy().info;
+  const showInventory = Boolean(
+    profile && economy?.settings.enabled && (profile.isSelf || economy.settings.publicInventories || economy.canManage),
+  );
+
   // Datos de la plantilla templates/perfil.html (los mismos que pinta el diseño original).
   const templateData = useMemo(() => {
     if (!profile) return {};
@@ -70,13 +76,14 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
         mensajes: profile.stats.posts,
         temas_url: `/users/${profile.id}/topics`,
         mensajes_url: `/users/${profile.id}/posts`,
+        inventario_url: showInventory ? `/inventario/${profile.id}` : '',
         mensaje_privado_url: userId !== myId ? `/mensajes/nueva?para=${userId}` : '',
         editar_url: '/account',
         comunidades_creadas: communities(profile.communities.created),
         comunidades_miembro: communities(profile.communities.memberOf),
       },
     };
-  }, [profile, userId, myId]);
+  }, [profile, userId, myId, showInventory]);
 
   if (error) {
     return (
@@ -139,6 +146,11 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
             <strong>{profile.stats.posts}</strong> {profile.stats.posts === 1 ? 'mensaje' : 'mensajes'}
           </Link>
         </p>
+        {showInventory && (
+          <p>
+            <Link href={`/inventario/${profile.id}`}>{profile.isSelf ? 'Mi inventario' : 'Su inventario'}</Link>
+          </p>
+        )}
         {profile.isSelf && (
           <p>
             <Link href="/account">Editar mi perfil</Link>

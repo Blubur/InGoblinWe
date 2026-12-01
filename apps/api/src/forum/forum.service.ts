@@ -84,7 +84,7 @@ import {
   type Post,
   type Topic,
 } from '@goblins/database';
-import { getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
+import { awardPostPoints, getEconomySettings, getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
 import { describeRoll, parseNotation, rollTerms, type RollResult } from './dice';
 import type {
   CreateCategoryInput,
@@ -347,6 +347,25 @@ export class ForumService {
    * se menciona con @nombre y a quien se cita. Nunca a quien escribe ni a quien no puede leer el
    * tema. Si algo falla aquí, el mensaje ya está publicado: no se deshace por un aviso.
    */
+  /**
+   * Puntos por publicar (si la comunidad los tiene activos): los del foro o los generales, con el
+   * mínimo de caracteres y el máximo diario. Una vez por mensaje. Si falla, el mensaje ya está
+   * publicado: se registra y sigue.
+   */
+  private async awardPoints(viewer: Viewer, forumId: string, postId: string, kind: 'tema' | 'respuesta', html: string): Promise<void> {
+    try {
+      const settings = await getEconomySettings(this.pool, viewer.communityId);
+      if (!settings.enabled) return;
+      const rule = settings.forumRules.find((item) => item.forumId === forumId);
+      const amount =
+        kind === 'tema' ? (rule?.pointsPerTopic ?? settings.pointsPerTopic) : (rule?.pointsPerReply ?? settings.pointsPerReply);
+      if (amount <= 0 || htmlToText(withoutQuotes(html)).trim().length < settings.minChars) return;
+      await awardPostPoints(this.pool, viewer.communityId, { userId: viewer.userId, postId, kind, amount, dailyCap: settings.dailyCap });
+    } catch (error) {
+      console.error('No se pudieron dar los puntos del mensaje', postId, error);
+    }
+  }
+
   private async afterNewPost(viewer: Viewer, topic: Topic, postId: string, html: string): Promise<void> {
     try {
       await subscribeToTopic(this.pool, viewer.communityId, viewer.userId, topic.id);
@@ -821,6 +840,7 @@ export class ForumService {
     if (result.ok) {
       const savedRolls = await this.saveRolls(viewer, result.post, rolls);
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, result.topic.id, result.post.id);
+      await this.awardPoints(viewer, forumId, result.post.id, 'tema', clean.body);
       await this.afterNewPost(viewer, result.topic, result.post.id, clean.body);
       return { topic: result.topic, post: { ...result.post, rolls: savedRolls } };
     }
@@ -995,6 +1015,7 @@ export class ForumService {
     if (result.ok) {
       const savedRolls = await this.saveRolls(viewer, result.post, rolls);
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, result.post.id);
+      await this.awardPoints(viewer, topic.forumId, result.post.id, 'respuesta', clean.body);
       await this.afterNewPost(viewer, topic, result.post.id, clean.body);
       const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
         authorId: result.post.authorId,

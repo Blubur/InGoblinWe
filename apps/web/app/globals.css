@@ -3111,3 +3111,104 @@ svg.icono:not([width]) {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Puntos, tienda e inventarios ---------- */
+
+.economy-balance {
+  font-size: 1.05rem;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.shop-item {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.shop-item h3,
+.shop-item p {
+  margin: 0;
+}
+
+.shop-item-image {
+  width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
+
+.shop-item-price strong {
+  font-size: 1.2rem;
+}
+
+.shop-buy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.shop-buy input {
+  width: 80px;
+}
+
+.inventory-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.inventory-give {
+  gap: 10px;
+}
+
+.economy-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.economy-rule {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 110px 110px auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.economy-item {
+  margin-bottom: 10px;
+}
+
+.economy-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.economy-item-row p {
+  margin: 4px 0 0;
+}
+
+.economy-positive {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.economy-negative {
+  color: var(--fail);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .economy-rule {
+    grid-template-columns: 1fr 1fr;
+  }
+}

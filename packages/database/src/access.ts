@@ -36,6 +36,7 @@ export const PERMISSIONS = [
   'prefixes.manage',
   'extensions.manage',
   'dice.manage',
+  'economy.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -58,6 +59,7 @@ export const COMMUNITY_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'prefixes.manage',
   'extensions.manage',
   'dice.manage',
+  'economy.manage',
 ]);
 
 /**
@@ -77,6 +79,7 @@ export const ADMIN_TOOL_PERMISSIONS: readonly Permission[] = [
   'customization.publish',
   'extensions.manage',
   'dice.manage',
+  'economy.manage',
 ];
 
 export type AccessMode = 'public' | 'private';

@@ -220,6 +220,14 @@ export const RESERVED_NAMES = [
   'vista',
   // Páginas de extensiones.
   'extension',
+  // Tienda e inventario.
+  'moneda',
+  'saldo',
+  'articulos',
+  'persona',
+  'es_mio',
+  'inventario_url',
+  'tienda_url',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

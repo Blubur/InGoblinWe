@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, setCsrfToken, type ActiveExtension, type Me, type TenantInfo } from '../lib/api';
+import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
@@ -35,6 +35,15 @@ export function useAdminTools(): string[] | undefined {
 const ActiveExtensionsContext = createContext<ActiveExtension[] | undefined>(undefined);
 export function useActiveExtensions(): ActiveExtension[] | undefined {
   return useContext(ActiveExtensionsContext);
+}
+
+/**
+ * Puntos y tienda de la comunidad (GET /economy): ajustes, el saldo de quien mira y si los gestiona.
+ * undefined: aún cargando. refresh: volver a pedirlo (tras comprar, por ejemplo).
+ */
+const EconomyContext = createContext<{ info: EconomyInfo | undefined; refresh: () => void }>({ info: undefined, refresh: () => undefined });
+export function useEconomy(): { info: EconomyInfo | undefined; refresh: () => void } {
+  return useContext(EconomyContext);
 }
 
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
@@ -140,6 +149,12 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
   const [tools, setTools] = useState<string[] | undefined>();
   const [extensions, setExtensions] = useState<ActiveExtension[] | undefined>();
+  const [economy, setEconomy] = useState<EconomyInfo | undefined>();
+  const refreshEconomy = useMemo(
+    () => () => void api<EconomyInfo>('/economy').then((result) => result.ok && setEconomy(result.data)),
+    [],
+  );
+  const economyValue = useMemo(() => ({ info: economy, refresh: refreshEconomy }), [economy, refreshEconomy]);
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
   const pathname = usePathname();
   // La vista previa es de quien puede editar la personalización (administradores o customization.edit).
@@ -180,13 +195,15 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       }
       setCsrfToken(me.data.csrfToken);
       setSession(me.data.user);
-      const [mine, active] = await Promise.all([
+      const [mine, active, eco] = await Promise.all([
         api<{ tools: string[] }>('/my-tools'),
         api<{ extensions: ActiveExtension[] }>('/extensions/active'),
+        api<EconomyInfo>('/economy'),
       ]);
       if (cancelled) return;
       setTools(mine.ok ? mine.data.tools : []);
       setExtensions(active.ok ? active.data.extensions : []);
+      if (eco.ok) setEconomy(eco.data);
     })();
     return () => {
       cancelled = true;
@@ -229,6 +246,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
   ];
+  // Tienda e inventario, si la comunidad tiene los puntos activos.
+  if (economy?.settings.enabled) {
+    nav.push({ href: '/tienda', label: 'Tienda' }, { href: `/inventario/${session.id}`, label: 'Inventario', match: ['/inventario'] });
+  }
   // Páginas de las extensiones activas que piden salir en el menú.
   for (const extension of extensions ?? []) {
     for (const page of extension.pages) {
@@ -259,6 +280,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   return (
     <AdminToolsContext.Provider value={tools}>
     <ActiveExtensionsContext.Provider value={extensions}>
+    <EconomyContext.Provider value={economyValue}>
     <TemplateDataProvider
       value={{
         data: templateData,
@@ -289,6 +311,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
     </TemplateDataProvider>
+    </EconomyContext.Provider>
     </ActiveExtensionsContext.Provider>
     </AdminToolsContext.Provider>
   );

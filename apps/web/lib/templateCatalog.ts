@@ -213,6 +213,33 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: tienda',
+    onlyFor: 'templates/tienda.html',
+    items: [
+      { code: 'Tienes {{ saldo }} {{ moneda }}', description: 'Saldo de quien mira y cómo se llaman los puntos (inventario_url: su inventario)' },
+      {
+        code: '{% para articulo en articulos %}\n  <h3>{{ articulo.nombre }}</h3> {{ articulo.precio }} {{ moneda }}\n  {{ articulo.comprar }}\n{% finpara %}',
+        description: 'Artículos a la venta (descripcion, imagen, limitado, existencias, tienes, apilable, gastable, transferible)',
+      },
+      { code: '{{ articulo.comprar }}', description: 'Dentro del bucle: cantidad y botón de comprar (o por qué no se puede)' },
+      { code: '{{ componentes.aviso }}', description: 'Lo que pasó al comprar' },
+    ],
+  },
+  {
+    title: 'Esta página: inventario',
+    onlyFor: 'templates/inventario.html',
+    items: [
+      { code: '{{ persona.nombre }}', description: 'De quién es (persona.id, persona.avatar_url, persona.url); es_mio si es el de quien mira' },
+      { code: '{{ saldo }} {{ moneda }}', description: 'Su saldo (tienda_url: la tienda)' },
+      {
+        code: '{% para articulo en articulos %}\n  {{ articulo.nombre }} × {{ articulo.cantidad }}\n  {{ articulo.acciones }}\n{% finpara %}',
+        description: 'Lo que tiene (descripcion, imagen, cantidad, gastable, transferible)',
+      },
+      { code: '{{ articulo.acciones }}', description: 'Dentro del bucle: usar y dar (solo en el inventario propio)' },
+      { code: '{{ componentes.aviso }}', description: 'Lo que pasó al usar o dar' },
+    ],
+  },
+  {
     title: 'Esta página: miembros',
     onlyFor: 'templates/miembros.html',
     items: [

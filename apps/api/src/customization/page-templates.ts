@@ -9,7 +9,7 @@
  */
 
 /** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension', 'tienda', 'inventario'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -237,7 +237,7 @@ const PERFIL = `{% comentario %}
   Perfil de una persona (/users/…).
   Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
-  comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
+  inventario_url —vacío si no hay tienda o no se puede ver—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
   Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">) y campos (los campos de
   perfil de esta comunidad, con el formulario para editarlos en el tuyo).
 {% fincomentario %}
@@ -555,6 +555,59 @@ const PAGINA_EXTENSION = `{% comentario %}
 </div>
 `;
 
+const TIENDA = `{% comentario %}
+  Tienda de la comunidad (/tienda).
+  Variables: moneda (cómo se llaman los puntos), saldo (los de quien mira), inventario_url y
+  articulos (cada uno: id, nombre, descripcion, imagen, precio, limitado —si tiene existencias—,
+  existencias, tienes, apilable, gastable, transferible, comprar).
+  Componentes: aviso (lo que pasó al comprar) y, en cada artículo, articulo.comprar (cantidad y botón).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Tienda</p>
+<h2 class="page-title">Tienda</h2>
+<p class="economy-balance">Tienes <strong>{{ saldo }}</strong> {{ moneda }} · <a href="{{ inventario_url }}">Mi inventario</a></p>
+{{ componentes.aviso }}
+{% si articulos.size == 0 %}
+  <p class="notice">La tienda está vacía.</p>
+{% finsi %}
+<div class="shop-grid">
+  {% para articulo en articulos %}
+  <article class="card shop-item">
+    {% si articulo.imagen != "" %}<img class="shop-item-image" src="{{ articulo.imagen }}" alt="">{% finsi %}
+    <h3>{{ articulo.nombre }}</h3>
+    {% si articulo.descripcion != "" %}<p class="muted">{{ articulo.descripcion }}</p>{% finsi %}
+    <p class="shop-item-price"><strong>{{ articulo.precio }}</strong> {{ moneda }}</p>
+    <p class="muted small-text">{% si articulo.limitado %}Quedan {{ articulo.existencias }} · {% finsi %}Tienes {{ articulo.tienes }}</p>
+    {{ articulo.comprar }}
+  </article>
+  {% finpara %}
+</div>
+`;
+
+const INVENTARIO = `{% comentario %}
+  Inventario de un miembro (/inventario/<id>).
+  Variables: persona (id, nombre, avatar_url, url), es_mio, moneda, saldo, tienda_url y articulos
+  (cada uno: id, nombre, descripcion, imagen, cantidad, gastable, transferible, acciones).
+  Componentes: aviso y, en cada artículo, articulo.acciones (usar y dar; solo en el inventario propio).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Inventario</p>
+<h2 class="page-title">{% si es_mio %}Mi inventario{% sino %}Inventario de <a href="{{ persona.url }}">{{ persona.nombre }}</a>{% finsi %}</h2>
+<p class="economy-balance"><strong>{{ saldo }}</strong> {{ moneda }}{% si es_mio %} · <a href="{{ tienda_url }}">Ir a la tienda</a>{% finsi %}</p>
+{{ componentes.aviso }}
+{% si articulos.size == 0 %}
+  <p class="notice">{% si es_mio %}Todavía no tienes nada.{% sino %}No tiene nada.{% finsi %}</p>
+{% finsi %}
+<div class="shop-grid">
+  {% para articulo en articulos %}
+  <article class="card shop-item">
+    {% si articulo.imagen != "" %}<img class="shop-item-image" src="{{ articulo.imagen }}" alt="">{% finsi %}
+    <h3>{{ articulo.nombre }}{% si articulo.cantidad > 1 %} <span class="badge neutral">× {{ articulo.cantidad }}</span>{% finsi %}</h3>
+    {% si articulo.descripcion != "" %}<p class="muted">{{ articulo.descripcion }}</p>{% finsi %}
+    {{ articulo.acciones }}
+  </article>
+  {% finpara %}
+</div>
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -572,6 +625,8 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   mensajes_usuario: MENSAJES_USUARIO,
   miembros: MIEMBROS,
   pagina_extension: PAGINA_EXTENSION,
+  tienda: TIENDA,
+  inventario: INVENTARIO,
 };
 
 /** Ruta del archivo de una plantilla de página. */

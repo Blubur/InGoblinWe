@@ -57,6 +57,8 @@ const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
       mensajes_usuario: 'Mensajes de una persona',
       miembros: 'Miembros',
       pagina_extension: 'Páginas de extensiones',
+      tienda: 'Tienda',
+      inventario: 'Inventario',
     },
   },
   {

@@ -210,6 +210,85 @@ export interface DiceLogEntry extends Omit<PostRoll, 'result'> {
   characterId: string | null;
 }
 
+// ---------- Puntos, tienda e inventarios ----------
+
+export interface EconomySettings {
+  enabled: boolean;
+  currency: string;
+  pointsPerTopic: number;
+  pointsPerReply: number;
+  dailyCap: number | null;
+  minChars: number;
+  publicInventories: boolean;
+  forumRules: { forumId: string; pointsPerTopic: number | null; pointsPerReply: number | null }[];
+}
+
+/** GET /economy: ajustes, el saldo de quien mira y si los gestiona. */
+export interface EconomyInfo {
+  settings: EconomySettings;
+  balance: number;
+  canManage: boolean;
+}
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  imageUrl: string;
+  price: number;
+  stock: number | null;
+  perUserLimit: number | null;
+  stackable: boolean;
+  forSale: boolean;
+  transferable: boolean;
+  consumable: boolean;
+  position: number;
+  createdAt: string;
+  /** Cuántos tiene quien mira (GET /shop/items). */
+  owned?: number;
+}
+
+export interface InventoryItem extends ShopItem {
+  quantity: number;
+  acquiredAt: string;
+}
+
+/** GET /inventory/:userId */
+export interface InventoryView {
+  user: { id: string; displayName: string; avatarUrl: string };
+  balance: number;
+  items: InventoryItem[];
+  mine: boolean;
+}
+
+export interface LedgerEntry {
+  id: string;
+  userId: string | null;
+  userName: string | null;
+  amount: number;
+  kind: 'tema' | 'respuesta' | 'compra' | 'ajuste';
+  postId: string | null;
+  itemId: string | null;
+  note: string;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface InventoryMovement {
+  id: string;
+  userId: string | null;
+  userName: string | null;
+  itemId: string | null;
+  itemName: string;
+  quantity: number;
+  kind: 'compra' | 'entrega' | 'retirada' | 'envio' | 'recibo' | 'uso';
+  otherUserId: string | null;
+  otherUserName: string | null;
+  note: string;
+  createdByName: string | null;
+  createdAt: string;
+}
+
 /** Personaje (GET /characters). */
 export interface Character {
   id: string;
@@ -506,6 +585,11 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
     communityOnly: true,
   },
   { key: 'dice.manage', label: 'Gestionar los dados (ajustes, dados propios y registro de tiradas)', communityOnly: true },
+  {
+    key: 'economy.manage',
+    label: 'Gestionar los puntos, la tienda y los inventarios (ajustes, artículos, saldos y entregas)',
+    communityOnly: true,
+  },
 ];
 
 // ---------- Extensiones ----------

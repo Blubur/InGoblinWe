@@ -1,0 +1,625 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { api, type EconomySettings, type Forum, type InventoryMovement, type LedgerEntry, type ShopItem } from '../../lib/api';
+import { formatDate } from '../../lib/format';
+import { useEconomy, type Session } from '../CommunityShell';
+import { useRecipients } from '../RecipientPicker';
+
+type Tab = 'ajustes' | 'articulos' | 'saldos' | 'registro';
+
+const KIND_LABELS: Record<string, string> = {
+  tema: 'Tema',
+  respuesta: 'Respuesta',
+  compra: 'Compra',
+  ajuste: 'Ajuste',
+  entrega: 'Entrega',
+  retirada: 'Retirada',
+  envio: 'Dio',
+  recibo: 'Recibió',
+  uso: 'Usó',
+};
+
+/** Miembros (para elegir a quién): todos los que pueden recibir mensajes y quien mira. */
+function useMembers(session: Session) {
+  const { members } = useRecipients();
+  return useMemo(
+    () =>
+      members
+        ? [{ userId: session.id, displayName: `${session.displayName} (tú)` }, ...members].sort((a, b) => a.displayName.localeCompare(b.displayName))
+        : undefined,
+    [members, session.id, session.displayName],
+  );
+}
+
+// ---------- Ajustes ----------
+
+function SettingsTab({ onSaved }: { onSaved: () => void }) {
+  const [settings, setSettings] = useState<EconomySettings | undefined>();
+  const [forums, setForums] = useState<Forum[]>([]);
+  const [error, setError] = useState<string | undefined>();
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([api<{ settings: EconomySettings }>('/economy'), api<{ forums: Forum[] }>('/forums')]).then(([economy, list]) => {
+      if (economy.ok) setSettings(economy.data.settings);
+      else setError(economy.message);
+      if (list.ok) setForums(list.data.forums);
+    });
+  }, []);
+
+  if (!settings) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  const patch = (changes: Partial<EconomySettings>) => {
+    setSaved(false);
+    setSettings({ ...settings, ...changes });
+  };
+  const number = (value: string) => Math.max(0, Math.floor(Number(value) || 0));
+  const unused = forums.filter((forum) => !settings.forumRules.some((rule) => rule.forumId === forum.id));
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    const result = await api<{ settings: EconomySettings }>('/economy/settings', { method: 'PUT', body: settings });
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    setSettings(result.data.settings);
+    setSaved(true);
+    onSaved();
+  }
+
+  return (
+    <form className="card form" onSubmit={save}>
+      {error && <p className="error">{error}</p>}
+      <label className="inline-check">
+        <input type="checkbox" checked={settings.enabled} onChange={(e) => patch({ enabled: e.target.checked })} /> Puntos, tienda e
+        inventarios activos
+      </label>
+      <div className="dice-limits">
+        <label>
+          Nombre de los puntos
+          <input required maxLength={30} value={settings.currency} onChange={(e) => patch({ currency: e.target.value })} placeholder="monedas" />
+        </label>
+        <label>
+          Por cada tema nuevo
+          <input type="number" min={0} max={100000} value={settings.pointsPerTopic} onChange={(e) => patch({ pointsPerTopic: number(e.target.value) })} />
+        </label>
+        <label>
+          Por cada respuesta
+          <input type="number" min={0} max={100000} value={settings.pointsPerReply} onChange={(e) => patch({ pointsPerReply: number(e.target.value) })} />
+        </label>
+        <label>
+          Máximo al día por publicar (vacío: sin límite)
+          <input
+            type="number"
+            min={0}
+            value={settings.dailyCap ?? ''}
+            onChange={(e) => patch({ dailyCap: e.target.value === '' ? null : number(e.target.value) })}
+          />
+        </label>
+        <label>
+          Mínimo de caracteres para dar puntos
+          <input type="number" min={0} max={10000} value={settings.minChars} onChange={(e) => patch({ minChars: number(e.target.value) })} />
+        </label>
+      </div>
+      <label className="inline-check">
+        <input type="checkbox" checked={settings.publicInventories} onChange={(e) => patch({ publicInventories: e.target.checked })} /> Los
+        miembros pueden ver el saldo y el inventario de los demás
+      </label>
+
+      <h3>Puntos distintos en algunos foros</h3>
+      {settings.forumRules.length === 0 && <p className="muted small-text">Todos los foros dan los puntos de arriba.</p>}
+      {settings.forumRules.map((rule, index) => {
+        const forum = forums.find((item) => item.id === rule.forumId);
+        const setRule = (changes: Partial<typeof rule>) =>
+          patch({ forumRules: settings.forumRules.map((item, i) => (i === index ? { ...item, ...changes } : item)) });
+        return (
+          <div key={rule.forumId} className="economy-rule">
+            <strong>{forum?.name ?? 'Foro'}</strong>
+            <label>
+              Tema
+              <input
+                type="number"
+                min={0}
+                placeholder={String(settings.pointsPerTopic)}
+                value={rule.pointsPerTopic ?? ''}
+                onChange={(e) => setRule({ pointsPerTopic: e.target.value === '' ? null : number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Respuesta
+              <input
+                type="number"
+                min={0}
+                placeholder={String(settings.pointsPerReply)}
+                value={rule.pointsPerReply ?? ''}
+                onChange={(e) => setRule({ pointsPerReply: e.target.value === '' ? null : number(e.target.value) })}
+              />
+            </label>
+            <button type="button" className="secondary small" onClick={() => patch({ forumRules: settings.forumRules.filter((_, i) => i !== index) })}>
+              Quitar
+            </button>
+          </div>
+        );
+      })}
+      {unused.length > 0 && (
+        <label>
+          Añadir un foro
+          <select
+            value=""
+            onChange={(e) => e.target.value && patch({ forumRules: [...settings.forumRules, { forumId: e.target.value, pointsPerTopic: null, pointsPerReply: null }] })}
+          >
+            <option value="">— elige un foro —</option>
+            {unused.map((forum) => (
+              <option key={forum.id} value={forum.id}>
+                {forum.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="muted small-text">Un campo vacío usa el valor general. 0 = ese foro no da puntos.</p>
+      <p>
+        <button type="submit" disabled={busy}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+        {saved && <span className="muted"> Guardado.</span>}
+      </p>
+    </form>
+  );
+}
+
+// ---------- Artículos ----------
+
+type ItemDraft = Omit<ShopItem, 'id' | 'createdAt' | 'owned'>;
+
+const EMPTY_ITEM: ItemDraft = {
+  name: '',
+  description: '',
+  imageUrl: '',
+  price: 10,
+  stock: null,
+  perUserLimit: null,
+  stackable: true,
+  forSale: true,
+  transferable: true,
+  consumable: false,
+  position: 0,
+};
+
+function ItemForm({ initial, currency, onSubmit, onCancel }: { initial: ItemDraft; currency: string; onSubmit: (draft: ItemDraft) => Promise<string | undefined>; onCancel?: () => void }) {
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const patch = (changes: Partial<ItemDraft>) => setDraft((current) => ({ ...current, ...changes }));
+  const optional = (value: string) => (value === '' ? null : Math.max(0, Math.floor(Number(value) || 0)));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(await onSubmit(draft));
+    setBusy(false);
+  }
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <div className="dice-limits">
+        <label>
+          Nombre
+          <input required maxLength={80} value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Poción de vida" />
+        </label>
+        <label>
+          Precio ({currency})
+          <input type="number" min={0} required value={draft.price} onChange={(e) => patch({ price: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+        </label>
+        <label>
+          Existencias (vacío: sin límite)
+          <input type="number" min={0} value={draft.stock ?? ''} onChange={(e) => patch({ stock: optional(e.target.value) })} />
+        </label>
+        <label>
+          Máximo por persona (vacío: sin límite)
+          <input
+            type="number"
+            min={1}
+            disabled={!draft.stackable}
+            value={draft.stackable ? (draft.perUserLimit ?? '') : 1}
+            onChange={(e) => patch({ perUserLimit: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
+          />
+        </label>
+        <label>
+          Orden
+          <input type="number" min={0} value={draft.position} onChange={(e) => patch({ position: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+        </label>
+      </div>
+      <label>
+        Descripción
+        <textarea rows={2} maxLength={1000} value={draft.description} onChange={(e) => patch({ description: e.target.value })} />
+      </label>
+      <label>
+        Imagen (enlace https://, opcional)
+        <input type="url" maxLength={500} value={draft.imageUrl} onChange={(e) => patch({ imageUrl: e.target.value })} placeholder="https://…" />
+      </label>
+      <div className="row-actions">
+        <label className="inline-check">
+          <input type="checkbox" checked={draft.forSale} onChange={(e) => patch({ forSale: e.target.checked })} /> A la venta
+        </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={draft.stackable} onChange={(e) => patch({ stackable: e.target.checked })} /> Apilable (se puede tener
+          más de uno)
+        </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={draft.transferable} onChange={(e) => patch({ transferable: e.target.checked })} /> Se puede dar a
+          otros
+        </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={draft.consumable} onChange={(e) => patch({ consumable: e.target.checked })} /> Se puede usar (se
+          gasta)
+        </label>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <p className="row-actions">
+        <button type="submit" className="small" disabled={busy}>
+          {busy ? 'Guardando…' : 'Guardar artículo'}
+        </button>
+        {onCancel && (
+          <button type="button" className="secondary small" onClick={onCancel}>
+            Cancelar
+          </button>
+        )}
+      </p>
+    </form>
+  );
+}
+
+function ItemsTab({ currency }: { currency: string }) {
+  const [items, setItems] = useState<ShopItem[] | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [editing, setEditing] = useState<string | undefined>();
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    const result = await api<{ items: ShopItem[] }>('/shop/items');
+    if (!result.ok) return setError(result.message);
+    setItems(result.data.items);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save(id: string | undefined, draft: ItemDraft): Promise<string | undefined> {
+    const body = { ...draft, perUserLimit: draft.stackable ? draft.perUserLimit : null };
+    const result = await api(id ? `/shop/items/${id}` : '/shop/items', { method: id ? 'PATCH' : 'POST', body });
+    if (!result.ok) return result.message;
+    setEditing(undefined);
+    setCreating(false);
+    await load();
+    return undefined;
+  }
+
+  async function remove(item: ShopItem) {
+    if (!window.confirm(`¿Borrar «${item.name}»?`)) return;
+    const result = await api(`/shop/items/${item.id}`, { method: 'DELETE' });
+    if (!result.ok) return setError(result.message);
+    await load();
+  }
+
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      {!items && !error && <p className="notice">Cargando…</p>}
+      {items?.length === 0 && <p className="notice">Todavía no hay artículos.</p>}
+      {items?.map((item) => (
+        <div key={item.id} className="card economy-item">
+          {editing === item.id ? (
+            <ItemForm initial={item} currency={currency} onSubmit={(draft) => save(item.id, draft)} onCancel={() => setEditing(undefined)} />
+          ) : (
+            <div className="economy-item-row">
+              <div>
+                <strong>{item.name}</strong> · {item.price} {currency}
+                {!item.forSale && <span className="badge neutral">no se vende</span>}
+                <p className="muted small-text">
+                  {item.stock === null ? 'Sin límite de existencias' : `Quedan ${item.stock}`}
+                  {' · '}
+                  {item.stackable ? (item.perUserLimit ? `hasta ${item.perUserLimit} por persona` : 'apilable') : 'único'}
+                  {item.transferable ? ' · se puede dar' : ''}
+                  {item.consumable ? ' · se usa' : ''}
+                </p>
+              </div>
+              <span className="row-actions">
+                <button type="button" className="secondary small" onClick={() => setEditing(item.id)}>
+                  Editar
+                </button>
+                <button type="button" className="secondary small" onClick={() => void remove(item)}>
+                  Borrar
+                </button>
+              </span>
+            </div>
+          )}
+        </div>
+      ))}
+      {creating ? (
+        <div className="card">
+          <h3>Artículo nuevo</h3>
+          <ItemForm initial={EMPTY_ITEM} currency={currency} onSubmit={(draft) => save(undefined, draft)} onCancel={() => setCreating(false)} />
+        </div>
+      ) : (
+        <p>
+          <button type="button" onClick={() => setCreating(true)}>
+            Añadir un artículo
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
+// ---------- Saldos y entregas ----------
+
+function BalancesTab({ session, currency, onChanged }: { session: Session; currency: string; onChanged: () => void }) {
+  const members = useMembers(session);
+  const [items, setItems] = useState<ShopItem[]>([]);
+  const [userId, setUserId] = useState('');
+  const [amount, setAmount] = useState(0);
+  const [note, setNote] = useState('');
+  const [itemId, setItemId] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [itemNote, setItemNote] = useState('');
+  const [message, setMessage] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+
+  useEffect(() => {
+    void api<{ items: ShopItem[] }>('/shop/items').then((result) => result.ok && setItems(result.data.items));
+  }, []);
+
+  const name = members?.find((member) => member.userId === userId)?.displayName ?? '';
+
+  async function adjust(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(undefined);
+    setMessage(undefined);
+    const result = await api<{ balance: number }>('/economy/adjust', { method: 'POST', body: { userId, amount, note } });
+    if (!result.ok) return setError(result.message);
+    setMessage(`Hecho: ${name} tiene ahora ${result.data.balance} ${currency}.`);
+    setAmount(0);
+    setNote('');
+    onChanged();
+  }
+
+  async function grant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(undefined);
+    setMessage(undefined);
+    const result = await api<{ quantity: number }>('/inventory/grant', { method: 'POST', body: { userId, itemId, quantity, note: itemNote } });
+    if (!result.ok) return setError(result.message);
+    const item = items.find((entry) => entry.id === itemId)?.name ?? 'el artículo';
+    setMessage(`Hecho: ${name} tiene ahora ${result.data.quantity} × ${item}.`);
+    setQuantity(1);
+    setItemNote('');
+  }
+
+  return (
+    <>
+      <div className="card form">
+        <label>
+          Miembro
+          <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">— elige a alguien —</option>
+            {(members ?? []).map((member) => (
+              <option key={member.userId} value={member.userId}>
+                {member.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+        {userId && (
+          <p>
+            <a href={`/inventario/${userId}`}>Ver su inventario</a>
+          </p>
+        )}
+      </div>
+      {message && <p className="success">{message}</p>}
+      {error && <p className="error">{error}</p>}
+      {userId && (
+        <>
+          <form className="card form" onSubmit={adjust}>
+            <h3>Sumar o quitar {currency}</h3>
+            <div className="dice-limits">
+              <label>
+                Cantidad (negativa para quitar)
+                <input type="number" required value={amount} onChange={(e) => setAmount(Math.trunc(Number(e.target.value) || 0))} />
+              </label>
+              <label>
+                Motivo
+                <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Premio del concurso" />
+              </label>
+            </div>
+            <p>
+              <button type="submit" className="small" disabled={amount === 0}>
+                Aplicar
+              </button>
+            </p>
+          </form>
+          <form className="card form" onSubmit={grant}>
+            <h3>Entregar o retirar un artículo</h3>
+            <div className="dice-limits">
+              <label>
+                Artículo
+                <select required value={itemId} onChange={(e) => setItemId(e.target.value)}>
+                  <option value="">— elige —</option>
+                  {items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Cantidad (negativa para retirar)
+                <input type="number" required value={quantity} onChange={(e) => setQuantity(Math.trunc(Number(e.target.value) || 0))} />
+              </label>
+              <label>
+                Motivo
+                <input maxLength={300} value={itemNote} onChange={(e) => setItemNote(e.target.value)} />
+              </label>
+            </div>
+            <p className="muted small-text">No cobra ni toca las existencias de la tienda.</p>
+            <p>
+              <button type="submit" className="small" disabled={quantity === 0 || !itemId}>
+                Aplicar
+              </button>
+            </p>
+          </form>
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------- Registro ----------
+
+function LogTab({ session, currency }: { session: Session; currency: string }) {
+  const members = useMembers(session);
+  const [userId, setUserId] = useState('');
+  const [which, setWhich] = useState<'puntos' | 'inventario'>('puntos');
+  const [ledger, setLedger] = useState<LedgerEntry[] | undefined>();
+  const [movements, setMovements] = useState<InventoryMovement[] | undefined>();
+  const [error, setError] = useState<string | undefined>();
+
+  useEffect(() => {
+    const query = new URLSearchParams({ limit: '100' });
+    if (userId) query.set('usuario', userId);
+    setError(undefined);
+    if (which === 'puntos') {
+      void api<{ entries: LedgerEntry[] }>(`/economy/ledger?${query.toString()}`).then((result) => (result.ok ? setLedger(result.data.entries) : setError(result.message)));
+    } else {
+      void api<{ movements: InventoryMovement[] }>(`/inventory/movements?${query.toString()}`).then((result) =>
+        result.ok ? setMovements(result.data.movements) : setError(result.message),
+      );
+    }
+  }, [userId, which]);
+
+  return (
+    <>
+      <div className="row-actions">
+        <select value={which} onChange={(e) => setWhich(e.target.value as 'puntos' | 'inventario')} aria-label="Qué registro">
+          <option value="puntos">Movimientos de {currency}</option>
+          <option value="inventario">Movimientos de inventario</option>
+        </select>
+        <select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="De quién">
+          <option value="">De todos</option>
+          {(members ?? []).map((member) => (
+            <option key={member.userId} value={member.userId}>
+              {member.displayName}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="card table-wrap">
+        {which === 'puntos' ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Quién</th>
+                <th>Qué</th>
+                <th>Cantidad</th>
+                <th>Nota</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(ledger ?? []).map((entry) => (
+                <tr key={entry.id}>
+                  <td>{formatDate(entry.createdAt)}</td>
+                  <td>{entry.userName ?? 'Usuario eliminado'}</td>
+                  <td>{KIND_LABELS[entry.kind] ?? entry.kind}</td>
+                  <td className={entry.amount < 0 ? 'economy-negative' : 'economy-positive'}>
+                    {entry.amount > 0 ? '+' : ''}
+                    {entry.amount}
+                  </td>
+                  <td>
+                    {entry.note}
+                    {entry.createdByName && entry.kind === 'ajuste' ? <span className="muted"> · por {entry.createdByName}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Quién</th>
+                <th>Qué</th>
+                <th>Artículo</th>
+                <th>Nota</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(movements ?? []).map((movement) => (
+                <tr key={movement.id}>
+                  <td>{formatDate(movement.createdAt)}</td>
+                  <td>{movement.userName ?? 'Usuario eliminado'}</td>
+                  <td>
+                    {KIND_LABELS[movement.kind] ?? movement.kind}
+                    {movement.otherUserName ? ` ${movement.kind === 'envio' ? 'a' : 'de'} ${movement.otherUserName}` : ''}
+                  </td>
+                  <td>
+                    {movement.quantity > 0 ? '+' : ''}
+                    {movement.quantity} × {movement.itemName}
+                  </td>
+                  <td>
+                    {movement.note}
+                    {movement.createdByName && (movement.kind === 'entrega' || movement.kind === 'retirada') ? (
+                      <span className="muted"> · por {movement.createdByName}</span>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Administración › Puntos y tienda: ajustes (puntos por tema y respuesta, por foro, límites), los
+ * artículos de la tienda, ajustes de saldo y entregas, y el registro de todo.
+ */
+export function EconomyAdmin({ session }: { session: Session }) {
+  const { info, refresh } = useEconomy();
+  const [tab, setTab] = useState<Tab>('ajustes');
+  const currency = info?.settings.currency ?? 'puntos';
+  const tabs: [Tab, string][] = [
+    ['ajustes', 'Ajustes'],
+    ['articulos', 'Artículos'],
+    ['saldos', 'Saldos y entregas'],
+    ['registro', 'Registro'],
+  ];
+  return (
+    <>
+      <h2 className="page-title">Puntos y tienda</h2>
+      <p className="muted">
+        Los miembros ganan {currency} al publicar y los gastan en la tienda; lo comprado va a su inventario, donde pueden usarlo o darlo.
+        Todo queda registrado y se comprueba en el servidor.
+      </p>
+      {info && !info.settings.enabled && <p className="notice">Ahora están desactivados: actívalos en Ajustes cuando la tienda esté lista.</p>}
+      <nav className="explorer-tabs economy-tabs" aria-label="Secciones">
+        {tabs.map(([key, label]) => (
+          <button key={key} type="button" className={tab === key ? 'small' : 'secondary small'} aria-pressed={tab === key} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === 'ajustes' && <SettingsTab onSaved={refresh} />}
+      {tab === 'articulos' && <ItemsTab currency={currency} />}
+      {tab === 'saldos' && <BalancesTab session={session} currency={currency} onChanged={refresh} />}
+      {tab === 'registro' && <LogTab session={session} currency={currency} />}
+    </>
+  );
+}

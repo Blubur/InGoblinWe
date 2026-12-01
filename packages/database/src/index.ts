@@ -272,3 +272,38 @@ export {
   listDiceLog,
 } from './dice';
 export type { DiceSettings, DiceRoll, DiceLogEntry, NewDiceRoll } from './dice';
+export {
+  DEFAULT_ECONOMY_SETTINGS,
+  getEconomySettings,
+  saveEconomySettings,
+  getPointsBalance,
+  awardPostPoints,
+  adjustPoints,
+  listPointsLedger,
+  listTopBalances,
+  listShopItems,
+  findShopItem,
+  createShopItem,
+  updateShopItem,
+  deleteShopItem,
+  listInventory,
+  holdLimit,
+  buyShopItem,
+  grantInventoryItem,
+  transferInventoryItem,
+  useInventoryItem,
+  listInventoryMovements,
+} from './economy';
+export type {
+  EconomySettings,
+  EconomyForumRule,
+  SaveEconomyResult,
+  AdjustPointsResult,
+  LedgerEntry,
+  ShopItem,
+  ShopItemInput,
+  InventoryEntry,
+  BuyResult,
+  InventoryChangeResult,
+  InventoryMovement,
+} from './economy';

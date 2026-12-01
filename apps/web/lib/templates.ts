@@ -211,6 +211,14 @@ export const RESERVED_NAMES = [
   'vista',
   // Páginas de extensiones.
   'extension',
+  // Tienda e inventario.
+  'moneda',
+  'saldo',
+  'articulos',
+  'persona',
+  'es_mio',
+  'inventario_url',
+  'tienda_url',
   'migas',
   'pagina_actual',
   'total_paginas',
