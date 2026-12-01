@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, type NavItem } from './AppShell';
 import {
@@ -15,6 +15,8 @@ import {
 } from './CommunityCustomization';
 
 export type Session = Me['user'];
+
+const NO_TEMPLATES: Record<string, string> = {};
 
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
 export function refreshNotificationCount(): void {
@@ -73,7 +75,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const custom = useSiteCustomization(Boolean(session && communityName), session?.role === 'admin');
   const templateData = useTemplateContext(custom.site);
   // Las zonas de la comunidad no se muestran en Administración.
-  const zones = isAdminPath(pathname) ? {} : (custom.site?.zones ?? {});
+  const zones = isAdminPath(pathname) ? NO_TEMPLATES : (custom.site?.zones ?? NO_TEMPLATES);
+  // El mismo objeto mientras no cambie la personalización: si no, cada aviso nuevo repintaría las
+  // plantillas (y los formularios montados en ellas perderían lo escrito).
+  const templates = useMemo(() => (custom.site === undefined ? undefined : (custom.site?.zones ?? NO_TEMPLATES)), [custom.site]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,7 +157,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       value={{
         data: templateData,
         isAdmin: session.role === 'admin',
-        templates: custom.site === undefined ? undefined : (custom.site?.zones ?? {}),
+        templates,
       }}
     >
     <AppShell

@@ -128,7 +128,7 @@ export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteSt
 export interface TemplateData {
   data: Record<string, unknown> | null;
   isAdmin: boolean;
-  /** Plantillas publicadas (zonas y páginas). undefined: aún cargando. */
+  /** Plantillas publicadas (zonas, páginas, componentes y layouts). undefined: aún cargando. */
   templates?: Record<string, string>;
 }
 
@@ -177,7 +177,7 @@ export function useTemplateContext(site: SiteCustomization | null | undefined): 
  * Si la plantilla falla, los administradores ven el error; los demás, nada.
  */
 export function TemplateHtml({ source, className }: { source: string | undefined; className: string }) {
-  const { data, isAdmin } = useTemplateData();
+  const { data, isAdmin, templates } = useTemplateData();
   const pathname = usePathname();
   const router = useRouter();
   const [html, setHtml] = useState<string | undefined>(source && !hasTemplate(source) ? source : undefined);
@@ -189,14 +189,14 @@ export function TemplateHtml({ source, className }: { source: string | undefined
     if (!hasTemplate(source)) return setHtml(source);
     if (!data) return;
     let cancelled = false;
-    renderTemplate(source, { ...data, pagina: { ruta: pathname } }).then(
+    renderTemplate(source, { ...data, pagina: { ruta: pathname } }, templates).then(
       (rendered) => !cancelled && setHtml(rendered),
       (failure: unknown) => !cancelled && setError(failure instanceof Error ? failure.message.split('\n')[0] : String(failure)),
     );
     return () => {
       cancelled = true;
     };
-  }, [source, data, pathname]);
+  }, [source, data, pathname, templates]);
 
   if (error) return isAdmin ? <p className={`${className} template-error`}>Error en la plantilla: {error}</p> : null;
   if (!html) return null;
@@ -286,14 +286,14 @@ export function TemplatePage({
     const placeholders = Object.fromEntries(componentNames.split(',').filter(Boolean).map((key) => [key, componentSlot(key)]));
     const base = { ...globalData, ...data, pagina: { ruta: pathname }, componentes: placeholders };
     (async () => {
-      if (!items) return renderTemplate(source, base);
+      if (!items) return renderTemplate(source, base, templates);
       if (!itemSource) throw new Error(`falta la plantilla ${items.template}.html (publícala desde Personalización)`);
       // Cada elemento con su plantilla; el resultado queda en elemento.tarjeta para la página.
       const list = (Array.isArray(data[items.list]) ? (data[items.list] as Record<string, unknown>[]) : []);
       const rendered = await Promise.all(
-        list.map(async (item) => ({ ...item, tarjeta: new TrustedHtml(await renderTemplate(itemSource, { ...base, [items.as]: item })) })),
+        list.map(async (item) => ({ ...item, tarjeta: new TrustedHtml(await renderTemplate(itemSource, { ...base, [items.as]: item }, templates)) })),
       );
-      return renderTemplate(source, { ...base, [items.list]: rendered });
+      return renderTemplate(source, { ...base, [items.list]: rendered }, templates);
     })().then(
       (rendered) => {
         if (cancelled) return;
@@ -306,7 +306,7 @@ export function TemplatePage({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, itemSource, globalData, data, pathname, componentNames]);
+  }, [source, itemSource, globalData, data, pathname, componentNames, templates]);
 
   // Tras pintar el HTML, se buscan los huecos de componentes para montarlos con portales.
   useEffect(() => {

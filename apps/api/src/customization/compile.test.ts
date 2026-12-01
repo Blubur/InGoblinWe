@@ -148,3 +148,39 @@ test('compilar: las plantillas originales de página son válidas y se publican 
   assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
   assert.ok(result.zones.portada && result.zones.foro);
 });
+
+test('compilar: componentes y layouts viajan con las zonas y se comprueban', async () => {
+  const ok = await compileCustomization([
+    { path: 'templates/componentes/tarjeta.html', content: '<!-- nota -->\n<div>{{ titulo }}</div>' },
+    { path: 'templates/componentes/vacio.html', content: '' },
+    { path: 'templates/layouts/base.html', content: '<main>{% bloque contenido %}{% finbloque %}</main>' },
+    { path: 'templates/header.html', content: '{% incluir "tarjeta" titulo: "Hola" %}{% incluir "vacio" %}' },
+    { path: 'pages/info.html', content: '{% extender "base" %}{% bloque contenido %}<h1>Info</h1>{% finbloque %}' },
+  ]);
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.problems));
+  assert.equal(ok.zones['componentes/tarjeta'], '<div>{{ titulo }}</div>');
+  assert.equal(ok.zones['componentes/vacio'], '');
+  assert.ok(ok.zones['layouts/base']);
+
+  const missing = await compileCustomization([{ path: 'templates/footer.html', content: '<p>\n{% incluir "nada" %}</p>' }]);
+  assert.ok(!missing.ok);
+  assert.deepEqual(
+    [missing.problems[0]!.file, missing.problems[0]!.line],
+    ['templates/footer.html', 2],
+  );
+  assert.match(missing.problems[0]!.message, /templates\/componentes\/nada\.html/);
+
+  const dynamic = await compileCustomization([{ path: 'templates/footer.html', content: '{% incluir cual %}' }]);
+  assert.ok(!dynamic.ok && /comillas/.test(dynamic.problems[0]!.message));
+
+  const loop = await compileCustomization([
+    { path: 'templates/componentes/a.html', content: '{% incluir "b" %}' },
+    { path: 'templates/componentes/b.html', content: '{% incluir "a" %}' },
+    { path: 'templates/componentes/c.html', content: '{% incluir "c" %}' },
+  ]);
+  assert.ok(!loop.ok);
+  assert.equal(loop.problems.filter((p) => /círculo/.test(p.message)).length, 2);
+
+  const badName = await compileCustomization([{ path: 'templates/componentes/Mayus.html', content: 'x' }]);
+  assert.ok(!badName.ok && /minúsculas/.test(badName.problems[0]!.message));
+});

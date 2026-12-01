@@ -1,6 +1,6 @@
 import { Script } from 'node:vm';
 import { z } from 'zod';
-import { checkTemplate, RESERVED_NAMES, VARIABLE_NAME } from './templates';
+import { checkTemplate, MAX_PARTS, PART_NAME, partFile, RESERVED_NAMES, templateReferences, VARIABLE_NAME } from './templates';
 import { PAGE_TEMPLATES } from './page-templates';
 
 /**
@@ -15,6 +15,9 @@ import { PAGE_TEMPLATES } from './page-templates';
  * - templates/{header,footer,home,sidebar}.html: zonas HTML que la web pinta alrededor del foro
  *   (sin los comentarios <!-- -->), y templates/{portada,foro}.html: plantillas de página
  *   completas (ver page-templates.ts), que se guardan con las zonas.
+ * - templates/componentes/<nombre>.html y templates/layouts/<nombre>.html: piezas reutilizables
+ *   ({% incluir "nombre" %}, {% extender "nombre" %}); viajan con las zonas como componentes/<nombre>
+ *   y layouts/<nombre>. Al publicar se comprueba que existen y que no se incluyen en círculo.
  * - pages/**.html y pages/**.md: páginas propias en /p/<nombre> (el Markdown se convierte a HTML).
  * - config/variables.json: variables propias ({ "nombre": "texto o HTML" }).
  * Las zonas y las páginas son plantillas (Liquid en español, ver templates.ts): aquí se comprueba
@@ -287,14 +290,74 @@ function withoutComments(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, '').trim();
 }
 
-function collectZones(files: Map<string, string>): Record<string, string> {
+function collectZones(files: Map<string, string>, problems: CompileProblem[]): Record<string, string> {
   const zones: Record<string, string> = {};
   // Las plantillas de página (portada, foro…) viajan con las zonas: la web las busca por nombre.
   for (const zone of [...ZONES, ...PAGE_TEMPLATES]) {
     const html = withoutComments(files.get(`templates/${zone}.html`) ?? '');
     if (html) zones[zone] = html;
   }
+  // Componentes y layouts (aunque estén vacíos: incluir uno vacío no es un error).
+  let parts = 0;
+  for (const [path, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    const match = /^templates\/(componentes|layouts)\/(.+)\.html$/.exec(path);
+    if (!match) continue;
+    if (!PART_NAME.test(match[2]!)) {
+      problems.push({ file: path, message: 'El nombre de un componente o layout solo admite minúsculas, números, - y _ (sin subcarpetas)' });
+      continue;
+    }
+    if (++parts > MAX_PARTS) {
+      problems.push({ file: path, message: `Como mucho ${MAX_PARTS} componentes y layouts` });
+      break;
+    }
+    zones[`${match[1]}/${match[2]}`] = withoutComments(content);
+  }
   return zones;
+}
+
+/**
+ * Comprueba los incluir/extender de todas las plantillas: el componente o layout existe, el nombre va
+ * entre comillas y ninguno acaba incluyéndose a sí mismo (colgaría la página).
+ */
+function checkParts(
+  zones: Record<string, string>,
+  pages: Record<string, CompiledPage>,
+  pageFiles: Map<string, string>,
+  problems: CompileProblem[],
+): void {
+  const sources: [file: string, key: string | undefined, source: string][] = [
+    ...Object.entries(zones).map(([zone, html]): [string, string | undefined, string] => [partFile(zone), zone.includes('/') ? zone : undefined, html]),
+    ...Object.entries(pages).map(([slug, page]): [string, undefined, string] => [pageFiles.get(slug) ?? `pages/${slug}`, undefined, page.html]),
+  ];
+  const graph = new Map<string, string[]>();
+  for (const [file, key, source] of sources) {
+    const edges: string[] = [];
+    for (const reference of templateReferences(source)) {
+      if (reference.dynamic) {
+        problems.push({ file, line: reference.line, message: `Plantilla: en «${reference.label}» el nombre va entre comillas` });
+      } else if (!/^(componentes|layouts)\//.test(reference.key) || !(reference.key in zones)) {
+        problems.push({ file, line: reference.line, message: `Plantilla: «${reference.label}» no existe (crea ${partFile(reference.key)})` });
+      } else {
+        edges.push(reference.key);
+      }
+    }
+    if (key) graph.set(key, edges);
+  }
+  // Círculos entre componentes y layouts (a incluye b, b incluye a…): se avisa una vez por círculo.
+  const done = new Set<string>();
+  const visit = (key: string, path: string[]): void => {
+    if (done.has(key)) return;
+    const loop = path.indexOf(key);
+    if (loop >= 0) {
+      const cycle = [...path.slice(loop), key];
+      problems.push({ file: partFile(cycle[0]!), message: `Plantilla: se incluye a sí misma en círculo (${cycle.join(' → ')})` });
+      for (const member of cycle) done.add(member);
+      return;
+    }
+    for (const next of graph.get(key) ?? []) visit(next, [...path, key]);
+    done.add(key);
+  };
+  for (const key of graph.keys()) visit(key, []);
 }
 
 type MarkedModule = typeof import('marked');
@@ -390,11 +453,12 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
     .join('\n\n');
   const css = [scssCss && `/* styles/main.scss */\n${scssCss}`, plainCss].filter(Boolean).join('\n\n');
   const scripts = checkScripts(sources, problems);
-  const zones = collectZones(files);
+  const zones = collectZones(files, problems);
   const pageFiles = new Map<string, string>();
   const pages = await collectPages(sources, problems, pageFiles);
   const variables = checkVariables(files, problems);
   await checkTemplates(zones, pages, pageFiles, problems);
+  checkParts(zones, pages, pageFiles, problems);
 
   if (css.length > MAX_CSS_CHARS) problems.push({ file: 'styles/', message: `El CSS resultante pasa de ${MAX_CSS_CHARS} caracteres` });
   const jsChars = scripts.reduce((sum, script) => sum + script.code.length, 0);

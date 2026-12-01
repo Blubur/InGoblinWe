@@ -165,6 +165,28 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Componentes y layouts',
+    items: [
+      {
+        code: '{% incluir "tarjeta" titulo: "Hola", destacado: verdadero %}',
+        description:
+          'Pinta templates/componentes/tarjeta.html. Dentro se usan {{ titulo }} y {{ destacado }}, y también las variables de la página',
+      },
+      {
+        code: '{% para tema en ultimos_temas %}\n  {% incluir "fila_tema" tema: tema %}\n{% finpara %}',
+        description: 'Un componente por cada elemento de una lista',
+      },
+      {
+        code: '{% extender "base" %}\n{% bloque contenido %}\n  …\n{% finbloque %}',
+        description: 'Usa templates/layouts/base.html como marco y rellena sus bloques (lo de fuera de los bloques no se pinta)',
+      },
+      {
+        code: '{% bloque contenido %}\n  Texto por defecto\n{% finbloque %}',
+        description: 'En un layout: hueco que rellena cada página que lo extiende (si no lo rellena, sale el texto por defecto)',
+      },
+    ],
+  },
+  {
     title: 'Filtros (después de |)',
     items: [
       { code: ' | mayusculas', description: 'MAYÚSCULAS (también minusculas, capitalizar)' },

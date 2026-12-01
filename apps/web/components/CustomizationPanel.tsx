@@ -320,6 +320,12 @@ export function CustomizationPanel() {
                   botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
                 </li>
                 <li>
+                  <code>templates/componentes/nombre.html</code> son piezas reutilizables: se ponen en cualquier plantilla con{' '}
+                  <code>{'{% incluir "nombre" titulo: "…" %}'}</code>. <code>templates/layouts/nombre.html</code> son marcos con
+                  huecos <code>{'{% bloque contenido %}…{% finbloque %}'}</code> que una plantilla usa con{' '}
+                  <code>{'{% extender "nombre" %}'}</code>. Nombres en minúsculas, sin subcarpetas.
+                </li>
+                <li>
                   <code>pages/nombre.html</code> o <code>.md</code> se abre en <code>/p/nombre</code>; el título sale del primer
                   encabezado.
                 </li>

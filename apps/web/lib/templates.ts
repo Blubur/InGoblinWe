@@ -48,10 +48,81 @@ function translateWords(expression: string): string {
     .join('');
 }
 
+/**
+ * Componentes y layouts (Fase 6, tanda 3). Se guardan en templates/componentes/<nombre>.html y
+ * templates/layouts/<nombre>.html; en el motor se llaman «componentes/<nombre>» y «layouts/<nombre>».
+ *   {% incluir "tarjeta" titulo: tema.titulo, destacado: verdadero %}  → include (ve también las
+ *     variables de la página)
+ *   {% extender "base" %}  → layout; la página rellena los {% bloque nombre %}…{% finbloque %} del layout
+ */
+export const PART_NAME = /^[a-z0-9_-]{1,50}$/;
+export const PART_FOLDERS = { componente: 'componentes', layout: 'layouts' } as const;
+export const MAX_PARTS = 100;
+
+const INCLUDE_TAG = /^incluir\s+(["'])([^"']*)\1\s*,?\s*([\s\S]*)$/;
+const EXTEND_TAG = /^extender\s+(["'])([^"']*)\1$/;
+const BLOCK_TAG = /^bloque\s+([A-Za-z_]\w*)$/;
+
+/** verdadero/falso/nulo en los parámetros de incluir (no y/o: podrían ser nombres de parámetro). */
+function translateValues(expression: string): string {
+  return expression
+    .split(/("[^"]*"|'[^']*')/)
+    .map((part, index) =>
+      index % 2 === 1 ? part : part.replace(/\bverdadero\b/g, 'true').replace(/\bfalso\b/g, 'false').replace(/\bnulo\b/g, 'nil'),
+    )
+    .join('');
+}
+
+function translatePartTag(body: string): string | undefined {
+  let match = INCLUDE_TAG.exec(body);
+  if (match) return `include "componentes/${match[2]}"${match[3] ? `, ${translateValues(match[3])}` : ''}`;
+  match = EXTEND_TAG.exec(body);
+  if (match) return `layout "layouts/${match[2]}"`;
+  match = BLOCK_TAG.exec(body);
+  if (match) return `block ${match[1]}`;
+  if (body === 'finbloque') return 'endblock';
+  return undefined;
+}
+
+export interface PartReference {
+  /** Clave en el motor: componentes/<nombre> o layouts/<nombre> (o lo escrito, si es en inglés). */
+  key: string;
+  /** Cómo se escribió, para los mensajes: «incluir "tarjeta"». */
+  label: string;
+  line: number;
+  /** El nombre no va entre comillas (no se puede comprobar al publicar). */
+  dynamic?: boolean;
+}
+
+/** Componentes y layouts que usa una plantilla, con su línea (para comprobarlos al publicar). */
+export function templateReferences(source: string): PartReference[] {
+  const references: PartReference[] = [];
+  const pattern = /\{%-?\s*(incluir|extender|include|render|layout)\s+(?:(["'])([^"']*)\2|(\S+))/g;
+  for (const match of source.matchAll(pattern)) {
+    const [, tag, , quoted, bare] = match;
+    const line = source.slice(0, match.index).split('\n').length;
+    if (quoted === undefined) {
+      if (tag === 'layout' && bare === 'none') continue;
+      references.push({ key: bare ?? '', label: `${tag} ${bare ?? ''}`, line, dynamic: true });
+      continue;
+    }
+    const key = tag === 'incluir' ? `componentes/${quoted}` : tag === 'extender' ? `layouts/${quoted}` : quoted;
+    references.push({ key, label: `${tag} "${quoted}"`, line });
+  }
+  return references;
+}
+
+/** Ruta del archivo de un componente o layout a partir de su clave (componentes/x → templates/componentes/x.html). */
+export function partFile(key: string): string {
+  return `templates/${key}.html`;
+}
+
 /** Traduce las etiquetas en español a Liquid. Las variables ({{ }}) no se tocan. */
 export function translateTemplate(source: string): string {
   return source.replace(TAG, (whole, open: string, inner: string, close: string) => {
     const body = inner.trim();
+    const part = translatePartTag(body);
+    if (part) return `{%${open} ${part} ${close}%}`;
     for (const [pattern, replacement] of KEYWORDS) {
       if (pattern.test(body)) {
         const translated = body.replace(pattern, replacement);
@@ -187,10 +258,39 @@ const FILTERS: Record<(typeof SPANISH_FILTERS)[number], (value: unknown, ...args
   reemplazar: (v, from = '', to = '') => text(v).split(text(from)).join(text(to)),
 };
 
-let engine: Liquid | undefined;
-function getEngine(): Liquid {
-  if (engine) return engine;
-  engine = new Liquid({
+/**
+ * Componentes y layouts publicados (claves componentes/<nombre> y layouts/<nombre>), ya traducidos,
+ * como «sistema de archivos» del motor: incluir y extender solo leen de aquí (nunca del servidor).
+ */
+function partsFs(library: Record<string, string>) {
+  const parts = new Map<string, string>();
+  for (const [key, source] of Object.entries(library)) {
+    if (/^(componentes|layouts)\//.test(key)) parts.set(key, translateTemplate(source));
+  }
+  const read = (file: string): string => {
+    const source = parts.get(file);
+    if (source === undefined) throw new Error(`no existe ${partFile(file)}`);
+    return source;
+  };
+  return {
+    sep: '/',
+    exists: async (file: string) => parts.has(file),
+    existsSync: (file: string) => parts.has(file),
+    readFile: async (file: string) => read(file),
+    readFileSync: read,
+    // Los nombres ya son la clave completa: no hay carpetas ni rutas relativas.
+    resolve: (_dir: string, file: string, ext: string) => `${file}${ext}`,
+    dirname: () => '',
+  };
+}
+
+const EMPTY_LIBRARY: Record<string, string> = {};
+const engines = new WeakMap<Record<string, string>, Liquid>();
+
+function getEngine(library: Record<string, string> = EMPTY_LIBRARY): Liquid {
+  const cached = engines.get(library);
+  if (cached) return cached;
+  const engine = new Liquid({
     // Lo que viene de los miembros (títulos, nombres…) se escapa; el HTML de confianza no.
     outputEscape: (value: unknown) => (value instanceof TrustedHtml ? value.html : escapeHtml(text(value))),
     strictFilters: true,
@@ -199,10 +299,15 @@ function getEngine(): Liquid {
     renderLimit: 1000,
     parseLimit: 1_000_000,
     memoryLimit: 20_000_000,
+    fs: partsFs(library),
+    extname: '',
+    relativeReference: false,
+    cache: false,
   });
   for (const [name, filter] of Object.entries(FILTERS)) {
     engine.registerFilter(name, (value: unknown, ...args: unknown[]) => filter(value instanceof TrustedHtml ? value.html : value, ...args));
   }
+  engines.set(library, engine);
   return engine;
 }
 
@@ -211,8 +316,12 @@ export function hasTemplate(source: string): boolean {
   return source.includes('{{') || source.includes('{%');
 }
 
-/** Pinta una plantilla con los datos. Lanza un error con mensaje legible si falla. */
-export async function renderTemplate(source: string, data: Record<string, unknown>): Promise<string> {
+/**
+ * Pinta una plantilla con los datos. library: las plantillas publicadas (de ahí salen los
+ * componentes y layouts; debe ser siempre el mismo objeto mientras no cambie). Lanza un error con
+ * mensaje legible si falla.
+ */
+export async function renderTemplate(source: string, data: Record<string, unknown>, library?: Record<string, string>): Promise<string> {
   if (!hasTemplate(source)) return source;
-  return getEngine().parseAndRender(translateTemplate(source), data);
+  return getEngine(library).parseAndRender(translateTemplate(source), data);
 }
