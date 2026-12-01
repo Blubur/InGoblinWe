@@ -1,0 +1,174 @@
+import { after, before, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { loadRootEnv } from '@goblins/core';
+import { addMembership, createCommunity, createTempDatabase, type TempDatabase } from '@goblins/database';
+import type { AuthContext, AuthRequest } from '../auth/auth';
+import type { Tenant } from '../tenant/tenant';
+import type { Viewer } from '../forum/viewer';
+import { CustomizationController } from './customization.controller';
+import { checkContent, CustomizationService } from './customization.service';
+import { DEFAULT_FILES } from './defaults';
+import { createFileSchema, importSchema } from './schemas';
+
+loadRootEnv();
+
+test('personalización, esquemas: rutas con mensajes claros', () => {
+  assert.equal(createFileSchema.safeParse({ path: 'styles/a.css' }).success, true);
+  const bad = createFileSchema.safeParse({ path: '../etc/passwd' });
+  assert.equal(bad.success, false);
+  assert.match(bad.error!.issues[0]!.message, /Ruta no válida/);
+  assert.equal(importSchema.safeParse({ files: [] }).success, false);
+  assert.equal(importSchema.safeParse({ files: [{ path: 'config/a.json', content: '{}' }] }).success, true);
+});
+
+test('personalización: los .json no válidos se avisan con su línea', () => {
+  assert.deepEqual(checkContent('config/a.json', '{"a": 1}'), []);
+  assert.deepEqual(checkContent('styles/a.css', '{{{'), []);
+  const problems = checkContent('config/a.json', '{\n  "a": 1,\n}');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.message, /JSON no válido/);
+});
+
+const COMMUNITY_ID = randomUUID();
+const community: Tenant = { kind: 'community', community: { id: COMMUNITY_ID, slug: 'foro', name: 'Foro', status: 'active' } };
+const auth = (role: AuthContext['role']): AuthContext => ({
+  userId: `user-${role}`,
+  email: `${role}@example.com`,
+  displayName: role,
+  avatarUrl: '',
+  role,
+  canCreateCommunities: false,
+  csrfToken: 'x',
+});
+const requestOf = (tenant: Tenant | undefined, a?: AuthContext) => ({ tenant, auth: a }) as unknown as AuthRequest;
+
+test('personalización, controlador: solo dentro de una comunidad, con sesión; la comunidad sale del host', async () => {
+  const calls: unknown[][] = [];
+  const service = new Proxy({}, { get: () => async (...args: unknown[]) => (calls.push(args), {}) }) as unknown as CustomizationService;
+  const c = new CustomizationController(service);
+  const id = randomUUID();
+  const ops: ((r: AuthRequest) => Promise<unknown>)[] = [
+    (r) => c.list(r),
+    (r) => c.create(r, { path: 'styles/a.css' }),
+    (r) => c.exportAll(r),
+    (r) => c.importFiles(r, { files: [{ path: 'styles/a.css', content: '' }] }),
+    (r) => c.get(r, id),
+    (r) => c.save(r, id, { content: 'x' }),
+    (r) => c.move(r, id, { path: 'styles/b.css' }),
+    (r) => c.duplicate(r, id, { path: 'styles/b.css' }),
+    (r) => c.remove(r, id),
+    (r) => c.versions(r, id),
+    (r) => c.version(r, id, '1'),
+    (r) => c.restore(r, id, '1'),
+  ];
+  for (const op of ops) {
+    await assert.rejects(op(requestOf({ kind: 'platform' }, auth('owner'))), ForbiddenException);
+    await assert.rejects(op(requestOf(community)), UnauthorizedException);
+  }
+  assert.equal(calls.length, 0);
+  for (const op of ops) await op(requestOf(community, auth('admin')));
+  assert.equal(calls.length, ops.length);
+  for (const args of calls) assert.deepEqual(args[0], { communityId: COMMUNITY_ID, userId: 'user-admin', isAdmin: true });
+  await assert.rejects(c.create(requestOf(community, auth('admin')), { path: 'x/a.css' }), BadRequestException);
+  await assert.rejects(c.version(requestOf(community, auth('admin')), id, '0'), BadRequestException);
+});
+
+let temp: TempDatabase | undefined;
+let skipReason: string | undefined;
+
+before(async () => {
+  const created = await createTempDatabase(process.env.DATABASE_URL);
+  if (!created.db) skipReason = created.skipReason;
+  else temp = created.db;
+});
+
+after(async () => {
+  await temp?.drop();
+});
+
+function skipIfNoDb(t: TestContext): boolean {
+  if (!skipReason) return false;
+  t.skip(skipReason);
+  return true;
+}
+
+let counter = 0;
+
+async function world() {
+  const pool = temp!.pool;
+  const n = ++counter;
+  const created = await createCommunity(pool, { slug: `cust-${n}`, name: `Cust ${n}`, host: `cust-${n}.test` });
+  assert.ok(created.ok);
+  const communityId = created.community.id;
+  const viewer = async (label: string, isAdmin: boolean): Promise<Viewer> => {
+    const r = await pool.query<{ id: string }>(
+      `INSERT INTO users (email, display_name, password_hash) VALUES ($1, $2, 'x') RETURNING id`,
+      [`${label}${n}@example.com`, `${label}${n}`],
+    );
+    await addMembership(pool, communityId, r.rows[0]!.id, isAdmin ? 'admin' : 'member');
+    return { communityId, userId: r.rows[0]!.id, isAdmin };
+  };
+  return { service: new CustomizationService(pool), admin: await viewer('admin', true), member: await viewer('miembro', false) };
+}
+
+test('personalización, servicio: estructura inicial, guardar, conflicto, historial y restaurar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member } = await world();
+
+  await assert.rejects(service.list(member), ForbiddenException);
+  const listing = await service.list(admin);
+  assert.deepEqual(listing.files.map((f) => f.path).sort(), DEFAULT_FILES.map((f) => f.path).sort());
+  assert.equal(listing.usage.files, DEFAULT_FILES.length);
+  // La segunda vez no duplica nada.
+  assert.equal((await service.list(admin)).files.length, DEFAULT_FILES.length);
+
+  const theme = listing.files.find((f) => f.path === 'config/theme.json')!;
+  const broken = await service.save(admin, theme.id, { content: '{ "library": ', baseVersion: 1 });
+  assert.equal(broken.version, 2);
+  assert.equal(broken.problems.length, 1, 'se guarda, pero avisa');
+  await assert.rejects(service.save(admin, theme.id, { content: '{}', baseVersion: 1 }), ConflictException);
+  const fixed = await service.save(admin, theme.id, { content: '{ "library": "bulma" }', baseVersion: 2 });
+  assert.deepEqual(fixed.problems, []);
+
+  assert.deepEqual((await service.versions(admin, theme.id)).map((v) => v.version), [3, 2, 1]);
+  const restored = await service.restore(admin, theme.id, 1);
+  assert.equal(restored.version, 4);
+  assert.match(restored.content, /ninguna/);
+  assert.equal((await service.versions(admin, theme.id))[0]!.note, 'Restaurada desde la versión 1');
+  await assert.rejects(service.version(admin, theme.id, 99), NotFoundException);
+
+  const copy = await service.duplicate(admin, theme.id, 'config/copia.json');
+  assert.equal(copy.content, restored.content);
+  await assert.rejects(service.duplicate(admin, theme.id, 'config/copia.json'), ConflictException);
+  const moved = await service.move(admin, copy.id, 'config/otra/copia.json');
+  assert.equal(moved.path, 'config/otra/copia.json');
+  await service.remove(admin, copy.id);
+  await assert.rejects(service.get(admin, copy.id), NotFoundException);
+  await assert.rejects(service.save(member, theme.id, { content: '{}' }), ForbiddenException);
+});
+
+test('personalización, servicio: exportar e importar sin borrar nada; aislado por comunidad', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const one = await world();
+  const two = await world();
+  await one.service.list(one.admin);
+  await two.service.list(two.admin);
+
+  const exported = await one.service.exportAll(one.admin);
+  assert.equal(exported.format, 'goblins-customization');
+  assert.equal(exported.files.length, DEFAULT_FILES.length);
+
+  const files = exported.files.map((f) => (f.path === 'styles/custom.css' ? { ...f, content: 'body{color:red}' } : f));
+  files.push({ path: 'pages/nueva.md', content: '# Hola' });
+  const report = await two.service.importFiles(two.admin, files);
+  assert.deepEqual(report, { created: 1, updated: 1, unchanged: DEFAULT_FILES.length - 1, errors: [] });
+  assert.equal((await two.service.list(two.admin)).files.length, DEFAULT_FILES.length + 1);
+  assert.equal((await one.service.list(one.admin)).files.length, DEFAULT_FILES.length, 'la otra comunidad no cambia');
+
+  // Un id de otra comunidad no existe para esta.
+  const foreign = (await one.service.list(one.admin)).files[0]!;
+  await assert.rejects(two.service.get(two.admin, foreign.id), NotFoundException);
+  await assert.rejects(two.service.remove(two.admin, foreign.id), NotFoundException);
+});

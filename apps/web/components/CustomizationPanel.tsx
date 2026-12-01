@@ -1,0 +1,476 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  api,
+  type CustomizationFile,
+  type CustomizationFileSummary,
+  type CustomizationListing,
+  type CustomizationVersion,
+} from '../lib/api';
+import { formatDate } from '../lib/format';
+
+const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
+  ssr: false,
+  loading: () => <p className="notice">Cargando el editor…</p>,
+});
+const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
+  ssr: false,
+  loading: () => <p className="notice">Cargando la comparación…</p>,
+});
+
+const FOLDERS = [
+  { name: 'styles', label: 'Estilos (CSS y SCSS)' },
+  { name: 'scripts', label: 'JavaScript' },
+  { name: 'templates', label: 'Plantillas (HTML)' },
+  { name: 'pages', label: 'Páginas propias' },
+  { name: 'config', label: 'Configuración (JSON)' },
+] as const;
+
+const AUTOSAVE_KEY = 'goblins-personalizacion:autoguardado';
+
+/** Un archivo abierto en una pestaña: lo guardado y lo que hay en el editor. */
+interface OpenFile {
+  file: CustomizationFile;
+  draft: string;
+}
+
+const isDirty = (open: OpenFile) => open.draft !== open.file.content;
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/**
+ * Panel de personalización: explorador de archivos por carpeta, pestañas, editor CodeMirror,
+ * guardado (botón, Ctrl+S o automático), historial con comparación y restauración, e importar y
+ * exportar todos los archivos. Lo que se guarda aquí aún no cambia el foro: eso llega al publicar.
+ */
+export function CustomizationPanel() {
+  const [listing, setListing] = useState<CustomizationListing | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+  const [tabs, setTabs] = useState<OpenFile[]>([]);
+  const [activeId, setActiveId] = useState<string | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [autosave, setAutosave] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
+
+  const active = tabs.find((tab) => tab.file.id === activeId);
+
+  const reload = useCallback(async () => {
+    const result = await api<CustomizationListing>('/customization/files');
+    if (!result.ok) return setError(result.message);
+    setListing(result.data);
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    try {
+      setAutosave(window.localStorage.getItem(AUTOSAVE_KEY) === '1');
+    } catch {
+      // Sin almacenamiento: el autoguardado empieza apagado.
+    }
+  }, [reload]);
+
+  // Avisar antes de salir de la página con cambios sin guardar.
+  useEffect(() => {
+    const dirty = tabs.some(isDirty);
+    if (!dirty) return;
+    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [tabs]);
+
+  function flash(message: string) {
+    setNotice(message);
+    window.setTimeout(() => setNotice((current) => (current === message ? undefined : current)), 4000);
+  }
+
+  function replaceFile(file: CustomizationFile, keepDraft = false) {
+    setTabs((current) =>
+      current.map((tab) => (tab.file.id === file.id ? { file, draft: keepDraft ? tab.draft : file.content } : tab)),
+    );
+  }
+
+  async function openFile(summary: CustomizationFileSummary) {
+    setActiveId(summary.id);
+    setShowHistory(false);
+    if (tabs.some((tab) => tab.file.id === summary.id)) return;
+    const result = await api<{ file: CustomizationFile }>(`/customization/files/${summary.id}`);
+    if (!result.ok) return setError(result.message);
+    setTabs((current) =>
+      current.some((tab) => tab.file.id === summary.id) ? current : [...current, { file: result.data.file, draft: result.data.file.content }],
+    );
+  }
+
+  function closeTab(id: string) {
+    const tab = tabs.find((t) => t.file.id === id);
+    if (tab && isDirty(tab) && !window.confirm(`«${fileName(tab.file.path)}» tiene cambios sin guardar. ¿Cerrar igualmente?`)) return;
+    const rest = tabs.filter((t) => t.file.id !== id);
+    setTabs(rest);
+    if (activeId === id) setActiveId(rest.at(-1)?.file.id);
+  }
+
+  const save = useCallback(
+    async (target?: OpenFile) => {
+      const tab = target ?? active;
+      if (!tab || !isDirty(tab) || saving) return;
+      setSaving(true);
+      setError(undefined);
+      const result = await api<{ file: CustomizationFile }>(`/customization/files/${tab.file.id}`, {
+        method: 'PUT',
+        body: { content: tab.draft, baseVersion: tab.file.version },
+      });
+      setSaving(false);
+      if (!result.ok) {
+        if (result.status === 409) {
+          setError(`${result.message} Tus cambios siguen en el editor: cópialos antes de recargar el archivo.`);
+        } else setError(result.message);
+        return;
+      }
+      // Si se siguió escribiendo mientras se guardaba, se conserva lo nuevo como cambios pendientes.
+      setTabs((current) =>
+        current.map((t) => (t.file.id === tab.file.id ? { file: result.data.file, draft: t.draft === tab.draft ? result.data.file.content : t.draft } : t)),
+      );
+      setListing((current) =>
+        current
+          ? { ...current, files: current.files.map((f) => (f.id === result.data.file.id ? { ...result.data.file } : f)) }
+          : current,
+      );
+      if (!target) flash(`Guardado ${fileName(tab.file.path)} (versión ${result.data.file.version})`);
+    },
+    [active, saving],
+  );
+
+  // Autoguardado: 2 segundos después de dejar de escribir.
+  useEffect(() => {
+    if (!autosave || !active || !isDirty(active)) return;
+    const timer = window.setTimeout(() => void save(active), 2000);
+    return () => window.clearTimeout(timer);
+  }, [autosave, active, save]);
+
+  function toggleAutosave(on: boolean) {
+    setAutosave(on);
+    try {
+      window.localStorage.setItem(AUTOSAVE_KEY, on ? '1' : '0');
+    } catch {
+      // Se aplica solo a esta visita.
+    }
+  }
+
+  async function createFile(folder: string) {
+    const name = window.prompt(`Nombre del archivo nuevo en ${folder}/ (por ejemplo: extra.css o partes/botones.scss):`);
+    if (!name) return;
+    const result = await api<{ file: CustomizationFile }>('/customization/files', {
+      method: 'POST',
+      body: { path: `${folder}/${name.trim().replace(/^\/+/, '')}` },
+    });
+    if (!result.ok) return setError(result.message);
+    await reload();
+    setTabs((current) => [...current, { file: result.data.file, draft: result.data.file.content }]);
+    setActiveId(result.data.file.id);
+  }
+
+  async function moveFile(summary: CustomizationFileSummary) {
+    const path = window.prompt('Nueva ruta (puedes cambiar el nombre o la carpeta):', summary.path);
+    if (!path || path === summary.path) return;
+    const result = await api<{ file: CustomizationFile }>(`/customization/files/${summary.id}`, { method: 'PATCH', body: { path } });
+    if (!result.ok) return setError(result.message);
+    setTabs((current) => current.map((t) => (t.file.id === summary.id ? { ...t, file: { ...t.file, path: result.data.file.path } } : t)));
+    await reload();
+  }
+
+  async function duplicateFile(summary: CustomizationFileSummary) {
+    const dot = summary.path.lastIndexOf('.');
+    const suggestion = `${summary.path.slice(0, dot)}-copia${summary.path.slice(dot)}`;
+    const path = window.prompt('Ruta de la copia:', suggestion);
+    if (!path) return;
+    const result = await api(`/customization/files/${summary.id}/duplicate`, { method: 'POST', body: { path } });
+    if (!result.ok) return setError(result.message);
+    await reload();
+  }
+
+  async function deleteFile(summary: CustomizationFileSummary) {
+    if (!window.confirm(`¿Borrar ${summary.path}? Se borra también su historial y no se puede deshacer.`)) return;
+    const result = await api(`/customization/files/${summary.id}`, { method: 'DELETE' });
+    if (!result.ok) return setError(result.message);
+    setTabs((current) => current.filter((t) => t.file.id !== summary.id));
+    if (activeId === summary.id) setActiveId(undefined);
+    await reload();
+  }
+
+  async function exportAll() {
+    const result = await api<unknown>('/customization/export');
+    if (!result.ok) return setError(result.message);
+    const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `personalizacion-${window.location.hostname.split('.')[0]}-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  async function importFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    let files: unknown;
+    try {
+      files = (JSON.parse(await file.text()) as { files?: unknown }).files;
+    } catch {
+      return setError('Ese archivo no es una exportación de Goblins (JSON no válido).');
+    }
+    if (!Array.isArray(files)) return setError('Ese archivo no es una exportación de Goblins (no tiene «files»).');
+    if (!window.confirm(`Importar ${files.length} archivos. Los que ya existen se guardarán como versión nueva; no se borra nada. ¿Seguir?`)) return;
+    const result = await api<{ created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] }>(
+      '/customization/import',
+      { method: 'POST', body: { files } },
+    );
+    if (!result.ok) return setError(result.message);
+    const { created, updated, unchanged, errors } = result.data;
+    flash(`Importado: ${created} nuevos, ${updated} actualizados, ${unchanged} sin cambios.`);
+    if (errors.length) setError(`No se pudieron importar: ${errors.map((e) => `${e.path} (${e.message})`).join('; ')}`);
+    setTabs([]);
+    setActiveId(undefined);
+    await reload();
+  }
+
+  const byFolder = useMemo(() => {
+    const groups = new Map<string, CustomizationFileSummary[]>();
+    for (const file of listing?.files ?? []) {
+      const folder = file.path.split('/')[0]!;
+      groups.set(folder, [...(groups.get(folder) ?? []), file]);
+    }
+    return groups;
+  }, [listing]);
+
+  if (!listing) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+
+  return (
+    <>
+      <h2 className="page-title">Personalización</h2>
+      <p className="muted">
+        Archivos de la comunidad: estilos (CSS y SCSS), JavaScript, plantillas HTML, páginas propias y configuración. Cada
+        guardado queda en el historial. Por ahora solo se guardan: aplicarlos al foro con «Publicar» llega en la siguiente
+        tanda.
+      </p>
+      <div className="row-actions">
+        <button type="button" className="secondary small" onClick={() => void exportAll()}>
+          Exportar todo
+        </button>
+        <button type="button" className="secondary small" onClick={() => importInput.current?.click()}>
+          Importar…
+        </button>
+        <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => void importFile(e)} />
+        <label className="inline-check">
+          <input type="checkbox" checked={autosave} onChange={(e) => toggleAutosave(e.target.checked)} /> Guardar automáticamente
+        </label>
+        <span className="muted small-text">
+          {listing.usage.files}/{listing.limits.maxFiles} archivos · {Math.round(listing.usage.chars / 1000)} de{' '}
+          {listing.limits.maxTotalChars / 1000} mil caracteres
+        </span>
+      </div>
+      {error && (
+        <p className="error">
+          {error}{' '}
+          <button type="button" className="link-button" onClick={() => setError(undefined)}>
+            Cerrar
+          </button>
+        </p>
+      )}
+      {notice && <p className="success">{notice}</p>}
+
+      <div className="custom-layout">
+        <nav className="card file-explorer" aria-label="Archivos">
+          {FOLDERS.map((folder) => (
+            <section key={folder.name}>
+              <header className="folder-head">
+                <strong title={`${folder.name}/`}>{folder.label}</strong>
+                <button type="button" className="link-button" title={`Nuevo archivo en ${folder.name}/`} onClick={() => void createFile(folder.name)}>
+                  + nuevo
+                </button>
+              </header>
+              <ul>
+                {(byFolder.get(folder.name) ?? []).map((file) => {
+                  const tab = tabs.find((t) => t.file.id === file.id);
+                  return (
+                    <li key={file.id} className={file.id === activeId ? 'file-row active' : 'file-row'}>
+                      <button type="button" className="link-button file-name" title={file.path} onClick={() => void openFile(file)}>
+                        {file.path.slice(folder.name.length + 1)}
+                        {tab && isDirty(tab) ? ' •' : ''}
+                      </button>
+                      <span className="file-actions">
+                        <button type="button" className="link-button" title="Renombrar o mover" onClick={() => void moveFile(file)}>
+                          mover
+                        </button>
+                        <button type="button" className="link-button" title="Duplicar" onClick={() => void duplicateFile(file)}>
+                          copiar
+                        </button>
+                        <button type="button" className="link-button" title="Borrar" onClick={() => void deleteFile(file)}>
+                          borrar
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </nav>
+
+        <section className="editor-area">
+          {tabs.length > 0 && (
+            <div className="file-tabs" role="tablist" aria-label="Archivos abiertos">
+              {tabs.map((tab) => (
+                <span key={tab.file.id} className={tab.file.id === activeId ? 'file-tab active' : 'file-tab'}>
+                  <button type="button" className="link-button" role="tab" aria-selected={tab.file.id === activeId} title={tab.file.path} onClick={() => { setActiveId(tab.file.id); setShowHistory(false); }}>
+                    {fileName(tab.file.path)}
+                    {isDirty(tab) ? ' •' : ''}
+                  </button>
+                  <button type="button" className="link-button tab-close" aria-label={`Cerrar ${fileName(tab.file.path)}`} onClick={() => closeTab(tab.file.id)}>
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {!active ? (
+            <div className="card">
+              <p className="notice">Elige un archivo a la izquierda para editarlo.</p>
+            </div>
+          ) : (
+            <div className="card editor-card">
+              <div className="editor-toolbar">
+                <code>{active.file.path}</code>
+                <span className="muted small-text">
+                  versión {active.file.version} · {formatDate(active.file.updatedAt)}
+                  {active.file.updatedByName ? ` · ${active.file.updatedByName}` : ''}
+                </span>
+                <span className="toolbar-actions">
+                  <button type="button" className="secondary small" onClick={() => setShowHistory(!showHistory)}>
+                    {showHistory ? 'Volver al editor' : 'Historial'}
+                  </button>
+                  <button type="button" className="small" disabled={!isDirty(active) || saving} onClick={() => void save()}>
+                    {saving ? 'Guardando…' : isDirty(active) ? 'Guardar' : 'Guardado'}
+                  </button>
+                </span>
+              </div>
+              {active.file.problems.length > 0 && (
+                <ul className="file-problems">
+                  {active.file.problems.map((problem, index) => (
+                    <li key={index} className="error">
+                      {problem.line ? `Línea ${problem.line}: ` : ''}
+                      {problem.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {showHistory ? (
+                <History
+                  key={active.file.id}
+                  open={active}
+                  onRestored={(file) => {
+                    replaceFile(file);
+                    setShowHistory(false);
+                    flash(`Restaurada como versión ${file.version}`);
+                    void reload();
+                  }}
+                  onError={setError}
+                />
+              ) : (
+                <CodeFileEditor
+                  key={active.file.id}
+                  path={active.file.path}
+                  value={active.draft}
+                  onChange={(content) =>
+                    setTabs((current) => current.map((t) => (t.file.id === active.file.id ? { ...t, draft: content } : t)))
+                  }
+                  onSave={() => void save()}
+                />
+              )}
+              <p className="muted small-text">Ctrl+S guarda · Ctrl+F busca · Ctrl+H reemplaza · Ctrl+Espacio sugiere.</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+/** Historial de un archivo: versiones, comparación con lo que hay en el editor y restaurar. */
+function History({
+  open,
+  onRestored,
+  onError,
+}: {
+  open: OpenFile;
+  onRestored: (file: CustomizationFile) => void;
+  onError: (message: string) => void;
+}) {
+  const [versions, setVersions] = useState<CustomizationVersion[] | undefined>();
+  const [selected, setSelected] = useState<{ version: number; content: string } | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void api<{ versions: CustomizationVersion[] }>(`/customization/files/${open.file.id}/versions`).then((result) => {
+      if (result.ok) setVersions(result.data.versions);
+      else onError(result.message);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open.file.id, open.file.version]);
+
+  async function pick(version: number) {
+    const result = await api<{ version: number; content: string }>(`/customization/files/${open.file.id}/versions/${version}`);
+    if (!result.ok) return onError(result.message);
+    setSelected(result.data);
+  }
+
+  async function restore() {
+    if (!selected) return;
+    if (open.draft !== open.file.content && !window.confirm('Tienes cambios sin guardar en este archivo y se perderán. ¿Restaurar igualmente?')) return;
+    setBusy(true);
+    const result = await api<{ file: CustomizationFile }>(`/customization/files/${open.file.id}/versions/${selected.version}/restore`, {
+      method: 'POST',
+    });
+    setBusy(false);
+    if (!result.ok) return onError(result.message);
+    onRestored(result.data.file);
+  }
+
+  if (!versions) return <p className="notice">Cargando el historial…</p>;
+  return (
+    <div className="history">
+      <ul className="version-list">
+        {versions.map((v) => (
+          <li key={v.version} className={selected?.version === v.version ? 'active' : undefined}>
+            <button type="button" className="link-button" onClick={() => void pick(v.version)}>
+              Versión {v.version}
+            </button>{' '}
+            <span className="muted small-text">
+              {formatDate(v.createdAt)}
+              {v.createdByName ? ` · ${v.createdByName}` : ''} · {v.size} caracteres
+              {v.note ? ` · ${v.note}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {selected ? (
+        <>
+          <div className="row-actions">
+            <strong>Versión {selected.version}</strong>
+            <span className="muted small-text">(izquierda) frente a lo que hay ahora en el editor (derecha)</span>
+            {selected.version !== open.file.version && (
+              <button type="button" className="small" disabled={busy} onClick={() => void restore()}>
+                Restaurar esta versión
+              </button>
+            )}
+          </div>
+          <VersionDiff path={open.file.path} before={selected.content} after={open.draft} />
+        </>
+      ) : (
+        <p className="muted">Elige una versión para compararla con lo que hay ahora y, si quieres, restaurarla.</p>
+      )}
+      <p className="muted small-text">Se guardan las últimas versiones de cada archivo; restaurar crea una versión nueva.</p>
+    </div>
+  );
+}

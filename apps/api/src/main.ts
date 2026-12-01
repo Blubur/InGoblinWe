@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigError, loadRootEnv, parseConfig } from '@goblins/core';
 import { findCommunityByHost, type Pool } from '@goblins/database';
 import { AppModule } from './app.module';
@@ -26,7 +27,10 @@ async function bootstrap(): Promise<void> {
       : 'PROXY_SHARED_SECRET sin definir: se ignora el host reenviado',
   );
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Por defecto Express acepta 100 KB: no basta para mensajes largos ni archivos de personalización
+  // (hasta 500.000 caracteres, e importaciones de varios). Vercel corta igualmente a ~4,5 MB.
+  app.useBodyParser('json', { limit: '5mb' });
   app.setGlobalPrefix('api/v1');
 
   const pool = app.get<Pool>(DB_POOL);

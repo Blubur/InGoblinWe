@@ -237,6 +237,37 @@ export interface AppNotification {
   readAt: string | null;
 }
 
+// ---------- Personalización ----------
+
+export interface CustomizationFileSummary {
+  id: string;
+  path: string;
+  size: number;
+  version: number;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+export interface CustomizationFile extends CustomizationFileSummary {
+  content: string;
+  /** Avisos sobre el contenido (por ejemplo, JSON no válido). No impiden guardar. */
+  problems: { line?: number; message: string }[];
+}
+
+export interface CustomizationVersion {
+  version: number;
+  size: number;
+  note: string;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface CustomizationListing {
+  files: CustomizationFileSummary[];
+  usage: { files: number; chars: number };
+  limits: { maxFiles: number; maxFileChars: number; maxTotalChars: number; keepVersions: number };
+}
+
 // ---------- Mensajes privados ----------
 
 export interface ConversationParticipant {

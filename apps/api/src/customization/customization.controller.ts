@@ -1,0 +1,81 @@
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Req } from '@nestjs/common';
+import type { AuthRequest } from '../auth/auth';
+import { parse } from '../common/parse';
+import { requireViewer } from '../forum/forum.controller';
+import { idSchema } from '../forum/schemas';
+import { CustomizationService } from './customization.service';
+import { createFileSchema, importSchema, moveFileSchema, saveFileSchema, versionSchema } from './schemas';
+
+/** Personalización de la comunidad (archivos e historial). Solo administradores de la comunidad. */
+@Controller('customization')
+export class CustomizationController {
+  constructor(@Inject(CustomizationService) private readonly service: CustomizationService) {}
+
+  @Get('files')
+  async list(@Req() req: AuthRequest) {
+    return this.service.list(requireViewer(req));
+  }
+
+  @Post('files')
+  async create(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { file: await this.service.create(viewer, parse(createFileSchema, body)) };
+  }
+
+  @Get('export')
+  async exportAll(@Req() req: AuthRequest) {
+    return this.service.exportAll(requireViewer(req));
+  }
+
+  @Post('import')
+  async importFiles(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return this.service.importFiles(viewer, parse(importSchema, body).files);
+  }
+
+  @Get('files/:id')
+  async get(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { file: await this.service.get(requireViewer(req), parse(idSchema, id)) };
+  }
+
+  @Put('files/:id')
+  async save(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { file: await this.service.save(viewer, parse(idSchema, id), parse(saveFileSchema, body)) };
+  }
+
+  @Patch('files/:id')
+  async move(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { file: await this.service.move(viewer, parse(idSchema, id), parse(moveFileSchema, body).path) };
+  }
+
+  @Post('files/:id/duplicate')
+  async duplicate(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { file: await this.service.duplicate(viewer, parse(idSchema, id), parse(moveFileSchema, body).path) };
+  }
+
+  @Delete('files/:id')
+  @HttpCode(204)
+  async remove(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.service.remove(requireViewer(req), parse(idSchema, id));
+  }
+
+  @Get('files/:id/versions')
+  async versions(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { versions: await this.service.versions(requireViewer(req), parse(idSchema, id)) };
+  }
+
+  @Get('files/:id/versions/:version')
+  async version(@Req() req: AuthRequest, @Param('id') id: string, @Param('version') version: string) {
+    const viewer = requireViewer(req);
+    return await this.service.version(viewer, parse(idSchema, id), parse(versionSchema, version));
+  }
+
+  @Post('files/:id/versions/:version/restore')
+  async restore(@Req() req: AuthRequest, @Param('id') id: string, @Param('version') version: string) {
+    const viewer = requireViewer(req);
+    return { file: await this.service.restore(viewer, parse(idSchema, id), parse(versionSchema, version)) };
+  }
+}

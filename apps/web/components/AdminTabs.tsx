@@ -8,6 +8,7 @@ export const ADMIN_SECTIONS = [
   { href: '/admin/permissions', label: 'Permisos' },
   { href: '/admin/prefijos', label: 'Prefijos' },
   { href: '/admin/campos', label: 'Campos de perfil' },
+  { href: '/admin/personalizacion', label: 'Personalización' },
 ] as const;
 
 /** Migas y pestañas comunes de las páginas de administración de la comunidad. */

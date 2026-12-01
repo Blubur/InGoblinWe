@@ -1,0 +1,132 @@
+import { after, before, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadRootEnv } from '@goblins/core';
+import { createCommunity } from './communities';
+import {
+  createCustomizationFile,
+  CUSTOMIZATION_LIMITS,
+  customizationUsage,
+  deleteCustomizationFile,
+  findCustomizationFile,
+  findCustomizationVersion,
+  isValidCustomizationPath,
+  listCustomizationFiles,
+  listCustomizationVersions,
+  moveCustomizationFile,
+  saveCustomizationFile,
+} from './customization';
+import { createTempDatabase, type TempDatabase } from './testing';
+
+loadRootEnv();
+
+let temp: TempDatabase | undefined;
+let skipReason: string | undefined;
+
+before(async () => {
+  const created = await createTempDatabase(process.env.DATABASE_URL);
+  if (!created.db) skipReason = created.skipReason;
+  else temp = created.db;
+});
+
+after(async () => {
+  await temp?.drop();
+});
+
+function skipIfNoDb(t: TestContext): boolean {
+  if (!skipReason) return false;
+  t.skip(skipReason);
+  return true;
+}
+
+let counter = 0;
+
+async function setup(): Promise<{ communityId: string; userId: string }> {
+  const n = ++counter;
+  const created = await createCommunity(temp!.pool, { slug: `pers-${n}`, name: `Pers ${n}`, host: `pers-${n}.test` });
+  assert.ok(created.ok);
+  const user = await temp!.pool.query<{ id: string }>(
+    `INSERT INTO users (email, display_name, password_hash) VALUES ($1, $2, 'x') RETURNING id`,
+    [`pers${n}@example.com`, `Admin ${n}`],
+  );
+  return { communityId: created.community.id, userId: user.rows[0]!.id };
+}
+
+test('rutas: carpetas y extensiones permitidas, sin subir de carpeta ni archivos ocultos', () => {
+  for (const ok of ['styles/main.css', 'styles/parts/_vars.scss', 'config/theme.json', 'pages/normas.md', 'templates/header.html', 'scripts/a.b.js']) {
+    assert.equal(isValidCustomizationPath(ok), true, ok);
+  }
+  for (const bad of ['main.css', 'styles/', 'styles/x.exe', 'otros/x.css', 'styles/../x.css', 'styles/.oculto.css', '/styles/x.css', 'styles/x.css/', 'styles/a b.css', `styles/${'x'.repeat(200)}.css`]) {
+    assert.equal(isValidCustomizationPath(bad), false, bad);
+  }
+});
+
+test('archivos: crear, guardar versiones, conflicto, mover, restaurar y borrar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const pool = temp!.pool;
+  const { communityId, userId } = await setup();
+
+  const created = await createCustomizationFile(pool, communityId, { path: 'styles/main.css', content: 'a{}', userId });
+  assert.ok(created.ok);
+  assert.equal(created.file.version, 1);
+  assert.equal(created.file.size, 3);
+  assert.deepEqual(await createCustomizationFile(pool, communityId, { path: 'styles/MAIN.css', userId }), { ok: false, reason: 'duplicate' });
+
+  const v2 = await saveCustomizationFile(pool, communityId, created.file.id, { content: 'b{}', userId, baseVersion: 1 });
+  assert.ok(v2.ok);
+  assert.equal(v2.file.version, 2);
+  // Guardar sobre una versión vieja avisa del conflicto.
+  assert.deepEqual(await saveCustomizationFile(pool, communityId, created.file.id, { content: 'c{}', userId, baseVersion: 1 }), {
+    ok: false,
+    reason: 'conflict',
+    currentVersion: 2,
+  });
+  // Guardar lo mismo no crea versión.
+  const same = await saveCustomizationFile(pool, communityId, created.file.id, { content: 'b{}', userId });
+  assert.ok(same.ok);
+  assert.equal(same.file.version, 2);
+
+  const versions = await listCustomizationVersions(pool, communityId, created.file.id);
+  assert.deepEqual(versions.map((v) => v.version), [2, 1]);
+  assert.equal(await findCustomizationVersion(pool, communityId, created.file.id, 1), 'a{}');
+
+  const moved = await moveCustomizationFile(pool, communityId, created.file.id, 'styles/partes/main.css', userId);
+  assert.ok(moved.ok);
+  assert.equal(moved.file.path, 'styles/partes/main.css');
+  const other = await createCustomizationFile(pool, communityId, { path: 'styles/otro.css', userId });
+  assert.ok(other.ok);
+  assert.deepEqual(await moveCustomizationFile(pool, communityId, other.file.id, 'styles/partes/main.css', userId), {
+    ok: false,
+    reason: 'duplicate',
+  });
+
+  assert.deepEqual((await listCustomizationFiles(pool, communityId)).map((f) => f.path), ['styles/otro.css', 'styles/partes/main.css']);
+  assert.deepEqual(await customizationUsage(pool, communityId), { files: 2, chars: 3 });
+
+  assert.equal(await deleteCustomizationFile(pool, communityId, other.file.id), true);
+  assert.equal(await findCustomizationFile(pool, communityId, other.file.id), null);
+  assert.equal(await deleteCustomizationFile(pool, communityId, other.file.id), false);
+});
+
+test('archivos: límites de tamaño y aislamiento entre comunidades', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const pool = temp!.pool;
+  const one = await setup();
+  const two = await setup();
+  const big = 'x'.repeat(CUSTOMIZATION_LIMITS.maxFileChars + 1);
+  assert.deepEqual(await createCustomizationFile(pool, one.communityId, { path: 'styles/a.css', content: big, userId: one.userId }), {
+    ok: false,
+    reason: 'too_large',
+  });
+  const created = await createCustomizationFile(pool, one.communityId, { path: 'styles/a.css', content: 'a', userId: one.userId });
+  assert.ok(created.ok);
+  // Otra comunidad no lo ve ni lo toca, y puede tener la misma ruta.
+  assert.equal(await findCustomizationFile(pool, two.communityId, created.file.id), null);
+  assert.deepEqual(await saveCustomizationFile(pool, two.communityId, created.file.id, { content: 'z', userId: two.userId }), {
+    ok: false,
+    reason: 'not_found',
+    currentVersion: undefined,
+  });
+  assert.equal(await deleteCustomizationFile(pool, two.communityId, created.file.id), false);
+  assert.ok((await createCustomizationFile(pool, two.communityId, { path: 'styles/a.css', userId: two.userId })).ok);
+  assert.equal((await listCustomizationVersions(pool, two.communityId, created.file.id)).length, 0);
+});

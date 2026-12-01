@@ -1,0 +1,31 @@
+import { z } from 'zod';
+import { CUSTOMIZATION_LIMITS, isValidCustomizationPath } from '@goblins/database';
+
+export const filePathSchema = z
+  .string()
+  .trim()
+  .refine(isValidCustomizationPath, {
+    message:
+      'Ruta no válida: debe empezar por templates/, styles/, scripts/, config/ o pages/, usar solo letras, números, - _ y . y terminar en .html, .css, .scss, .js, .json, .md, .svg o .txt',
+  });
+
+const content = z.string().max(CUSTOMIZATION_LIMITS.maxFileChars, `Máximo ${CUSTOMIZATION_LIMITS.maxFileChars} caracteres`);
+
+export const createFileSchema = z.object({ path: filePathSchema, content: content.optional() });
+
+export const saveFileSchema = z.object({
+  content,
+  /** Versión sobre la que se editó: si alguien guardó entre medias, 409. */
+  baseVersion: z.number().int().min(1).optional(),
+});
+
+export const moveFileSchema = z.object({ path: filePathSchema });
+
+export const versionSchema = z.coerce.number().int().min(1, 'Versión no válida');
+
+export const importSchema = z.object({
+  files: z
+    .array(z.object({ path: filePathSchema, content }))
+    .min(1, 'No hay archivos que importar')
+    .max(CUSTOMIZATION_LIMITS.maxFiles, `Como mucho ${CUSTOMIZATION_LIMITS.maxFiles} archivos`),
+});

@@ -1874,3 +1874,171 @@ button.usercard-button:active:not(:disabled) {
 .forum-row .count a {
   font-weight: 600;
 }
+
+/* ---------- Personalización: explorador, pestañas y editor ---------- */
+
+.custom-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 14px;
+}
+
+.file-explorer {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  font-size: 0.85rem;
+}
+
+.file-explorer ul {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.folder-head strong {
+  font-size: 0.8rem;
+  color: var(--moss-d);
+}
+
+.folder-head .link-button {
+  font-size: 0.75rem;
+}
+
+.file-row {
+  display: grid;
+  gap: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.file-row.active {
+  background: rgba(79, 127, 99, 0.14);
+}
+
+.file-row .file-name {
+  overflow: hidden;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-actions {
+  display: none;
+  gap: 8px;
+  font-size: 0.72rem;
+}
+
+.file-row:hover .file-actions,
+.file-row:focus-within .file-actions,
+.file-row.active .file-actions {
+  display: flex;
+}
+
+.file-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.file-tab {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--sage-soft);
+  border-radius: 10px 10px 0 0;
+  background: #ffffff;
+  font-size: 0.82rem;
+}
+
+.file-tab.active {
+  border-color: var(--moss);
+  font-weight: 700;
+}
+
+.file-tab .link-button {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.editor-card {
+  display: grid;
+  gap: 10px;
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.file-editor,
+.file-editor .cm-editor {
+  min-height: 420px;
+}
+
+.file-editor {
+  max-height: 70vh;
+}
+
+.file-problems {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.inline-check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.version-list {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow: auto;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.version-list li.active {
+  font-weight: 700;
+}
+
+.version-diff {
+  max-height: 60vh;
+}
+
+.version-diff .cm-mergeView {
+  min-height: 260px;
+}
+
+@media (max-width: 900px) {
+  .custom-layout {
+    grid-template-columns: 1fr;
+  }
+}

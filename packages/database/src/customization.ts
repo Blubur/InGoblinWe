@@ -1,0 +1,256 @@
+import type { Pool } from 'pg';
+import { withTransaction } from './transaction';
+
+type Queryable = Pick<Pool, 'query'>;
+
+const UNIQUE_VIOLATION = '23505';
+
+/** Límites del espacio de personalización de cada comunidad. */
+export const CUSTOMIZATION_LIMITS = {
+  /** Archivos por comunidad. */
+  maxFiles: 300,
+  /** Caracteres por archivo (como el CHECK de la migración 0019). */
+  maxFileChars: 500_000,
+  /** Caracteres entre todos los archivos de la comunidad. */
+  maxTotalChars: 5_000_000,
+  /** Versiones que se guardan de cada archivo (las más recientes). */
+  keepVersions: 50,
+} as const;
+
+/** Carpetas de primer nivel y extensiones permitidas. */
+export const CUSTOMIZATION_FOLDERS = ['templates', 'styles', 'scripts', 'config', 'pages'] as const;
+export const CUSTOMIZATION_EXTENSIONS = ['html', 'css', 'scss', 'js', 'json', 'md', 'svg', 'txt'] as const;
+
+const PATH_PATTERN = new RegExp(
+  `^(${CUSTOMIZATION_FOLDERS.join('|')})(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+\\.(${CUSTOMIZATION_EXTENSIONS.join('|')})$`,
+);
+
+/** Si una ruta es válida para un archivo de personalización (igual que el CHECK de la migración). */
+export function isValidCustomizationPath(path: string): boolean {
+  return path.length >= 3 && path.length <= 200 && PATH_PATTERN.test(path) && !path.includes('..');
+}
+
+export interface CustomizationFileSummary {
+  id: string;
+  path: string;
+  /** Caracteres del contenido. */
+  size: number;
+  version: number;
+  updatedAt: Date;
+  updatedByName: string | null;
+}
+
+export interface CustomizationFile extends CustomizationFileSummary {
+  content: string;
+}
+
+export interface CustomizationVersion {
+  version: number;
+  size: number;
+  note: string;
+  createdAt: Date;
+  createdByName: string | null;
+}
+
+export type SaveFileResult =
+  | { ok: true; file: CustomizationFile }
+  | { ok: false; reason: 'not_found' | 'duplicate' | 'too_many' | 'too_large' | 'conflict'; currentVersion?: number };
+
+const SUMMARY = `f.id, f.path, char_length(f.content)::int AS size, f.version, f.updated_at AS "updatedAt",
+  u.display_name AS "updatedByName"`;
+
+function isUnique(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === UNIQUE_VIOLATION;
+}
+
+/** Abortar una transacción con un motivo conocido. */
+class Abort extends Error {
+  constructor(readonly reason: Exclude<SaveFileResult, { ok: true }>['reason'], readonly currentVersion?: number) {
+    super(reason);
+  }
+}
+
+async function usage(db: Queryable, communityId: string, exceptId?: string): Promise<{ files: number; chars: number }> {
+  const result = await db.query<{ files: number; chars: number }>(
+    `SELECT count(*)::int AS files, COALESCE(sum(char_length(content)), 0)::bigint::float8 AS chars
+       FROM customization_files WHERE community_id = $1 AND ($2::uuid IS NULL OR id <> $2)`,
+    [communityId, exceptId ?? null],
+  );
+  return { files: result.rows[0]?.files ?? 0, chars: Number(result.rows[0]?.chars ?? 0) };
+}
+
+/** Uso del espacio de la comunidad (para mostrarlo en el panel). */
+export async function customizationUsage(db: Queryable, communityId: string): Promise<{ files: number; chars: number }> {
+  return usage(db, communityId);
+}
+
+export async function listCustomizationFiles(db: Queryable, communityId: string): Promise<CustomizationFileSummary[]> {
+  const result = await db.query<CustomizationFileSummary>(
+    `SELECT ${SUMMARY} FROM customization_files f LEFT JOIN users u ON u.id = f.updated_by
+      WHERE f.community_id = $1 ORDER BY lower(f.path)`,
+    [communityId],
+  );
+  return result.rows;
+}
+
+export async function findCustomizationFile(db: Queryable, communityId: string, id: string): Promise<CustomizationFile | null> {
+  const result = await db.query<CustomizationFile>(
+    `SELECT ${SUMMARY}, f.content FROM customization_files f LEFT JOIN users u ON u.id = f.updated_by
+      WHERE f.community_id = $1 AND f.id = $2`,
+    [communityId, id],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** Todos los archivos con su contenido (para exportar y, más adelante, compilar). */
+export async function listCustomizationFilesWithContent(
+  db: Queryable,
+  communityId: string,
+): Promise<{ path: string; content: string }[]> {
+  const result = await db.query<{ path: string; content: string }>(
+    `SELECT path, content FROM customization_files WHERE community_id = $1 ORDER BY lower(path)`,
+    [communityId],
+  );
+  return result.rows;
+}
+
+async function trimVersions(db: Queryable, communityId: string, fileId: string): Promise<void> {
+  await db.query(
+    `DELETE FROM customization_file_versions
+      WHERE community_id = $1 AND file_id = $2
+        AND version <= (SELECT max(version) FROM customization_file_versions WHERE community_id = $1 AND file_id = $2) - $3`,
+    [communityId, fileId, CUSTOMIZATION_LIMITS.keepVersions],
+  );
+}
+
+/** Crea un archivo con su primera versión, respetando los límites de la comunidad. */
+export async function createCustomizationFile(
+  pool: Pool,
+  communityId: string,
+  input: { path: string; content?: string; userId: string; note?: string },
+): Promise<SaveFileResult> {
+  const content = input.content ?? '';
+  if (content.length > CUSTOMIZATION_LIMITS.maxFileChars) return { ok: false, reason: 'too_large' };
+  try {
+    const id = await withTransaction(pool, async (client) => {
+      // Bloquea a la comunidad para que dos altas a la vez no se salten los límites.
+      await client.query(`SELECT 1 FROM communities WHERE id = $1 FOR UPDATE`, [communityId]);
+      const used = await usage(client, communityId);
+      if (used.files >= CUSTOMIZATION_LIMITS.maxFiles) throw new Abort('too_many');
+      if (used.chars + content.length > CUSTOMIZATION_LIMITS.maxTotalChars) throw new Abort('too_large');
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO customization_files (community_id, path, content, updated_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+        [communityId, input.path, content, input.userId],
+      );
+      const fileId = inserted.rows[0]!.id;
+      await client.query(
+        `INSERT INTO customization_file_versions (community_id, file_id, version, content, note, created_by)
+         VALUES ($1, $2, 1, $3, $4, $5)`,
+        [communityId, fileId, content, input.note ?? '', input.userId],
+      );
+      return fileId;
+    });
+    return { ok: true, file: (await findCustomizationFile(pool, communityId, id))! };
+  } catch (error) {
+    if (error instanceof Abort) return { ok: false, reason: error.reason };
+    if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    throw error;
+  }
+}
+
+/**
+ * Guarda un contenido nuevo (una versión más). Con baseVersion, si alguien guardó entre medias
+ * responde conflict con la versión actual, para no pisar su cambio sin avisar.
+ */
+export async function saveCustomizationFile(
+  pool: Pool,
+  communityId: string,
+  id: string,
+  input: { content: string; userId: string; baseVersion?: number; note?: string },
+): Promise<SaveFileResult> {
+  if (input.content.length > CUSTOMIZATION_LIMITS.maxFileChars) return { ok: false, reason: 'too_large' };
+  try {
+    await withTransaction(pool, async (client) => {
+      const current = await client.query<{ version: number; content: string }>(
+        `SELECT version, content FROM customization_files WHERE community_id = $1 AND id = $2 FOR UPDATE`,
+        [communityId, id],
+      );
+      const row = current.rows[0];
+      if (!row) throw new Abort('not_found');
+      if (input.baseVersion !== undefined && input.baseVersion !== row.version) throw new Abort('conflict', row.version);
+      if (row.content === input.content && !input.note) return; // Nada cambia: no se crea versión.
+      const used = await usage(client, communityId, id);
+      if (used.chars + input.content.length > CUSTOMIZATION_LIMITS.maxTotalChars) throw new Abort('too_large');
+      const version = row.version + 1;
+      await client.query(
+        `UPDATE customization_files SET content = $3, version = $4, updated_at = now(), updated_by = $5
+          WHERE community_id = $1 AND id = $2`,
+        [communityId, id, input.content, version, input.userId],
+      );
+      await client.query(
+        `INSERT INTO customization_file_versions (community_id, file_id, version, content, note, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [communityId, id, version, input.content, input.note ?? '', input.userId],
+      );
+      await trimVersions(client, communityId, id);
+    });
+    return { ok: true, file: (await findCustomizationFile(pool, communityId, id))! };
+  } catch (error) {
+    if (error instanceof Abort) return { ok: false, reason: error.reason, currentVersion: error.currentVersion };
+    throw error;
+  }
+}
+
+/** Cambia la ruta (renombrar o mover a otra carpeta). */
+export async function moveCustomizationFile(
+  pool: Pool,
+  communityId: string,
+  id: string,
+  path: string,
+  userId: string,
+): Promise<SaveFileResult> {
+  try {
+    const result = await pool.query(
+      `UPDATE customization_files SET path = $3, updated_at = now(), updated_by = $4 WHERE community_id = $1 AND id = $2`,
+      [communityId, id, path, userId],
+    );
+    if (!result.rowCount) return { ok: false, reason: 'not_found' };
+    return { ok: true, file: (await findCustomizationFile(pool, communityId, id))! };
+  } catch (error) {
+    if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    throw error;
+  }
+}
+
+export async function deleteCustomizationFile(db: Queryable, communityId: string, id: string): Promise<boolean> {
+  const result = await db.query(`DELETE FROM customization_files WHERE community_id = $1 AND id = $2`, [communityId, id]);
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function listCustomizationVersions(
+  db: Queryable,
+  communityId: string,
+  fileId: string,
+): Promise<CustomizationVersion[]> {
+  const result = await db.query<CustomizationVersion>(
+    `SELECT v.version, char_length(v.content)::int AS size, v.note, v.created_at AS "createdAt", u.display_name AS "createdByName"
+       FROM customization_file_versions v LEFT JOIN users u ON u.id = v.created_by
+      WHERE v.community_id = $1 AND v.file_id = $2
+      ORDER BY v.version DESC`,
+    [communityId, fileId],
+  );
+  return result.rows;
+}
+
+export async function findCustomizationVersion(
+  db: Queryable,
+  communityId: string,
+  fileId: string,
+  version: number,
+): Promise<string | null> {
+  const result = await db.query<{ content: string }>(
+    `SELECT content FROM customization_file_versions WHERE community_id = $1 AND file_id = $2 AND version = $3`,
+    [communityId, fileId, version],
+  );
+  return result.rows[0]?.content ?? null;
+}

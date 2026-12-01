@@ -185,6 +185,28 @@ export type {
   CreateConversationResult,
   AddParticipantsResult,
 } from './conversations';
+export {
+  CUSTOMIZATION_LIMITS,
+  CUSTOMIZATION_FOLDERS,
+  CUSTOMIZATION_EXTENSIONS,
+  isValidCustomizationPath,
+  customizationUsage,
+  listCustomizationFiles,
+  listCustomizationFilesWithContent,
+  findCustomizationFile,
+  createCustomizationFile,
+  saveCustomizationFile,
+  moveCustomizationFile,
+  deleteCustomizationFile,
+  listCustomizationVersions,
+  findCustomizationVersion,
+} from './customization';
+export type {
+  CustomizationFile,
+  CustomizationFileSummary,
+  CustomizationVersion,
+  SaveFileResult,
+} from './customization';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';

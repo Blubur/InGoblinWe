@@ -1,0 +1,226 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  createCustomizationFile,
+  CUSTOMIZATION_LIMITS,
+  customizationUsage,
+  deleteCustomizationFile,
+  findCustomizationFile,
+  findCustomizationVersion,
+  listCustomizationFiles,
+  listCustomizationFilesWithContent,
+  listCustomizationVersions,
+  moveCustomizationFile,
+  saveCustomizationFile,
+  type CustomizationFile,
+  type CustomizationFileSummary,
+  type CustomizationVersion,
+  type Pool,
+  type SaveFileResult,
+} from '@goblins/database';
+import type { Viewer } from '../forum/viewer';
+import { DEFAULT_FILES } from './defaults';
+
+/** Aviso sobre el contenido de un archivo (no impide guardarlo). */
+export interface FileProblem {
+  line?: number;
+  message: string;
+}
+
+export interface FileListing {
+  files: CustomizationFileSummary[];
+  usage: { files: number; chars: number };
+  limits: typeof CUSTOMIZATION_LIMITS;
+}
+
+/**
+ * Comprobaciones rápidas al guardar: los .json deben ser JSON válido. No impiden guardar (se
+ * puede dejar un archivo a medias); la validación completa llega al publicar.
+ */
+export function checkContent(path: string, content: string): FileProblem[] {
+  if (!path.endsWith('.json') || content.trim() === '') return [];
+  try {
+    JSON.parse(content);
+    return [];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const position = /position (\d+)/.exec(message);
+    const line = position ? content.slice(0, Number(position[1])).split('\n').length : undefined;
+    return [{ line, message: `JSON no válido: ${message}` }];
+  }
+}
+
+function fail(result: Exclude<SaveFileResult, { ok: true }>): never {
+  switch (result.reason) {
+    case 'not_found':
+      throw new NotFoundException('El archivo no existe');
+    case 'duplicate':
+      throw new ConflictException('Ya hay un archivo con esa ruta');
+    case 'too_many':
+      throw new BadRequestException(`Como mucho ${CUSTOMIZATION_LIMITS.maxFiles} archivos por comunidad`);
+    case 'too_large':
+      throw new BadRequestException(
+        `Demasiado grande: hasta ${CUSTOMIZATION_LIMITS.maxFileChars.toLocaleString('es-ES')} caracteres por archivo y ` +
+          `${CUSTOMIZATION_LIMITS.maxTotalChars.toLocaleString('es-ES')} en total`,
+      );
+    case 'conflict':
+      throw new ConflictException({
+        statusCode: 409,
+        message: 'Otra persona guardó este archivo mientras lo editabas. Recarga para ver su versión.',
+        currentVersion: result.currentVersion,
+      });
+  }
+}
+
+/**
+ * Archivos de personalización de una comunidad (Fase 5). Solo los administradores de la
+ * comunidad; la comunidad sale siempre del host (Viewer), nunca del cliente.
+ */
+export class CustomizationService {
+  constructor(private readonly pool: Pool) {}
+
+  private requireAdmin(viewer: Viewer): void {
+    if (!viewer.isAdmin) throw new ForbiddenException('Solo los administradores personalizan la comunidad');
+  }
+
+  private async requireFile(viewer: Viewer, id: string): Promise<CustomizationFile> {
+    const file = await findCustomizationFile(this.pool, viewer.communityId, id);
+    if (!file) throw new NotFoundException('El archivo no existe');
+    return file;
+  }
+
+  /** Lista los archivos; la primera vez crea la estructura inicial. */
+  async list(viewer: Viewer): Promise<FileListing> {
+    this.requireAdmin(viewer);
+    let files = await listCustomizationFiles(this.pool, viewer.communityId);
+    if (files.length === 0) {
+      for (const file of DEFAULT_FILES) {
+        await createCustomizationFile(this.pool, viewer.communityId, { ...file, userId: viewer.userId, note: 'Estructura inicial' });
+      }
+      files = await listCustomizationFiles(this.pool, viewer.communityId);
+    }
+    return { files, usage: await customizationUsage(this.pool, viewer.communityId), limits: CUSTOMIZATION_LIMITS };
+  }
+
+  async get(viewer: Viewer, id: string): Promise<CustomizationFile & { problems: FileProblem[] }> {
+    this.requireAdmin(viewer);
+    const file = await this.requireFile(viewer, id);
+    return { ...file, problems: checkContent(file.path, file.content) };
+  }
+
+  async create(viewer: Viewer, input: { path: string; content?: string }): Promise<CustomizationFile & { problems: FileProblem[] }> {
+    this.requireAdmin(viewer);
+    const result = await createCustomizationFile(this.pool, viewer.communityId, { ...input, userId: viewer.userId });
+    if (!result.ok) fail(result);
+    return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
+  }
+
+  async save(
+    viewer: Viewer,
+    id: string,
+    input: { content: string; baseVersion?: number },
+  ): Promise<CustomizationFile & { problems: FileProblem[] }> {
+    this.requireAdmin(viewer);
+    const result = await saveCustomizationFile(this.pool, viewer.communityId, id, { ...input, userId: viewer.userId });
+    if (!result.ok) fail(result);
+    return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
+  }
+
+  /** Renombrar o mover (cambiar la ruta). */
+  async move(viewer: Viewer, id: string, path: string): Promise<CustomizationFile> {
+    this.requireAdmin(viewer);
+    const result = await moveCustomizationFile(this.pool, viewer.communityId, id, path, viewer.userId);
+    if (!result.ok) fail(result);
+    return result.file;
+  }
+
+  async duplicate(viewer: Viewer, id: string, path: string): Promise<CustomizationFile> {
+    this.requireAdmin(viewer);
+    const source = await this.requireFile(viewer, id);
+    const result = await createCustomizationFile(this.pool, viewer.communityId, {
+      path,
+      content: source.content,
+      userId: viewer.userId,
+      note: `Copia de ${source.path}`,
+    });
+    if (!result.ok) fail(result);
+    return result.file;
+  }
+
+  async remove(viewer: Viewer, id: string): Promise<void> {
+    this.requireAdmin(viewer);
+    if (!(await deleteCustomizationFile(this.pool, viewer.communityId, id))) throw new NotFoundException('El archivo no existe');
+  }
+
+  async versions(viewer: Viewer, id: string): Promise<CustomizationVersion[]> {
+    this.requireAdmin(viewer);
+    await this.requireFile(viewer, id);
+    return listCustomizationVersions(this.pool, viewer.communityId, id);
+  }
+
+  async version(viewer: Viewer, id: string, version: number): Promise<{ version: number; content: string }> {
+    this.requireAdmin(viewer);
+    await this.requireFile(viewer, id);
+    const content = await findCustomizationVersion(this.pool, viewer.communityId, id, version);
+    if (content === null) throw new NotFoundException('Esa versión no existe (se guardan las últimas)');
+    return { version, content };
+  }
+
+  /** Restaurar = guardar el contenido de una versión anterior como versión nueva. */
+  async restore(viewer: Viewer, id: string, version: number): Promise<CustomizationFile & { problems: FileProblem[] }> {
+    const old = await this.version(viewer, id, version);
+    const result = await saveCustomizationFile(this.pool, viewer.communityId, id, {
+      content: old.content,
+      userId: viewer.userId,
+      note: `Restaurada desde la versión ${version}`,
+    });
+    if (!result.ok) fail(result);
+    return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
+  }
+
+  /** Todos los archivos, para descargarlos como copia o llevarlos a otra comunidad. */
+  async exportAll(viewer: Viewer): Promise<{ format: 'goblins-customization'; version: 1; files: { path: string; content: string }[] }> {
+    this.requireAdmin(viewer);
+    return { format: 'goblins-customization', version: 1, files: await listCustomizationFilesWithContent(this.pool, viewer.communityId) };
+  }
+
+  /**
+   * Importa archivos: los que ya existen (misma ruta) se guardan como versión nueva y los demás
+   * se crean. No borra nada. Si uno falla, se informa y se sigue con el resto.
+   */
+  async importFiles(
+    viewer: Viewer,
+    files: { path: string; content: string }[],
+  ): Promise<{ created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] }> {
+    this.requireAdmin(viewer);
+    const existing = new Map(
+      (await listCustomizationFiles(this.pool, viewer.communityId)).map((file) => [file.path.toLowerCase(), file]),
+    );
+    const report = { created: 0, updated: 0, unchanged: 0, errors: [] as { path: string; message: string }[] };
+    for (const file of files) {
+      const current = existing.get(file.path.toLowerCase());
+      try {
+        if (current) {
+          const result = await saveCustomizationFile(this.pool, viewer.communityId, current.id, {
+            content: file.content,
+            userId: viewer.userId,
+          });
+          if (!result.ok) fail(result);
+          if (result.file.version === current.version) report.unchanged++;
+          else report.updated++;
+        } else {
+          const result = await createCustomizationFile(this.pool, viewer.communityId, {
+            ...file,
+            userId: viewer.userId,
+            note: 'Importado',
+          });
+          if (!result.ok) fail(result);
+          existing.set(file.path.toLowerCase(), result.file);
+          report.created++;
+        }
+      } catch (error) {
+        report.errors.push({ path: file.path, message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return report;
+  }
+}
