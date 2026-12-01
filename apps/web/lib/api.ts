@@ -355,6 +355,21 @@ export type DeletePostResult = { deleted: 'post'; post: Post } | { deleted: 'top
 
 // ---------- Grupos, reglas y acceso (administración) ----------
 
+/** Una persona del directorio de miembros (GET /directory). groups: solo para los administradores. */
+export interface DirectoryMember {
+  id: string;
+  displayName: string;
+  avatarUrl: string;
+  role: 'admin' | 'member';
+  joinedAt: string;
+  topics: number;
+  posts: number;
+  lastPostAt: string | null;
+  /** id del campo de perfil → valor (solo los que se ven en el miniperfil). */
+  fields: Record<string, string>;
+  groups: { id: string; name: string }[] | null;
+}
+
 export interface Group {
   id: string;
   name: string;

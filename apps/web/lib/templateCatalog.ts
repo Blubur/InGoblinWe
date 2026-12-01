@@ -198,6 +198,27 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: miembros',
+    onlyFor: 'templates/miembros.html',
+    items: [
+      {
+        code: '{% para miembro en miembros %}\n  <a href="{{ miembro.url }}">{{ miembro.avatar }} {{ miembro.nombre }}</a> · {{ miembro.mensajes }} mensajes\n{% finpara %}',
+        description: 'Miembros de esta página (nombre, url, avatar_url, rol, es_admin, alta, temas, mensajes, ultimo_mensaje, es_yo, mensaje_privado_url)',
+      },
+      { code: '{{ miembro.campo["Raza"] }}', description: 'Valor de un campo de perfil (los que salen en el miniperfil); miembro.campos: todos (nombre, valor)' },
+      { code: '{% para campo en campos_perfil %}<th>{{ campo }}</th>{% finpara %}', description: 'Nombres de esos campos, para hacer columnas' },
+      { code: '{{ miembro.grupos | unir: ", " }}', description: 'Sus grupos (solo lo ven los administradores)' },
+      { code: '{% si vista == "tarjetas" %}…{% sino %}…{% finsi %}', description: 'La vista elegida (tabla o tarjetas); también orden, dir, busqueda, rol_filtro' },
+      { code: '{{ total | plural: "miembro", "miembros" }}', description: 'Cuántos hay con los filtros (pagina_actual, total_paginas)' },
+      { code: '<a href="/miembros?orden=mensajes&vista=tarjetas">Más activos</a>', description: 'Enlace con un orden y una vista ya elegidos' },
+      { code: '{{ componentes.buscador }}', description: 'Buscador por nombre' },
+      { code: '{{ componentes.filtros }}', description: 'Filtro por rol (y por grupo, para administradores)' },
+      { code: '{{ componentes.orden }}', description: 'Selector de orden y sentido' },
+      { code: '{{ componentes.vista }}', description: 'Botones Tabla / Tarjetas' },
+      { code: '{{ componentes.paginacion }}', description: 'Números de página' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

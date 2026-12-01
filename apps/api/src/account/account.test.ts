@@ -18,9 +18,9 @@ import { AccessService } from '../forum/access.service';
 import { ForumController } from '../forum/forum.controller';
 import { ForumService } from '../forum/forum.service';
 import type { Tenant } from '../tenant/tenant';
-import { AccountController, UsersController } from './account.controller';
+import { AccountController, DirectoryController, UsersController } from './account.controller';
 import { AccountService } from './account.service';
-import { changeEmailSchema, changePasswordSchema, updateProfileSchema } from './schemas';
+import { changeEmailSchema, changePasswordSchema, directorySchema, updateProfileSchema } from './schemas';
 
 loadRootEnv();
 
@@ -186,6 +186,26 @@ test('perfil público: solo dentro de una comunidad y como miembro; id y paginac
   await assert.rejects(controller.profile(member, 'no-es-uuid'), (e) => e instanceof BadRequestException);
   await assert.rejects(controller.posts(member, ID, { limit: '500' }), (e) => e instanceof BadRequestException);
   assert.equal(calls.length, 2);
+});
+
+test('directorio: solo miembros de una comunidad; los filtros se validan y llegan como números', async () => {
+  const { service, calls } = recorder();
+  const controller = new DirectoryController(service);
+  await assert.rejects(controller.list(requestOf(platform, auth('owner')), {}), (e) => e instanceof ForbiddenException);
+  await assert.rejects(controller.list(requestOf(community), {}), (e) => e instanceof UnauthorizedException);
+  await assert.rejects(controller.list(requestOf(community, auth('user')), {}), (e) => e instanceof ForbiddenException);
+  assert.equal(calls.length, 0);
+
+  const member = requestOf(community, auth('member'));
+  await controller.list(member, { buscar: '  ana ', orden: 'mensajes', dir: 'asc', limit: '10', offset: '20', rol: 'admin' });
+  assert.deepEqual(calls[0]!.args, [
+    { communityId: COMMUNITY_ID, userId: 'user-member', isAdmin: false },
+    { buscar: 'ana', orden: 'mensajes', dir: 'asc', limit: 10, offset: 20, rol: 'admin' },
+  ]);
+  for (const bad of [{ orden: 'email' }, { dir: 'arriba' }, { rol: 'owner' }, { grupo: 'x' }, { limit: '500' }, { buscar: 'x'.repeat(65) }]) {
+    await assert.rejects(controller.list(member, bad), (e) => e instanceof BadRequestException, JSON.stringify(bad));
+  }
+  assert.ok(directorySchema.safeParse({}).success);
 });
 
 // ---------- Con PostgreSQL real ----------

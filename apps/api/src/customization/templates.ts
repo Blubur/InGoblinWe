@@ -208,6 +208,15 @@ export const RESERVED_NAMES = [
   'registro_url',
   'login_url',
   'perfil_url',
+  // Directorio de miembros.
+  'miembros',
+  'total',
+  'campos_perfil',
+  'busqueda',
+  'orden',
+  'dir',
+  'rol_filtro',
+  'vista',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

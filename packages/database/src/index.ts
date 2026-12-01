@@ -224,3 +224,5 @@ export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';
 export type { PoolClient } from 'pg';
 export { isLocalDatabaseUrl } from './local-url';
+export { DIRECTORY_SORTS, listMemberDirectory, listDirectoryFieldValues, listDirectoryGroups } from './directory';
+export type { DirectoryMember, DirectoryOptions, DirectorySort } from './directory';

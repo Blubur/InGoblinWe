@@ -2593,3 +2593,48 @@ button.usercard-button:active:not(:disabled) {
 .sidebar table {
   max-width: 100%;
 }
+
+/* ---------- Directorio de miembros ---------- */
+
+.directory-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+.directory-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.directory-filters,
+.directory-sort,
+.directory-view {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.member-name {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.member-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.member-card {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 16px 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

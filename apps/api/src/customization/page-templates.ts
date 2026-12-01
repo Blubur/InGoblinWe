@@ -9,7 +9,7 @@
  */
 
 /** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -470,6 +470,76 @@ const MENSAJES_USUARIO = `{% comentario %}
 {{ componentes.cargar_mas }}
 `;
 
+const MIEMBROS = `{% comentario %}
+  Directorio de miembros (/miembros). Lo ve cualquier miembro; las cifras no cuentan lo que quien
+  mira no puede abrir.
+  Variables: miembros de esta página (cada uno: id, nombre, url, avatar_url, avatar, rol, es_admin,
+  alta, temas, mensajes, ultimo_mensaje, campos —nombre, valor—, campo["Nombre del campo"], grupos
+  —solo para administradores—, es_yo, mensaje_privado_url), total, campos_perfil (nombres de los
+  campos que salen en el miniperfil), busqueda, orden (nombre, alta, mensajes, temas, actividad),
+  dir (asc, desc), rol_filtro, vista (tabla o tarjetas), pagina_actual, total_paginas.
+  Componentes: buscador, filtros (rol y, para administradores, grupo), orden, vista (Tabla /
+  Tarjetas), paginacion y avatar (de cada miembro, {{ miembro.avatar }}).
+  La dirección guarda la búsqueda: un enlace a /miembros?orden=mensajes&vista=tarjetas abre así.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Miembros</p>
+<h2 class="page-title">Miembros</h2>
+<div class="directory-bar">
+  {{ componentes.buscador }}
+  {{ componentes.filtros }}
+  {{ componentes.orden }}
+  {{ componentes.vista }}
+</div>
+<p class="muted">{{ total | plural: "miembro", "miembros" }}</p>
+
+{% si miembros.size == 0 %}
+  <p class="notice">No hay nadie con esos filtros.</p>
+{% sinosi vista == "tarjetas" %}
+<div class="member-cards">
+  {% para miembro en miembros %}
+  <a href="{{ miembro.url }}" class="card member-card plain">
+    {{ miembro.avatar }}
+    <strong>{{ miembro.nombre }}</strong>
+    {% si miembro.es_admin %}<span class="badge active">administrador</span>{% finsi %}
+    <small class="muted">{{ miembro.mensajes | plural: "mensaje", "mensajes" }} · {{ miembro.temas | plural: "tema", "temas" }}</small>
+  </a>
+  {% finpara %}
+</div>
+{% sino %}
+<div class="table-wrap card">
+  <table class="member-table">
+    <thead>
+      <tr>
+        <th>Nombre</th>
+        <th>Rol</th>
+        {% para campo en campos_perfil %}<th>{{ campo }}</th>{% finpara %}
+        <th>Temas</th>
+        <th>Mensajes</th>
+        <th>Último mensaje</th>
+        <th>Alta</th>
+        {% si usuario.es_admin %}<th>Grupos</th>{% finsi %}
+      </tr>
+    </thead>
+    <tbody>
+      {% para miembro en miembros %}
+      <tr>
+        <td><a href="{{ miembro.url }}" class="member-name">{{ miembro.avatar }}{{ miembro.nombre }}</a></td>
+        <td>{% si miembro.es_admin %}<span class="badge active">administrador</span>{% sino %}miembro{% finsi %}</td>
+        {% para campo en campos_perfil %}<td>{{ miembro.campo[campo] }}</td>{% finpara %}
+        <td>{{ miembro.temas }}</td>
+        <td>{{ miembro.mensajes }}</td>
+        <td class="muted">{% si miembro.ultimo_mensaje != "" %}{{ miembro.ultimo_mensaje | fecha }}{% sino %}—{% finsi %}</td>
+        <td class="muted">{{ miembro.alta | fecha }}</td>
+        {% si usuario.es_admin %}<td>{{ miembro.grupos | unir: ", " }}</td>{% finsi %}
+      </tr>
+      {% finpara %}
+    </tbody>
+  </table>
+</div>
+{% finsi %}
+{{ componentes.paginacion }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -485,6 +555,7 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   nueva_conversacion: NUEVA_CONVERSACION,
   temas_usuario: TEMAS_USUARIO,
   mensajes_usuario: MENSAJES_USUARIO,
+  miembros: MIEMBROS,
 };
 
 /** Ruta del archivo de una plantilla de página. */

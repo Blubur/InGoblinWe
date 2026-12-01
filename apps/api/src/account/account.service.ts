@@ -11,6 +11,9 @@ import {
   listPostsByAuthor,
   listProfileCommunities,
   listTopicsByAuthor,
+  listMemberDirectory,
+  listDirectoryFieldValues,
+  listDirectoryGroups,
   loadResolver,
   updateProfile,
   createSnippet,
@@ -29,7 +32,22 @@ import {
 } from '@goblins/database';
 import type { PasswordHasher } from '../auth/password';
 import type { Viewer } from '../forum/viewer';
-import type { ChangeEmailInput, ChangePasswordInput, UpdateProfileInput } from './schemas';
+import type { ChangeEmailInput, ChangePasswordInput, DirectoryQuery, UpdateProfileInput } from './schemas';
+
+/** Una persona del directorio de miembros. groups: solo para los administradores (null para el resto). */
+export interface DirectoryEntry {
+  id: string;
+  displayName: string;
+  avatarUrl: string;
+  role: 'admin' | 'member';
+  joinedAt: Date;
+  topics: number;
+  posts: number;
+  lastPostAt: Date | null;
+  /** Campos de perfil que ya se ven en el miniperfil: id del campo → valor. */
+  fields: Record<string, string>;
+  groups: { id: string; name: string }[] | null;
+}
 
 export interface PublicProfile {
   id: string;
@@ -158,6 +176,38 @@ export class AccountService {
       isSelf: viewer.userId === member.id,
       stats,
       communities,
+    };
+  }
+
+  /**
+   * Directorio de miembros: cualquier miembro lo ve. Las cifras no cuentan lo que quien mira no
+   * puede abrir; filtrar por grupo y ver los grupos de cada persona es solo de administradores.
+   */
+  async directory(viewer: Viewer, query: DirectoryQuery): Promise<{ members: DirectoryEntry[]; total: number }> {
+    if (query.grupo && !viewer.isAdmin) throw new ForbiddenException('Solo los administradores filtran por grupo');
+    const excludeTopicIds = await this.blockedFor(viewer);
+    const { members, total } = await listMemberDirectory(this.pool, viewer.communityId, {
+      search: query.buscar || undefined,
+      role: query.rol,
+      groupId: query.grupo,
+      sort: query.orden,
+      direction: query.dir,
+      limit: query.limit ?? 30,
+      offset: query.offset ?? 0,
+      excludeTopicIds,
+    });
+    const ids = members.map((member) => member.id);
+    const [values, groups] = await Promise.all([
+      listDirectoryFieldValues(this.pool, viewer.communityId, ids),
+      viewer.isAdmin ? listDirectoryGroups(this.pool, viewer.communityId, ids) : Promise.resolve([]),
+    ]);
+    return {
+      total,
+      members: members.map((member) => ({
+        ...member,
+        fields: Object.fromEntries(values.filter((v) => v.userId === member.id).map((v) => [v.fieldId, v.value])),
+        groups: viewer.isAdmin ? groups.filter((g) => g.userId === member.id).map((g) => ({ id: g.groupId, name: g.name })) : null,
+      })),
     };
   }
 

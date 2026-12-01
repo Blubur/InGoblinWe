@@ -190,7 +190,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     );
   }
 
-  const nav: NavItem[] = [{ href: '/', label: 'Inicio', match: ['/forums', '/topics'] }];
+  const nav: NavItem[] = [
+    { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
+    { href: '/miembros', label: 'Miembros' },
+  ];
   if (session.role === 'admin') nav.push({ href: '/admin', label: 'Administración' });
   const quick: NavItem[] = [
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },

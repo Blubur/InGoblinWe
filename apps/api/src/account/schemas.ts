@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DIRECTORY_SORTS } from '@goblins/database';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../auth/password';
 
 // Los límites coinciden con los CHECK de la migración 0009 y de 0002.
@@ -76,3 +77,15 @@ export const updateSnippetSchema = z
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;
+
+/** Directorio de miembros (GET /directory): ?buscar=&rol=&grupo=&orden=&dir=&limit=&offset= */
+export const directorySchema = z.object({
+  buscar: z.string().trim().max(64, 'La búsqueda admite como máximo 64 caracteres').optional(),
+  rol: z.enum(['admin', 'member'], { message: 'rol debe ser admin o member' }).optional(),
+  grupo: z.uuid({ message: 'Grupo no válido' }).optional(),
+  orden: z.enum(DIRECTORY_SORTS, { message: `orden debe ser: ${DIRECTORY_SORTS.join(', ')}` }).optional(),
+  dir: z.enum(['asc', 'desc'], { message: 'dir debe ser asc o desc' }).optional(),
+  limit: z.coerce.number().int().min(1, 'limit debe ser al menos 1').max(100, 'limit admite como máximo 100').optional(),
+  offset: z.coerce.number().int().min(0, 'offset no puede ser negativo').max(1_000_000).optional(),
+});
+export type DirectoryQuery = z.infer<typeof directorySchema>;

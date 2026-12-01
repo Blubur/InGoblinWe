@@ -22,7 +22,7 @@ import { requireViewer } from '../forum/forum.controller';
 import { idSchema, pageSchema } from '../forum/schemas';
 import { APP_CONFIG } from '../infra/tokens';
 import { AccountService } from './account.service';
-import { changeEmailSchema, changePasswordSchema, snippetSchema, updateProfileSchema, updateSnippetSchema } from './schemas';
+import { changeEmailSchema, changePasswordSchema, directorySchema, snippetSchema, updateProfileSchema, updateSnippetSchema } from './schemas';
 
 /** Cualquier sesión válida, en el panel central o en una comunidad. */
 function requireSession(req: AuthRequest): AuthContext {
@@ -125,3 +125,15 @@ export class UsersController {
   }
 }
 
+
+/** Directorio de miembros de la comunidad (memberlist): búsqueda, filtros, orden y paginación. */
+@Controller('directory')
+export class DirectoryController {
+  constructor(@Inject(AccountService) private readonly account: AccountService) {}
+
+  @Get()
+  async list(@Req() req: AuthRequest, @Query() query: unknown) {
+    const viewer = requireViewer(req);
+    return this.account.directory(viewer, parse(directorySchema, query));
+  }
+}
