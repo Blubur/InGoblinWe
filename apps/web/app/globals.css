@@ -2424,3 +2424,17 @@ button.usercard-button:active:not(:disabled) {
     min-height: 320px;
   }
 }
+
+/* Las líneas largas del código se desplazan dentro del editor, sin ensanchar la página. */
+.editor-card > *,
+.editor-with-variables > * {
+  min-width: 0;
+}
+
+.file-editor {
+  max-width: 100%;
+}
+
+.editor-toolbar code {
+  overflow-wrap: anywhere;
+}
