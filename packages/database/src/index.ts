@@ -36,6 +36,7 @@ export {
   createPost,
   findTopic,
   listTopics,
+  listRecentTopics,
   listPosts,
   listTopicsByAuthor,
   listPostsByAuthor,
@@ -53,6 +54,7 @@ export {
 export type {
   Topic,
   TopicLastPost,
+  RecentTopic,
   Post,
   PageOptions,
   CreateTopicResult,

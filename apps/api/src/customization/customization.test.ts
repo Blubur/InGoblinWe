@@ -7,6 +7,7 @@ import { addMembership, createCommunity, createTempDatabase, type TempDatabase }
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import type { Tenant } from '../tenant/tenant';
 import type { Viewer } from '../forum/viewer';
+import { ForumService } from '../forum/forum.service';
 import { CustomizationController } from './customization.controller';
 import { checkContent, CustomizationService } from './customization.service';
 import { DEFAULT_FILES } from './defaults';
@@ -63,6 +64,7 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
     (r) => c.version(r, id, '1'),
     (r) => c.restore(r, id, '1'),
     (r) => c.published(r),
+    (r) => c.context(r),
     (r) => c.page(r, 'normas', undefined),
     (r) => c.preview(r),
     (r) => c.publish(r),
@@ -103,6 +105,10 @@ function skipIfNoDb(t: TestContext): boolean {
 
 let counter = 0;
 
+async function forumWorld(pool: TempDatabase['pool']) {
+  return new ForumService(pool);
+}
+
 async function world() {
   const pool = temp!.pool;
   const n = ++counter;
@@ -117,7 +123,13 @@ async function world() {
     await addMembership(pool, communityId, r.rows[0]!.id, isAdmin ? 'admin' : 'member');
     return { communityId, userId: r.rows[0]!.id, isAdmin };
   };
-  return { service: new CustomizationService(pool), admin: await viewer('admin', true), member: await viewer('miembro', false) };
+  return {
+    service: new CustomizationService(pool, await forumWorld(pool)),
+    admin: await viewer('admin', true),
+    member: await viewer('miembro', false),
+    communityId,
+    pool,
+  };
 }
 
 test('personalización, servicio: estructura inicial, guardar, conflicto, historial y restaurar', async (t) => {
@@ -248,4 +260,31 @@ test('personalización, servicio: zonas y páginas propias se publican con lo de
   const page = await service.page(member, 'Normas', false);
   assert.match(page.html, /<h2>Normas de la comunidad<\/h2>/);
   await assert.rejects(service.page(member, 'otra', false), NotFoundException);
+});
+
+test('plantillas, contexto: comunidad, usuario, foros y últimos temas según quien mira', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member, communityId, pool } = await world();
+  const { createCategory, createForum, createTopic, setAccess } = await import('@goblins/database');
+  const category = await createCategory(pool, communityId, { name: 'Salón' });
+  const general = await createForum(pool, communityId, { categoryId: category.id, name: 'General', description: 'Charla' });
+  const staff = await createForum(pool, communityId, { categoryId: category.id, name: 'Staff' });
+  assert.ok(general.ok && staff.ok);
+  await setAccess(pool, communityId, { kind: 'forum', id: staff.forum.id }, { access: 'private', visibility: 'secret' });
+  assert.ok((await createTopic(pool, communityId, { forumId: general.forum.id, authorId: member.userId, title: 'Hola', body: 'x' })).ok);
+  assert.ok((await createTopic(pool, communityId, { forumId: staff.forum.id, authorId: admin.userId, title: 'Secreto', body: 'x' })).ok);
+
+  const info = { communityName: 'La Taberna', user: { id: member.userId, displayName: 'Ana', avatarUrl: '' } };
+  const forMember = await service.context(member, info);
+  assert.equal(forMember.comunidad.nombre, 'La Taberna');
+  assert.deepEqual([forMember.usuario.nombre, forMember.usuario.es_admin], ['Ana', false]);
+  assert.deepEqual(forMember.foros.map((f) => f.nombre), ['General']);
+  assert.deepEqual(forMember.categorias[0]!.foros.map((f) => f.nombre), ['General']);
+  assert.deepEqual(forMember.ultimos_temas.map((x) => x.titulo), ['Hola'], 'el tema secreto no aparece');
+  assert.equal(forMember.ultimos_temas[0]!.url.startsWith('/topics/'), true);
+  assert.deepEqual(forMember.estadisticas, { miembros: 2, foros: 1, temas: 1 });
+
+  const forAdmin = await service.context(admin, { ...info, user: { ...info.user, id: admin.userId } });
+  assert.deepEqual(forAdmin.ultimos_temas.map((x) => x.titulo).sort(), ['Hola', 'Secreto']);
+  assert.equal(forAdmin.usuario.es_admin, true);
 });

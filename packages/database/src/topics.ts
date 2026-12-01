@@ -255,6 +255,31 @@ export async function listTopics(
   return result.rows;
 }
 
+export type RecentTopic = Topic & { forumName: string };
+
+/**
+ * Temas con actividad más reciente de toda la comunidad (para las plantillas: «últimos temas»).
+ * excludeTopicIds: los que quien mira no puede abrir (listBlockedTopicIds).
+ */
+export async function listRecentTopics(
+  db: Queryable,
+  communityId: string,
+  options?: { limit?: number; excludeTopicIds?: string[] },
+): Promise<RecentTopic[]> {
+  const limit = Math.min(Math.max(Math.trunc(options?.limit ?? 10), 1), 50);
+  const result = await db.query<RecentTopic>(
+    `SELECT ${TOPIC_COLUMNS}, f.name AS "forumName"
+       FROM topics t
+       JOIN forums f ON f.community_id = t.community_id AND f.id = t.forum_id
+       LEFT JOIN users u ON u.id = t.author_id
+      WHERE t.community_id = $1 AND t.id <> ALL($3::uuid[])
+      ORDER BY t.last_post_at DESC, t.id
+      LIMIT $2`,
+    [communityId, limit, options?.excludeTopicIds ?? []],
+  );
+  return result.rows;
+}
+
 /** Mensajes de un tema en orden de publicación. */
 export async function listPosts(
   db: Queryable,

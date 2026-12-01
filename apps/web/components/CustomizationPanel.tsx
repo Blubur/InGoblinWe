@@ -18,6 +18,8 @@ const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
   ssr: false,
   loading: () => <p className="notice">Cargando el editor…</p>,
 });
+import { VariablesPanel } from './customization/VariablesPanel';
+
 const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
   ssr: false,
   loading: () => <p className="notice">Cargando la comparación…</p>,
@@ -56,6 +58,8 @@ export function CustomizationPanel() {
   const [saving, setSaving] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [autosave, setAutosave] = useState(false);
+  const [showVariables, setShowVariables] = useState(false);
+  const [insert, setInsert] = useState<{ text: string; id: number } | undefined>();
   const importInput = useRef<HTMLInputElement>(null);
 
   const active = tabs.find((tab) => tab.file.id === activeId);
@@ -277,6 +281,11 @@ export function CustomizationPanel() {
             encabezado.
           </li>
           <li>
+            Las zonas y las páginas son <strong>plantillas</strong>: <code>{'{{ comunidad.nombre }}'}</code>,{' '}
+            <code>{'{% si usuario.es_admin %}…{% finsi %}'}</code>, <code>{'{% para tema en ultimos_temas %}…{% finpara %}'}</code>.
+            El botón «Variables» del editor las explica y las inserta; ahí también creas tus variables propias.
+          </li>
+          <li>
             <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
             bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna).
           </li>
@@ -382,6 +391,14 @@ export function CustomizationPanel() {
                   {active.file.updatedByName ? ` · ${active.file.updatedByName}` : ''}
                 </span>
                 <span className="toolbar-actions">
+                  <button
+                    type="button"
+                    className={showVariables ? 'small' : 'secondary small'}
+                    onClick={() => setShowVariables(!showVariables)}
+                    title="Variables y fragmentos para las plantillas"
+                  >
+                    Variables
+                  </button>
                   <button type="button" className="secondary small" onClick={() => setShowHistory(!showHistory)}>
                     {showHistory ? 'Volver al editor' : 'Historial'}
                   </button>
@@ -413,15 +430,28 @@ export function CustomizationPanel() {
                   onError={setError}
                 />
               ) : (
-                <CodeFileEditor
-                  key={active.file.id}
-                  path={active.file.path}
-                  value={active.draft}
-                  onChange={(content) =>
-                    setTabs((current) => current.map((t) => (t.file.id === active.file.id ? { ...t, draft: content } : t)))
-                  }
-                  onSave={() => void save()}
-                />
+                <div className={showVariables ? 'editor-with-variables' : undefined}>
+                  <CodeFileEditor
+                    key={active.file.id}
+                    path={active.file.path}
+                    value={active.draft}
+                    insert={insert}
+                    onChange={(content) =>
+                      setTabs((current) => current.map((t) => (t.file.id === active.file.id ? { ...t, draft: content } : t)))
+                    }
+                    onSave={() => void save()}
+                  />
+                  {showVariables && (
+                    <VariablesPanel
+                      onInsert={(text) => setInsert({ text, id: Date.now() })}
+                      onVariablesSaved={(file) => {
+                        if (tabs.some((t) => t.file.id === file.id)) replaceFile({ ...file, problems: [] });
+                        void reload();
+                        flash('Variables guardadas');
+                      }}
+                    />
+                  )}
+                </div>
               )}
               <p className="muted small-text">Ctrl+S guarda · Ctrl+F busca · Ctrl+H reemplaza · Ctrl+Espacio sugiere.</p>
             </div>

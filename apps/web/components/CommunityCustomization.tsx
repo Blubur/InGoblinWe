@@ -1,7 +1,8 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
 import { api, type SiteCustomization } from '../lib/api';
 
 const PREVIEW_KEY = 'goblins:vista-previa';
@@ -122,11 +123,87 @@ export function useSiteCustomization(enabled: boolean, isAdmin: boolean): SiteSt
   return state;
 }
 
+/** Datos de las plantillas (variables integradas + páginas + variables propias) y si quien mira es admin. */
+export interface TemplateData {
+  data: Record<string, unknown> | null;
+  isAdmin: boolean;
+}
+
+const TemplateDataContext = createContext<TemplateData>({ data: null, isAdmin: false });
+export const TemplateDataProvider = TemplateDataContext.Provider;
+export function useTemplateData(): TemplateData {
+  return useContext(TemplateDataContext);
+}
+
+function usesTemplates(site: SiteCustomization): boolean {
+  return Object.values(site.zones).some(hasTemplate) || Object.keys(site.pages).length > 0;
+}
+
+/**
+ * Datos para las plantillas: GET /customization/context (lo que puede ver quien mira), más las
+ * páginas propias, la fecha y las variables propias (su HTML se pinta sin escapar). Solo se piden
+ * si la personalización usa plantillas.
+ */
+export function useTemplateContext(site: SiteCustomization | null | undefined): Record<string, unknown> | null {
+  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    if (!site || !usesTemplates(site)) return;
+    let cancelled = false;
+    void api<{ context: Record<string, unknown> }>('/customization/context').then((result) => {
+      if (cancelled || !result.ok) return;
+      const own = Object.fromEntries(
+        Object.entries(site.variables ?? {}).map(([name, value]) => [name, typeof value === 'string' ? new TrustedHtml(value) : value]),
+      );
+      setData({
+        ...own,
+        ...result.data.context,
+        paginas: Object.entries(site.pages).map(([nombre, titulo]) => ({ nombre, titulo, url: `/p/${nombre}` })),
+        fecha: { ahora: new Date().toISOString() },
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [site]);
+  return data;
+}
+
+/**
+ * HTML de la comunidad (zona o página propia), pintado como plantilla con los datos de quien mira.
+ * Si la plantilla falla, los administradores ven el error; los demás, nada.
+ */
+export function TemplateHtml({ source, className }: { source: string | undefined; className: string }) {
+  const { data, isAdmin } = useTemplateData();
+  const pathname = usePathname();
+  const [html, setHtml] = useState<string | undefined>(source && !hasTemplate(source) ? source : undefined);
+  const [error, setError] = useState<string | undefined>();
+
+  useEffect(() => {
+    setError(undefined);
+    if (!source) return setHtml(undefined);
+    if (!hasTemplate(source)) return setHtml(source);
+    if (!data) return;
+    let cancelled = false;
+    renderTemplate(source, { ...data, pagina: { ruta: pathname } }).then(
+      (rendered) => !cancelled && setHtml(rendered),
+      (failure: unknown) => !cancelled && setError(failure instanceof Error ? failure.message.split('\n')[0] : String(failure)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [source, data, pathname]);
+
+  if (error) return isAdmin ? <p className={`${className} template-error`}>Error en la plantilla: {error}</p> : null;
+  if (!html) return null;
+  // HTML que escriben los administradores de la comunidad (de confianza, como su JavaScript); lo
+  // que viene de los miembros (títulos, nombres…) ya sale escapado del motor de plantillas.
+  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 /** Una zona HTML de la comunidad (cabecera, pie, portada o barra lateral). */
 export function HtmlZone({ html, zone }: { html: string | undefined; zone: string }) {
   if (!html) return null;
-  // HTML que escriben los administradores de la comunidad (de confianza, como su JavaScript).
-  return <div className={`goblins-zone goblins-zone-${zone}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <TemplateHtml source={html} className={`goblins-zone goblins-zone-${zone}`} />;
 }
 
 export function CommunityCustomization({ site, preview, problems }: SiteState) {

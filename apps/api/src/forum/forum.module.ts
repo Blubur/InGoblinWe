@@ -27,5 +27,6 @@ import { MessagesService } from './messages.service';
       useFactory: (pool: Pool) => new AccessService(pool),
     },
   ],
+  exports: [ForumService],
 })
 export class ForumModule {}

@@ -158,10 +158,12 @@ test('publicaciones: una activa, volver a una anterior, quitar y aislamiento', a
     js: '',
     library: 'ninguna',
     zones: { header: '<p>Hola</p>' },
+    variables: { banner: '<b>Hola</b>', anio: 2026 },
     pages: { normas: { title: 'Normas', html: '<h2>Normas</h2>' }, 'guia/inicio': { title: 'Guía', html: '<p>g</p>' } },
     userId,
   });
   assert.deepEqual(third.zones, { header: '<p>Hola</p>' });
+  assert.deepEqual(third.variables, { banner: '<b>Hola</b>', anio: 2026 });
   assert.deepEqual(third.pageTitles, { normas: 'Normas', 'guia/inicio': 'Guía' });
   assert.deepEqual(await findPublishedPage(pool, communityId, 'guia/inicio'), { title: 'Guía', html: '<p>g</p>' });
   assert.equal(await findPublishedPage(pool, communityId, 'nada'), null);

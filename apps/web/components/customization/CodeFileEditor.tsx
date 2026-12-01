@@ -41,11 +41,14 @@ export default function CodeFileEditor({
   value,
   onChange,
   onSave,
+  insert,
 }: {
   path: string;
   value: string;
   onChange: (content: string) => void;
   onSave: () => void;
+  /** Texto que insertar donde está el cursor (cambia id para insertar otra vez). */
+  insert?: { text: string; id: number };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -92,6 +95,15 @@ export default function CodeFileEditor({
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
     }
   }, [value]);
+
+  // Insertar (por ejemplo, una variable del panel «Variables») en la posición del cursor.
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !insert) return;
+    editor.dispatch(editor.state.replaceSelection(insert.text));
+    editor.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insert?.id]);
 
   return <div ref={host} className="code-editor file-editor" />;
 }

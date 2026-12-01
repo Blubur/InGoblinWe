@@ -275,6 +275,8 @@ export interface CustomizationPublication {
   zones: Record<string, string>;
   /** Títulos de las páginas propias, por nombre (el contenido se pide aparte). */
   pageTitles: Record<string, string>;
+  /** Variables propias de la comunidad (config/variables.json). */
+  variables: Record<string, string | number | boolean>;
   createdAt: Date;
   createdByName: string | null;
 }
@@ -299,6 +301,7 @@ export async function createCustomizationPublication(
     library: string;
     zones?: Record<string, string>;
     pages?: Record<string, PublishedPage>;
+    variables?: Record<string, string | number | boolean>;
     userId: string;
   },
 ): Promise<CustomizationPublication> {
@@ -307,9 +310,18 @@ export async function createCustomizationPublication(
       communityId,
     ]);
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO customization_publications (community_id, css, js, library, zones, pages, is_active, created_by)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, true, $7) RETURNING id`,
-      [communityId, input.css, input.js, input.library, JSON.stringify(input.zones ?? {}), JSON.stringify(input.pages ?? {}), input.userId],
+      `INSERT INTO customization_publications (community_id, css, js, library, zones, pages, variables, is_active, created_by)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, true, $8) RETURNING id`,
+      [
+        communityId,
+        input.css,
+        input.js,
+        input.library,
+        JSON.stringify(input.zones ?? {}),
+        JSON.stringify(input.pages ?? {}),
+        JSON.stringify(input.variables ?? {}),
+        input.userId,
+      ],
     );
     await client.query(
       `DELETE FROM customization_publications
@@ -336,7 +348,7 @@ export async function findPublishedPage(db: Queryable, communityId: string, slug
 
 async function findPublication(db: Queryable, communityId: string, id: string): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.zones, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
       WHERE p.community_id = $1 AND p.id = $2`,
     [communityId, id],
@@ -350,7 +362,7 @@ export async function findActiveCustomizationPublication(
   communityId: string,
 ): Promise<CustomizationPublication | null> {
   const result = await db.query<CustomizationPublication>(
-    `SELECT p.id, p.css, p.js, p.library, p.zones, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
+    `SELECT p.id, p.css, p.js, p.library, p.zones, p.variables, ${PAGE_TITLES} AS "pageTitles", p.created_at AS "createdAt", u.display_name AS "createdByName"
        FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
       WHERE p.community_id = $1 AND p.is_active`,
     [communityId],

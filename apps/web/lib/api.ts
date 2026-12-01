@@ -272,6 +272,8 @@ export interface SiteCustomization {
   zones: Record<string, string>;
   /** Páginas propias: nombre → título. */
   pages: Record<string, string>;
+  /** Variables propias de la comunidad. */
+  variables: Record<string, string | number | boolean>;
   publishedAt: string | null;
 }
 

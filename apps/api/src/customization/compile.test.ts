@@ -119,3 +119,23 @@ test('compilar: páginas en Markdown (necesita marked)', async (t) => {
   assert.match(result.pages.ayuda!.html, /<strong>fuerte<\/strong>/);
   assert.match(result.pages.ayuda!.html, /<li>uno<\/li>/);
 });
+
+test('compilar: variables propias validadas; plantillas con errores no se publican', async () => {
+  const ok = await compileCustomization([
+    { path: 'config/variables.json', content: '{ "banner_navidad": "<b>¡Feliz Navidad!</b>", "anio": 2026, "activo": true }' },
+    { path: 'templates/header.html', content: '{% si usuario.es_admin %}{{ banner_navidad }}{% finsi %}' },
+  ]);
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.problems));
+  assert.deepEqual(ok.variables, { banner_navidad: '<b>¡Feliz Navidad!</b>', anio: 2026, activo: true });
+
+  const bad = await compileCustomization([
+    { path: 'config/variables.json', content: '{ "Mal Nombre": "x", "usuario": "x", "lista": [1] }' },
+    { path: 'templates/footer.html', content: '{% para x en y %}sin cerrar' },
+  ]);
+  assert.equal(bad.ok, false);
+  const messages = !bad.ok ? bad.problems.map((p) => `${p.file}: ${p.message}`).join('\n') : '';
+  assert.match(messages, /Mal Nombre/);
+  assert.match(messages, /variable de Goblins/);
+  assert.match(messages, /lista/);
+  assert.match(messages, /templates\/footer\.html: Plantilla/);
+});

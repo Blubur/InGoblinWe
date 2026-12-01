@@ -14,6 +14,8 @@ import {
   listForums,
   listPosts,
   listTopics,
+  listRecentTopics,
+  type RecentTopic,
   listUnlistedTopicIds,
   countContentByAuthor,
   createProfileField,
@@ -189,6 +191,13 @@ function isModerator(viewer: Viewer, resolver: AccessResolver, topic: Topic): bo
  */
 export class ForumService {
   constructor(private readonly pool: Pool) {}
+
+  /** Temas con actividad más reciente que quien mira puede abrir (para las plantillas). */
+  async recentTopics(viewer: Viewer, limit = 10): Promise<RecentTopic[]> {
+    const resolver = await resolverFor(this.pool, viewer);
+    const excludeTopicIds = await listBlockedTopicIds(this.pool, viewer.communityId, resolver);
+    return listRecentTopics(this.pool, viewer.communityId, { limit, excludeTopicIds });
+  }
 
   // ---------- Categorías ----------
 

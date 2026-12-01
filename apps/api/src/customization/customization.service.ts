@@ -27,6 +27,8 @@ import {
 } from '@goblins/database';
 import { compileCustomization, type CompiledScript, type CompileProblem, type CssLibrary } from './compile';
 import type { Viewer } from '../forum/viewer';
+import type { ForumService } from '../forum/forum.service';
+import { listCommunityMembers } from '@goblins/database';
 import { DEFAULT_FILES } from './defaults';
 
 /** Aviso sobre el contenido de un archivo (no impide guardarlo). */
@@ -44,9 +46,47 @@ export interface SiteCustomization {
   library: CssLibrary | string;
   /** HTML de las zonas (header, footer, home, sidebar). */
   zones: Record<string, string>;
-  /** Páginas propias: nombre → título (el contenido, con GET /customization/pages/<nombre>). */
+  /** Páginas propias: nombre → título (el contenido, con GET /customization/page). */
   pages: Record<string, string>;
+  /** Variables propias de la comunidad (config/variables.json). */
+  variables: Record<string, string | number | boolean>;
   publishedAt: Date | null;
+}
+
+export interface TemplateForum {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  url: string;
+  temas: number;
+  bloqueado: boolean;
+  subforos: TemplateForum[];
+}
+
+/** Variables integradas de las plantillas (nombres en español; ver la ayuda del panel). */
+export interface TemplateContext {
+  comunidad: { nombre: string; url: string };
+  usuario: { id: string; nombre: string; avatar: string; es_admin: boolean; perfil_url: string };
+  categorias: { nombre: string; foros: TemplateForum[] }[];
+  foros: TemplateForum[];
+  ultimos_temas: {
+    id: string;
+    titulo: string;
+    url: string;
+    autor: string;
+    autor_url: string;
+    cuenta: string;
+    respuestas: number;
+    fecha: string;
+    creado: string;
+    foro: string;
+    foro_url: string;
+    prefijo: string;
+    ultimo_autor: string;
+    fijado: boolean;
+    cerrado: boolean;
+  }[];
+  estadisticas: { miembros: number; foros: number; temas: number };
 }
 
 export type BuildOutcome = { ok: true; site: SiteCustomization } | { ok: false; problems: CompileProblem[] };
@@ -115,7 +155,11 @@ function fail(result: Exclude<SaveFileResult, { ok: true }>): never {
  * comunidad; la comunidad sale siempre del host (Viewer), nunca del cliente.
  */
 export class CustomizationService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    /** Para el contexto de las plantillas (foros y temas según los permisos de quien mira). */
+    private readonly forum?: ForumService,
+  ) {}
 
   private requireAdmin(viewer: Viewer): void {
     if (!viewer.isAdmin) throw new ForbiddenException('Solo los administradores personalizan la comunidad');
@@ -283,6 +327,7 @@ export class CustomizationService {
         library: result.library,
         zones: result.zones,
         pages: titlesOf(result.pages),
+        variables: result.variables,
         publishedAt: null,
       },
     };
@@ -299,6 +344,7 @@ export class CustomizationService {
       library: result.library,
       zones: result.zones,
       pages: result.pages,
+      variables: result.variables,
       userId: viewer.userId,
     });
     return {
@@ -310,6 +356,7 @@ export class CustomizationService {
         library: publication.library,
         zones: publication.zones,
         pages: publication.pageTitles,
+        variables: publication.variables,
         publishedAt: publication.createdAt,
       },
     };
@@ -326,7 +373,74 @@ export class CustomizationService {
       library: publication.library,
       zones: publication.zones,
       pages: publication.pageTitles,
+      variables: publication.variables,
       publishedAt: publication.createdAt,
+    };
+  }
+
+  /**
+   * Datos para las plantillas (las variables integradas), vistos por quien pregunta: solo los foros
+   * y temas que puede abrir. Las páginas, las variables propias, la fecha y la ruta las añade la web.
+   */
+  async context(
+    viewer: Viewer,
+    info: { communityName: string; user: { id: string; displayName: string; avatarUrl: string } },
+  ): Promise<TemplateContext> {
+    if (!this.forum) throw new Error('CustomizationService sin ForumService');
+    const [categories, forums, recent, members] = await Promise.all([
+      this.forum.listCategories(viewer),
+      this.forum.listForums(viewer),
+      this.forum.recentTopics(viewer, 10),
+      listCommunityMembers(this.pool, viewer.communityId),
+    ]);
+    const open = forums.filter((forum) => forum.accessible);
+    const forumView = (forum: (typeof open)[number]): TemplateForum => ({
+      id: forum.id,
+      nombre: forum.name,
+      descripcion: forum.description,
+      url: `/forums/${forum.id}`,
+      temas: forum.topicCount,
+      bloqueado: forum.isLocked,
+      subforos: open.filter((child) => child.parentForumId === forum.id).map((child) => forumView(child)),
+    });
+    return {
+      comunidad: { nombre: info.communityName, url: '/' },
+      usuario: {
+        id: info.user.id,
+        nombre: info.user.displayName,
+        avatar: info.user.avatarUrl,
+        es_admin: viewer.isAdmin,
+        perfil_url: `/users/${info.user.id}`,
+      },
+      categorias: categories
+        .filter((category) => category.accessible)
+        .map((category) => ({
+          nombre: category.name,
+          foros: open.filter((forum) => forum.categoryId === category.id && !forum.parentForumId).map(forumView),
+        })),
+      foros: open.map((forum) => ({ ...forumView(forum), subforos: [] })),
+      ultimos_temas: recent.map((topic) => ({
+        id: topic.id,
+        titulo: topic.title,
+        url: `/topics/${topic.id}`,
+        autor: topic.characterName ?? topic.authorName ?? 'Usuario eliminado',
+        autor_url: topic.characterId ? `/personajes/${topic.characterId}` : topic.authorId ? `/users/${topic.authorId}` : '',
+        cuenta: topic.authorName ?? 'Usuario eliminado',
+        respuestas: topic.replyCount,
+        fecha: topic.lastPostAt.toISOString(),
+        creado: topic.createdAt.toISOString(),
+        foro: topic.forumName,
+        foro_url: `/forums/${topic.forumId}`,
+        prefijo: topic.prefixName ?? '',
+        ultimo_autor: topic.lastPost ? (topic.lastPost.characterName ?? topic.lastPost.authorName ?? 'Usuario eliminado') : '',
+        fijado: topic.isPinned,
+        cerrado: topic.isLocked,
+      })),
+      estadisticas: {
+        miembros: members.length,
+        foros: open.length,
+        temas: open.reduce((sum, forum) => sum + forum.topicCount, 0),
+      },
     };
   }
 

@@ -1,5 +1,6 @@
 import { Script } from 'node:vm';
 import { z } from 'zod';
+import { checkTemplate, RESERVED_NAMES, VARIABLE_NAME } from './templates';
 
 /**
  * Compilación de la personalización de una comunidad (Fase 5, tanda 2). Trabaja solo con los
@@ -13,7 +14,13 @@ import { z } from 'zod';
  * - templates/{header,footer,home,sidebar}.html: zonas HTML que la web pinta alrededor del foro
  *   (sin los comentarios <!-- -->). El resto de templates/ queda para las plantillas (Fase 6).
  * - pages/**.html y pages/**.md: páginas propias en /p/<nombre> (el Markdown se convierte a HTML).
+ * - config/variables.json: variables propias ({ "nombre": "texto o HTML" }).
+ * Las zonas y las páginas son plantillas (Liquid en español, ver templates.ts): aquí se comprueba
+ * su sintaxis; la web las pinta con los datos de quien mira.
  */
+
+export const MAX_VARIABLES = 100;
+export type CustomVariables = Record<string, string | number | boolean>;
 
 /** Zonas HTML: archivo de templates/ → dónde se muestra. */
 export const ZONES = ['header', 'footer', 'home', 'sidebar'] as const;
@@ -73,6 +80,7 @@ export type CompileResult =
       library: CssLibrary;
       zones: Partial<Record<Zone, string>>;
       pages: Record<string, CompiledPage>;
+      variables: CustomVariables;
     }
   | { ok: false; problems: CompileProblem[] };
 
@@ -224,6 +232,54 @@ function checkScripts(files: SourceFile[], problems: CompileProblem[]): Compiled
   return scripts.map((script) => ({ path: script.path, code: script.content }));
 }
 
+function checkVariables(files: Map<string, string>, problems: CompileProblem[]): CustomVariables {
+  const file = 'config/variables.json';
+  const raw = files.get(file);
+  if (raw === undefined || raw.trim() === '') return {};
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch (error) {
+    problems.push({ file, message: `JSON no válido: ${error instanceof Error ? error.message : String(error)}` });
+    return {};
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    problems.push({ file, message: 'Debe ser un objeto: { "nombre": "valor", … }' });
+    return {};
+  }
+  const variables: CustomVariables = {};
+  const entries = Object.entries(data as Record<string, unknown>);
+  if (entries.length > MAX_VARIABLES) problems.push({ file, message: `Como mucho ${MAX_VARIABLES} variables` });
+  for (const [name, value] of entries.slice(0, MAX_VARIABLES)) {
+    if (!VARIABLE_NAME.test(name)) {
+      problems.push({ file, message: `«${name}»: el nombre solo admite minúsculas, números y _ (y no puede empezar por número)` });
+    } else if ((RESERVED_NAMES as readonly string[]).includes(name)) {
+      problems.push({ file, message: `«${name}» es una variable de Goblins: elige otro nombre` });
+    } else if (typeof value === 'string' ? value.length > 20_000 : typeof value !== 'number' && typeof value !== 'boolean') {
+      problems.push({ file, message: `«${name}»: el valor debe ser un texto (hasta 20.000 caracteres), un número o verdadero/falso` });
+    } else {
+      variables[name] = value as string | number | boolean;
+    }
+  }
+  return variables;
+}
+
+async function checkTemplates(
+  zones: Partial<Record<Zone, string>>,
+  pages: Record<string, CompiledPage>,
+  pageFiles: Map<string, string>,
+  problems: CompileProblem[],
+): Promise<void> {
+  for (const [zone, html] of Object.entries(zones)) {
+    const error = await checkTemplate(html ?? '');
+    if (error) problems.push({ file: `templates/${zone}.html`, line: error.line, message: `Plantilla: ${error.message}` });
+  }
+  for (const [slug, page] of Object.entries(pages)) {
+    const error = await checkTemplate(page.html);
+    if (error) problems.push({ file: pageFiles.get(slug) ?? `pages/${slug}`, line: error.line, message: `Plantilla: ${error.message}` });
+  }
+}
+
 function withoutComments(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, '').trim();
 }
@@ -267,9 +323,12 @@ function pageTitle(html: string, slug: string): string {
 
 const SLUG_PATTERN = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/;
 
-async function collectPages(sources: SourceFile[], problems: CompileProblem[]): Promise<Record<string, CompiledPage>> {
+async function collectPages(
+  sources: SourceFile[],
+  problems: CompileProblem[],
+  origin = new Map<string, string>(),
+): Promise<Record<string, CompiledPage>> {
   const pages: Record<string, CompiledPage> = {};
-  const origin = new Map<string, string>();
   for (const file of sources) {
     const match = /^pages\/(.+)\.(html|md)$/.exec(file.path);
     if (!match || file.content.trim() === '') continue;
@@ -287,7 +346,13 @@ async function collectPages(sources: SourceFile[], problems: CompileProblem[]): 
     if (match[2] === 'md') {
       try {
         const { marked } = await loadMarked();
-        html = await marked.parse(file.content, { gfm: true });
+        // Las etiquetas de plantilla se apartan antes de convertir (Markdown cambiaría sus comillas).
+        const kept: string[] = [];
+        const protectedSource = file.content.replace(/\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}/g, (tag) => {
+          kept.push(tag);
+          return `GOBLINSTAG${kept.length - 1}GOBLINSTAG`;
+        });
+        html = (await marked.parse(protectedSource, { gfm: true })).replace(/GOBLINSTAG(\d+)GOBLINSTAG/g, (_, index: string) => kept[Number(index)]!);
       } catch (error) {
         problems.push({
           file: file.path,
@@ -322,7 +387,10 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   const css = [scssCss && `/* styles/main.scss */\n${scssCss}`, plainCss].filter(Boolean).join('\n\n');
   const scripts = checkScripts(sources, problems);
   const zones = collectZones(files);
-  const pages = await collectPages(sources, problems);
+  const pageFiles = new Map<string, string>();
+  const pages = await collectPages(sources, problems, pageFiles);
+  const variables = checkVariables(files, problems);
+  await checkTemplates(zones, pages, pageFiles, problems);
 
   if (css.length > MAX_CSS_CHARS) problems.push({ file: 'styles/', message: `El CSS resultante pasa de ${MAX_CSS_CHARS} caracteres` });
   const jsChars = scripts.reduce((sum, script) => sum + script.code.length, 0);
@@ -334,5 +402,5 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   if (pageChars > MAX_PAGES_CHARS) problems.push({ file: 'pages/', message: `Las páginas pasan de ${MAX_PAGES_CHARS} caracteres` });
 
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, css, scripts, library, zones, pages };
+  return { ok: true, css, scripts, library, zones, pages, variables };
 }

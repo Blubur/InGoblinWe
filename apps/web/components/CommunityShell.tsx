@@ -5,7 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, type NavItem } from './AppShell';
-import { CommunityCustomization, HtmlZone, isAdminPath, useSiteCustomization } from './CommunityCustomization';
+import {
+  CommunityCustomization,
+  HtmlZone,
+  isAdminPath,
+  TemplateDataProvider,
+  useSiteCustomization,
+  useTemplateContext,
+} from './CommunityCustomization';
 
 export type Session = Me['user'];
 
@@ -64,6 +71,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
   const pathname = usePathname();
   const custom = useSiteCustomization(Boolean(session && communityName), session?.role === 'admin');
+  const templateData = useTemplateContext(custom.site);
   // Las zonas de la comunidad no se muestran en Administración.
   const zones = isAdminPath(pathname) ? {} : (custom.site?.zones ?? {});
 
@@ -140,6 +148,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   ];
 
   return (
+    <TemplateDataProvider value={{ data: templateData, isAdmin: session.role === 'admin' }}>
     <AppShell
       brand={communityName}
       tagline="comunidad"
@@ -156,5 +165,6 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       {children(session)}
       <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
+    </TemplateDataProvider>
   );
 }

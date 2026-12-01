@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { previewActive } from '../../../components/CommunityCustomization';
+import { previewActive, TemplateHtml } from '../../../components/CommunityCustomization';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api } from '../../../lib/api';
 
@@ -45,8 +45,8 @@ function PageView({ name, session }: { name: string; session: Session }) {
       </p>
       {error && <p className="error">{error}</p>}
       {!page && !error && <p className="notice">Cargando…</p>}
-      {/* HTML de los administradores de la comunidad (de confianza, como su JavaScript). */}
-      {page && <article className="card custom-page" dangerouslySetInnerHTML={{ __html: page.html }} />}
+      {/* Plantilla de los administradores, pintada con los datos de quien mira. */}
+      {page && <TemplateHtml source={page.html} className="card custom-page" />}
     </>
   );
 }

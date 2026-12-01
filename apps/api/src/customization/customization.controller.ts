@@ -49,6 +49,15 @@ export class CustomizationController {
     return { page: await this.service.page(viewer, parse(pageSlugSchema, name), preview === '1') };
   }
 
+  /** Variables integradas de las plantillas, con los datos que puede ver quien pregunta. */
+  @Get('context')
+  async context(@Req() req: AuthRequest) {
+    const viewer = requireViewer(req);
+    const communityName = req.tenant?.kind === 'community' ? req.tenant.community.name : '';
+    const user = { id: viewer.userId, displayName: req.auth?.displayName ?? '', avatarUrl: req.auth?.avatarUrl ?? '' };
+    return { context: await this.service.context(viewer, { communityName, user }) };
+  }
+
   /** Compilar sin publicar: errores o el resultado para la vista previa. */
   @Get('preview')
   async preview(@Req() req: AuthRequest) {
