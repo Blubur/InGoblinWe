@@ -260,11 +260,14 @@ export function TemplatePage({
   components,
   fallback,
   items,
+  loading = <p className="notice">Cargando…</p>,
 }: {
   name: string;
   data: Record<string, unknown>;
   components: TemplateComponents;
   fallback: ReactNode;
+  /** Lo que se ve mientras se carga (por defecto, «Cargando…»). */
+  loading?: ReactNode;
   /** Elementos que se pintan antes con su plantilla; quedan en elemento.tarjeta. */
   items?: TemplateItems;
 }) {
@@ -320,7 +323,7 @@ export function TemplatePage({
     );
   }, [html]);
 
-  if (templates === undefined) return <p className="notice">Cargando…</p>;
+  if (templates === undefined) return loading;
   if (!source || error) {
     return (
       <>
@@ -329,7 +332,7 @@ export function TemplatePage({
       </>
     );
   }
-  if (html === undefined) return <p className="notice">Cargando…</p>;
+  if (html === undefined) return loading;
   return (
     <>
       <div

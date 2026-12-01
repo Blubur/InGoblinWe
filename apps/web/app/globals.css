@@ -2438,3 +2438,8 @@ button.usercard-button:active:not(:disabled) {
 .editor-toolbar code {
   overflow-wrap: anywhere;
 }
+
+/* La barra lateral hecha con plantilla: su envoltorio no cuenta para la maquetación de .sidebar. */
+.goblins-plantilla-barra_lateral {
+  display: contents;
+}

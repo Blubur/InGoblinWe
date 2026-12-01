@@ -8,7 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema y cada mensaje) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -191,11 +192,51 @@ const MENSAJE = `{% comentario %}
 {% finsi %}
 `;
 
+const BARRA_LATERAL = `{% comentario %}
+  Barra lateral entera (en todas las páginas del foro; Administración siempre usa la de Goblins).
+  Variables: marca (nombre, inicial, lema, url), navegacion (cada enlace: nombre, url, activo,
+  contador), accesos (avisos y mensajes: nombre, url, activo, contador), menu_cuenta (nombre, url,
+  activo), cuenta (nombre, rol, avatar_url, perfil_url) y todas las generales (usuario, foros…).
+  Componentes: boton_menu (abre la barra en el móvil), cuenta (tarjeta con su menú y los iconos de
+  avisos y mensajes), salir (botón para cerrar sesión) y extra (la zona templates/sidebar.html).
+  Puedes añadir tus propios enlaces a la navegación, quitarlos o mostrarlos solo a algunos:
+    {% si usuario.es_admin %}<a href="/p/notas">Notas</a>{% finsi %}
+  o un enlace por cada página propia de pages/:
+    {% para p en paginas %}<a href="{{ p.url }}">{{ p.titulo }}</a>{% finpara %}
+{% fincomentario %}
+<div class="sidebar-head">
+  <a href="{{ marca.url }}" class="brand plain">
+    <span class="logo hex" aria-hidden="true">{{ marca.inicial }}</span>
+    <span class="brand-text">
+      <strong>{{ marca.nombre }}</strong>
+      {% si marca.lema != "" %}<small>{{ marca.lema }}</small>{% finsi %}
+    </span>
+  </a>
+  {{ componentes.boton_menu }}
+</div>
+
+<div class="sidebar-body">
+  {{ componentes.cuenta }}
+
+  <nav class="sidenav" aria-label="Principal">
+    {% para enlace en navegacion %}
+    <a href="{{ enlace.url }}"{% si enlace.activo %} class="active" aria-current="page"{% finsi %}>
+      <span class="pip hex" aria-hidden="true"></span>{{ enlace.nombre }}
+      {% si enlace.contador > 0 %}<span class="nav-badge">{{ enlace.contador }}</span>{% finsi %}
+    </a>
+    {% finpara %}
+  </nav>
+
+  {{ componentes.extra }}
+</div>
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
   tema: TEMA,
   mensaje: MENSAJE,
+  barra_lateral: BARRA_LATERAL,
 };
 
 /** Ruta del archivo de una plantilla de página. */

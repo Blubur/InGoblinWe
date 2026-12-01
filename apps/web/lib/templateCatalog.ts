@@ -89,6 +89,28 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta plantilla: barra lateral',
+    onlyFor: 'templates/barra_lateral.html',
+    items: [
+      { code: '{{ marca.nombre }}', description: 'Nombre del foro (inicial: su primera letra; lema; url: la portada)' },
+      {
+        code: '{% para enlace en navegacion %}\n  <a href="{{ enlace.url }}"{% si enlace.activo %} class="active"{% finsi %}>{{ enlace.nombre }}</a>\n{% finpara %}',
+        description: 'Enlaces del menú principal (nombre, url, activo, contador)',
+      },
+      { code: '{% si usuario.es_admin %}\n  <a href="/p/notas">Notas</a>\n{% finsi %}', description: 'Un enlace propio, solo para algunos' },
+      {
+        code: '{% para acceso en accesos %}\n  <a href="{{ acceso.url }}">{{ acceso.nombre }} ({{ acceso.contador }})</a>\n{% finpara %}',
+        description: 'Avisos y mensajes con cuántos hay sin leer',
+      },
+      { code: '{% para enlace en menu_cuenta %}…{% finpara %}', description: 'Mi perfil, Mis personajes, Mi cuenta (nombre, url, activo)' },
+      { code: '{{ cuenta.nombre }}', description: 'Quién mira (rol, avatar_url, perfil_url)' },
+      { code: '{{ componentes.cuenta }}', description: 'Tarjeta de la cuenta con su menú y los iconos de avisos y mensajes' },
+      { code: '{{ componentes.boton_menu }}', description: 'Botón que abre la barra en el móvil' },
+      { code: '{{ componentes.salir }}', description: 'Botón para cerrar sesión' },
+      { code: '{{ componentes.extra }}', description: 'Lo de templates/sidebar.html' },
+    ],
+  },
+  {
     title: 'Comunidad',
     items: [
       { code: '{{ comunidad.nombre }}', description: 'Nombre de la comunidad' },

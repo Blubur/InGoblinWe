@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
-import { AppShell, type NavItem } from './AppShell';
+import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
   HtmlZone,
   isAdminPath,
   TemplateDataProvider,
+  TemplatePage,
   useSiteCustomization,
   useTemplateContext,
 } from './CommunityCustomization';
@@ -56,6 +57,55 @@ function useUnreadCount(enabled: boolean, path: string): number {
     };
   }, [enabled, path]);
   return count;
+}
+
+/** Datos de la barra lateral que pinta templates/barra_lateral.html. */
+interface SidebarInfo {
+  brand: string;
+  tagline: string;
+  nav: NavItem[];
+  quick: NavItem[];
+  userMenu: NavItem[];
+  user: { name: string; role: string; avatarUrl?: string; profileUrl: string };
+}
+
+/**
+ * Interior de la barra lateral desde su plantilla publicada (si no la hay o falla, la de Goblins).
+ * Los datos se repintan solo si cambian de verdad (página, contadores…), no en cada render.
+ */
+function TemplateSidebar({ parts, info }: { parts: SidebarParts; info: SidebarInfo }) {
+  const pathname = usePathname();
+  const key = JSON.stringify(info);
+  const data = useMemo(() => {
+    const current: SidebarInfo = JSON.parse(key) as SidebarInfo;
+    const link = (item: NavItem) => ({
+      nombre: item.label,
+      url: item.href,
+      activo: isNavActive(pathname, item),
+      contador: item.badge ?? 0,
+    });
+    return {
+      marca: { nombre: current.brand, inicial: [...current.brand.trim()][0]?.toUpperCase() ?? 'G', lema: current.tagline, url: current.nav[0]?.href ?? '/' },
+      navegacion: current.nav.map(link),
+      accesos: current.quick.map(link),
+      menu_cuenta: current.userMenu.map(link),
+      cuenta: { nombre: current.user.name, rol: current.user.role, avatar_url: current.user.avatarUrl ?? '', perfil_url: current.user.profileUrl },
+    };
+  }, [key, pathname]);
+  return (
+    <TemplatePage
+      name="barra_lateral"
+      data={data}
+      components={{
+        boton_menu: () => parts.boton_menu,
+        cuenta: () => parts.cuenta,
+        salir: () => parts.salir,
+        extra: () => parts.extra,
+      }}
+      fallback={parts.standard}
+      loading={parts.standard}
+    />
+  );
 }
 
 /**
@@ -151,6 +201,15 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/personajes', label: 'Mis personajes' },
     { href: '/account', label: 'Mi cuenta' },
   ];
+  const role = session.role === 'admin' ? 'administrador' : 'miembro';
+  const sidebarInfo: SidebarInfo = {
+    brand: communityName,
+    tagline: 'comunidad',
+    nav,
+    quick,
+    userMenu,
+    user: { name: session.displayName, role, avatarUrl: session.avatarUrl, profileUrl: `/users/${session.id}` },
+  };
 
   return (
     <TemplateDataProvider
@@ -163,9 +222,11 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     <AppShell
       brand={communityName}
       tagline="comunidad"
-      user={{ name: session.displayName, avatarUrl: session.avatarUrl, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
+      user={{ name: session.displayName, avatarUrl: session.avatarUrl, role }}
       nav={nav}
       sidebarExtra={<HtmlZone html={zones.sidebar} zone="sidebar" />}
+      // En Administración, siempre la barra de Goblins: una plantilla rota no puede dejar fuera al admin.
+      sidebarTemplate={isAdminPath(pathname) ? undefined : (parts) => <TemplateSidebar parts={parts} info={sidebarInfo} />}
       quick={quick}
       userMenu={userMenu}
       onLogout={logout}

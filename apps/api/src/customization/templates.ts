@@ -193,6 +193,12 @@ export const RESERVED_NAMES = [
   'migas',
   'pagina_actual',
   'total_paginas',
+  // Barra lateral.
+  'marca',
+  'navegacion',
+  'accesos',
+  'menu_cuenta',
+  'cuenta',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

@@ -320,6 +320,10 @@ export function CustomizationPanel() {
                   botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
                 </li>
                 <li>
+                  <code>templates/barra_lateral.html</code> es la barra lateral entera: marca, cuenta, menú (puedes añadir o quitar
+                  enlaces, o mostrarlos solo a algunos). En Administración siempre se ve la de Goblins.
+                </li>
+                <li>
                   <code>templates/componentes/nombre.html</code> son piezas reutilizables: se ponen en cualquier plantilla con{' '}
                   <code>{'{% incluir "nombre" titulo: "…" %}'}</code>. <code>templates/layouts/nombre.html</code> son marcos con
                   huecos <code>{'{% bloque contenido %}…{% finbloque %}'}</code> que una plantilla usa con{' '}
