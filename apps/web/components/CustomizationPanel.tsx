@@ -320,6 +320,12 @@ export function CustomizationPanel() {
                   botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
                 </li>
                 <li>
+                  <code>templates/login.html</code> y <code>registro.html</code> las ve quien aún no ha entrado: llevan tu CSS
+                  y tus variables propias, pero <strong>nunca tu JavaScript</strong>, y de su HTML se quitan scripts,
+                  formularios, campos y atributos <code>on…</code> (para que nadie pueda leer las contraseñas). Para verlas
+                  hay que salir de la cuenta.
+                </li>
+                <li>
                   <code>templates/barra_lateral.html</code> es la barra lateral entera: marca, cuenta, menú (puedes añadir o quitar
                   enlaces, o mostrarlos solo a algunos). En Administración siempre se ve la de Goblins.
                 </li>

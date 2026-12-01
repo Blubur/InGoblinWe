@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
-import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
 import { api, type SiteCustomization } from '../lib/api';
 
@@ -130,6 +130,34 @@ export interface TemplateData {
   isAdmin: boolean;
   /** Plantillas publicadas (zonas, páginas, componentes y layouts). undefined: aún cargando. */
   templates?: Record<string, string>;
+  /** Páginas sin sesión (login, registro): se quita del HTML todo lo que podría ejecutar código. */
+  safe?: boolean;
+}
+
+/** Etiquetas que no se pintan en las páginas sin sesión (código, marcos, formularios propios…). */
+const ACTIVE_TAGS = 'script,iframe,frame,frameset,object,embed,applet,base,meta,form,input,textarea,select,button,portal,animate,set,animateMotion,animateTransform';
+const URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'xlink:href', 'data', 'formaction', 'poster', 'background']);
+
+/**
+ * Quita de un HTML lo que puede ejecutar código o recoger datos: etiquetas activas, atributos
+ * on…, srcdoc y enlaces javascript:/vbscript: (o data: fuera de src). Se analiza en un <template>,
+ * que no ejecuta ni carga nada.
+ */
+export function stripActiveContent(html: string): string {
+  const box = document.createElement('template');
+  box.innerHTML = html;
+  box.content.querySelectorAll(ACTIVE_TAGS).forEach((element) => element.remove());
+  box.content.querySelectorAll('*').forEach((element) => {
+    for (const attribute of [...element.attributes]) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+      const badUrl =
+        URL_ATTRIBUTES.has(name) &&
+        (value.startsWith('javascript:') || value.startsWith('vbscript:') || (value.startsWith('data:') && name !== 'src'));
+      if (name.startsWith('on') || name === 'srcdoc' || badUrl) element.removeAttribute(attribute.name);
+    }
+  });
+  return box.innerHTML;
 }
 
 const TemplateDataContext = createContext<TemplateData>({ data: null, isAdmin: false, templates: {} });
@@ -271,7 +299,7 @@ export function TemplatePage({
   /** Elementos que se pintan antes con su plantilla; quedan en elemento.tarjeta. */
   items?: TemplateItems;
 }) {
-  const { data: globalData, isAdmin, templates } = useTemplateData();
+  const { data: globalData, isAdmin, templates, safe } = useTemplateData();
   const router = useRouter();
   const pathname = usePathname();
   const container = useRef<HTMLDivElement>(null);
@@ -300,7 +328,7 @@ export function TemplatePage({
     })().then(
       (rendered) => {
         if (cancelled) return;
-        setHtml(rendered);
+        setHtml(safe ? stripActiveContent(rendered) : rendered);
         setError(undefined);
       },
       (failure: unknown) => !cancelled && setError(failure instanceof Error ? failure.message.split('\n')[0] : String(failure)),
@@ -309,7 +337,7 @@ export function TemplatePage({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, itemSource, globalData, data, pathname, componentNames, templates]);
+  }, [source, itemSource, globalData, data, pathname, componentNames, templates, safe]);
 
   // Tras pintar el HTML, se buscan los huecos de componentes para montarlos con portales.
   useEffect(() => {
@@ -347,6 +375,65 @@ export function TemplatePage({
       })}
     </>
   );
+}
+
+/** Personalización para quien aún no ha entrado (GET /customization/public): sin scripts. */
+interface PublicSite {
+  css: string;
+  library: string;
+  zones: Record<string, string>;
+  variables: Record<string, string | number | boolean>;
+}
+
+const NO_PUBLIC_TEMPLATES: Record<string, string> = {};
+
+/**
+ * Login y registro: aplica el CSS publicado (y la librería) y da las plantillas login/registro con
+ * sus componentes y layouts. Nunca ejecuta el JavaScript de la comunidad (la API ni lo envía): un
+ * script en estas páginas podría leer las contraseñas. Fuera de una comunidad no hace nada.
+ */
+export function PublicTemplates({ communityName, children }: { communityName: string | undefined; children: ReactNode }) {
+  const [site, setSite] = useState<PublicSite | null | undefined>();
+
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ site: PublicSite | null }>('/customization/public').then((result) => {
+      if (!cancelled) setSite(result.ok ? result.data.site : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!site) return;
+    applyLibrary(site.library);
+    applyCss(site.css);
+    // Tailwind es un archivo de Goblins (no de la comunidad): se puede cargar.
+    if (site.library === 'tailwind' && !document.getElementById('goblins-tailwind')) {
+      const tailwind = document.createElement('script');
+      tailwind.id = 'goblins-tailwind';
+      tailwind.src = '/vendor/tailwind.js';
+      document.head.append(tailwind);
+    }
+  }, [site]);
+
+  const data = useMemo(() => {
+    if (site === undefined || communityName === undefined) return null;
+    const own = Object.fromEntries(
+      Object.entries(site?.variables ?? {}).map(([name, value]) => [name, typeof value === 'string' ? new TrustedHtml(value) : value]),
+    );
+    return {
+      ...own,
+      comunidad: { nombre: communityName, url: '/' },
+      login_url: '/login',
+      registro_url: '/register',
+      fecha: { ahora: new Date().toISOString() },
+    };
+  }, [site, communityName]);
+
+  const templates = site === undefined ? undefined : (site?.zones ?? NO_PUBLIC_TEMPLATES);
+  return <TemplateDataProvider value={{ data, isAdmin: false, templates, safe: true }}>{children}</TemplateDataProvider>;
 }
 
 /** Una zona HTML de la comunidad (cabecera, pie, portada o barra lateral). */

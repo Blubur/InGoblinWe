@@ -8,8 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados y cada conversación) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, cada conversación, login y registro) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -384,6 +384,37 @@ const CONVERSACION = `{% comentario %}
 {{ componentes.responder }}
 `;
 
+const LOGIN = `{% comentario %}
+  Página para entrar (/login). La ve quien aún no ha entrado: aquí se aplican tu CSS y estas
+  plantillas, pero NUNCA tu JavaScript (podría leer las contraseñas).
+  Ojo: tus variables propias (config/variables.json) también se ven aquí, sin haber entrado.
+  Variables: comunidad (nombre, url), registro_url, tus variables propias, fecha.
+  Componentes: formulario (email, contraseña y botón Entrar).
+{% fincomentario %}
+<main class="auth">
+  <span class="logo hex auth-logo" aria-hidden="true">G</span>
+  <h1>{{ comunidad.nombre }}</h1>
+  <p class="subtitle">Entra con tu cuenta para participar</p>
+  {{ componentes.formulario }}
+  <p class="hint">¿No tienes cuenta? <a href="{{ registro_url }}">Crea una</a></p>
+</main>
+`;
+
+const REGISTRO = `{% comentario %}
+  Página para crear una cuenta (/register). Como en login: tu CSS y estas plantillas sí, tu
+  JavaScript nunca; tus variables propias se ven sin haber entrado.
+  Variables: comunidad (nombre, url), login_url, tus variables propias, fecha.
+  Componentes: formulario (nombre, email, contraseña y botón Crear cuenta).
+{% fincomentario %}
+<main class="auth">
+  <span class="logo hex auth-logo" aria-hidden="true">G</span>
+  <h1>Crear cuenta</h1>
+  <p class="subtitle">Crea tu cuenta para unirte a {{ comunidad.nombre }}.</p>
+  {{ componentes.formulario }}
+  <p class="hint">¿Ya tienes cuenta? <a href="{{ login_url }}">Entrar</a></p>
+</main>
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -394,6 +425,8 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   avisos: AVISOS,
   privados: PRIVADOS,
   conversacion: CONVERSACION,
+  login: LOGIN,
+  registro: REGISTRO,
 };
 
 /** Ruta del archivo de una plantilla de página. */

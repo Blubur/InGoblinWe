@@ -86,6 +86,15 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
   await assert.rejects(c.version(requestOf(community, auth('admin')), id, '0'), BadRequestException);
 });
 
+test('personalización, controlador: lo público (login y registro) va sin sesión, solo en una comunidad', async () => {
+  const calls: unknown[][] = [];
+  const service = new Proxy({}, { get: () => async (...args: unknown[]) => (calls.push(args), null) }) as unknown as CustomizationService;
+  const c = new CustomizationController(service);
+  await assert.rejects(c.publicSite(requestOf({ kind: 'platform' })), ForbiddenException);
+  assert.deepEqual(await c.publicSite(requestOf(community)), { site: null });
+  assert.deepEqual(calls, [[COMMUNITY_ID]]);
+});
+
 let temp: TempDatabase | undefined;
 let skipReason: string | undefined;
 

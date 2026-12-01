@@ -2443,3 +2443,9 @@ button.usercard-button:active:not(:disabled) {
 .goblins-plantilla-barra_lateral {
   display: contents;
 }
+
+/* Login y registro con plantilla: el envoltorio no cuenta (la plantilla trae su <main class="auth">). */
+.goblins-plantilla-login,
+.goblins-plantilla-registro {
+  display: contents;
+}

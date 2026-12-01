@@ -151,6 +151,24 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: entrar',
+    onlyFor: 'templates/login.html',
+    items: [
+      { code: '{{ comunidad.nombre }}', description: 'Nombre del foro. Aquí no hay datos de nadie: quien mira aún no ha entrado' },
+      { code: '<a href="{{ registro_url }}">Crea una cuenta</a>', description: 'Enlace a la página de registro' },
+      { code: '{{ componentes.formulario }}', description: 'Formulario para entrar (email, contraseña y botón)' },
+    ],
+  },
+  {
+    title: 'Esta página: crear cuenta',
+    onlyFor: 'templates/registro.html',
+    items: [
+      { code: '{{ comunidad.nombre }}', description: 'Nombre del foro. Aquí no hay datos de nadie: quien mira aún no ha entrado' },
+      { code: '<a href="{{ login_url }}">Entrar</a>', description: 'Enlace a la página para entrar' },
+      { code: '{{ componentes.formulario }}', description: 'Formulario de registro (nombre, email, contraseña y botón)' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

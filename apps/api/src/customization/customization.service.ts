@@ -39,6 +39,17 @@ export interface FileProblem {
 }
 
 /** Lo que cargan las páginas del foro: el CSS compilado, los scripts y la librería CSS. */
+/** Plantillas que se sirven a quien no ha entrado. */
+const PUBLIC_TEMPLATES: readonly string[] = ['login', 'registro'];
+
+/** Personalización para login y registro (sin sesión): sin scripts. */
+export interface PublicSiteCustomization {
+  css: string;
+  library: string;
+  zones: Record<string, string>;
+  variables: Record<string, string | number | boolean>;
+}
+
 export interface SiteCustomization {
   /** Id de la publicación (null en la vista previa). */
   id: string | null;
@@ -407,6 +418,20 @@ export class CustomizationService {
       variables: publication.variables,
       publishedAt: publication.createdAt,
     };
+  }
+
+  /**
+   * Lo publicado que pueden ver quienes aún no han entrado (login y registro): CSS, librería, las
+   * plantillas login y registro con los componentes y layouts, y las variables propias. Nunca el
+   * JavaScript personalizado (podría leer las contraseñas) ni el resto de plantillas o páginas.
+   */
+  async publicSite(communityId: string): Promise<PublicSiteCustomization | null> {
+    const publication = await findActiveCustomizationPublication(this.pool, communityId);
+    if (!publication) return null;
+    const zones = Object.fromEntries(
+      Object.entries(publication.zones).filter(([name]) => PUBLIC_TEMPLATES.includes(name) || /^(componentes|layouts)\//.test(name)),
+    );
+    return { css: publication.css, library: publication.library, zones, variables: publication.variables };
   }
 
   /**

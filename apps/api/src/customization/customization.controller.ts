@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { requireViewer } from '../forum/forum.controller';
@@ -37,6 +37,16 @@ export class CustomizationController {
   @Get('published')
   async published(@Req() req: AuthRequest) {
     return { site: await this.service.published(requireViewer(req)) };
+  }
+
+  /**
+   * Lo publicado para login y registro: sin sesión, solo dentro de una comunidad. Nunca incluye el
+   * JavaScript personalizado.
+   */
+  @Get('public')
+  async publicSite(@Req() req: AuthRequest) {
+    if (req.tenant?.kind !== 'community') throw new ForbiddenException('Solo dentro de una comunidad');
+    return { site: await this.service.publicSite(req.tenant.community.id) };
   }
 
   /**
