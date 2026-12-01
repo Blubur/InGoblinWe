@@ -12,6 +12,12 @@
  *     goblins.clase('selector', 'clase', true/false)  pone o quita una clase
  *   El HTML de las zonas se limpia (sin scripts, formularios ni atributos on…).
  *
+ * - Extensiones: igual que los aislados, cada una en su propio iframe y con la API limitada a los
+ *   permisos de su manifiesto (pagina.zonas, pagina.estilos, pagina.clases, pagina.acciones,
+ *   pagina.navegacion, usuario.basico). Solo rellenan sus zonas (su id o «id-…») y solo reciben
+ *   sus acciones (data-goblins-accion="id:…"). Además tienen goblins.extension, goblins.ajustes
+ *   y goblins.html (sus archivos html/).
+ *
  * - De confianza (scripts/confianza/*.js): se ejecutan en la página, como antes, para lo que
  *   necesite tocarla. Nunca en Administración ni en las secciones privadas (mensajes, avisos,
  *   perfiles, cuenta, personajes); si ya se ejecutaron y se entra en una, la página se recarga.
@@ -77,12 +83,17 @@ const BOOT = `(function () {
   var api = {
     pagina: { ruta: inicial.ruta },
     usuario: inicial.usuario,
+    extension: inicial.extension,
+    ajustes: inicial.ajustes,
+    html: inicial.html,
     on: function (evento, fn) { if (typeof fn === 'function') (manejadores[evento] = manejadores[evento] || []).push(fn); },
     zona: function (nombre, html) { enviar('zona', { nombre: String(nombre), html: String(html == null ? '' : html) }); },
     css: function (texto) { enviar('css', String(texto == null ? '' : texto)); },
     clase: function (selector, clase, activar) { enviar('clase', { selector: String(selector), clase: String(clase), activar: activar !== false }); }
   };
   Object.freeze(api.usuario);
+  Object.freeze(api.ajustes);
+  Object.freeze(api.html);
   window.goblins = api;
   window.addEventListener('message', function (evento) {
     var m = evento.data;
@@ -114,25 +125,53 @@ const ZONE_NAME = /^[a-z0-9_-]{1,50}$/i;
 const CLASS_NAME = /^[A-Za-z_-][\w-]{0,63}$/;
 const SANDBOX_CSS_ID = 'goblins-sandbox-css';
 
+/** Una extensión activa (GET /extensions/active). */
+export interface SandboxExtension {
+  key: string;
+  name: string;
+  version: string;
+  permissions: string[];
+  settings: Record<string, string | number | boolean>;
+  html: Record<string, string>;
+}
+
+/** Si una zona pertenece a la extensión: su id, o su id seguido de - o _ y más (igual que la API). */
+export function ownsZone(key: string, zone: string): boolean {
+  return zone === key || zone.startsWith(`${key}-`) || zone.startsWith(`${key}_`);
+}
+
 /**
  * Arranca los scripts aislados en un iframe oculto. initial: ruta actual y quién mira (solo id,
- * nombre y si es administrador).
+ * nombre y si es administrador). Con extension, los de una extensión: solo lo que permiten sus
+ * permisos (sin ellos, la ruta y quién mira no se le dicen).
  */
 export function startSandbox(
   scripts: CustomScript[],
   initial: { ruta: string; usuario: { id: string; nombre: string; es_admin: boolean } | null },
+  extension?: SandboxExtension,
 ): Sandbox {
+  const can = (permission: string) => !extension || extension.permissions.includes(permission);
+  const cssId = extension ? `goblins-ext-css-${extension.key}` : SANDBOX_CSS_ID;
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
-  frame.title = 'Scripts de la comunidad (aislados)';
+  frame.title = extension ? `Extensión ${extension.name} (aislada)` : 'Scripts de la comunidad (aislados)';
   frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden;';
-  const boot = BOOT.replace('__INICIAL__', JSON.stringify(initial).replace(/</g, '\\u003c'));
+  const start = {
+    ruta: can('pagina.navegacion') ? initial.ruta : '',
+    usuario: can('usuario.basico') ? initial.usuario : null,
+    extension: extension ? { id: extension.key, nombre: extension.name, version: extension.version, permisos: extension.permissions } : null,
+    ajustes: extension?.settings ?? {},
+    html: extension?.html ?? {},
+  };
+  // Con función: un $ en los ajustes no debe interpretarse como patrón de replace.
+  const startJson = JSON.stringify(start).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const boot = BOOT.replace('__INICIAL__', () => startJson);
   frame.srcdoc =
     '<!doctype html><meta charset="utf-8">' +
     inlineScript(boot) +
-    scripts.map((script) => inlineScript(script.code, `goblins-aislado/${script.path}`)).join('');
+    scripts.map((script) => inlineScript(script.code, `${extension ? `goblins-extension/${extension.key}` : 'goblins-aislado'}/${script.path}`)).join('');
 
   let ready = false;
   const queue: { tipo: string; datos: unknown }[] = [];
@@ -178,16 +217,17 @@ export function startSandbox(
       case 'zona': {
         const { nombre, html } = (datos ?? {}) as { nombre?: unknown; html?: unknown };
         if (typeof nombre !== 'string' || !ZONE_NAME.test(nombre) || typeof html !== 'string' || html.length > MAX_ZONE_HTML) return;
+        if (extension && (!can('pagina.zonas') || !ownsZone(extension.key, nombre))) return;
         zones.set(nombre, { html: stripActiveContent(html, ['button']), version: ++version });
         fill();
         break;
       }
       case 'css': {
-        if (typeof datos !== 'string' || datos.length > MAX_CSS) return;
-        let style = document.getElementById(SANDBOX_CSS_ID) as HTMLStyleElement | null;
+        if (typeof datos !== 'string' || datos.length > MAX_CSS || !can('pagina.estilos')) return;
+        let style = document.getElementById(cssId) as HTMLStyleElement | null;
         if (!style) {
           style = document.createElement('style');
-          style.id = SANDBOX_CSS_ID;
+          style.id = cssId;
           document.head.append(style);
         }
         style.textContent = datos;
@@ -195,6 +235,7 @@ export function startSandbox(
       }
       case 'clase': {
         const { selector, clase, activar } = (datos ?? {}) as { selector?: unknown; clase?: unknown; activar?: unknown };
+        if (!can('pagina.clases')) return;
         if (typeof selector !== 'string' || selector.length > 500 || typeof clase !== 'string' || !CLASS_NAME.test(clase)) return;
         try {
           document.querySelectorAll(selector).forEach((element) => element.classList.toggle(clase, activar !== false));
@@ -210,7 +251,10 @@ export function startSandbox(
   const onClick = (event: globalThis.MouseEvent) => {
     const target = (event.target as Element | null)?.closest<HTMLElement>('[data-goblins-accion]');
     if (!target) return;
-    post('accion', { nombre: target.dataset.goblinsAccion ?? '', valor: target.dataset.goblinsValor ?? '' });
+    const nombre = target.dataset.goblinsAccion ?? '';
+    // Una extensión solo recibe las suyas (id:algo), y solo con pagina.acciones.
+    if (extension && (!can('pagina.acciones') || !nombre.startsWith(`${extension.key}:`))) return;
+    post('accion', { nombre, valor: target.dataset.goblinsValor ?? '' });
   };
 
   window.addEventListener('message', onMessage);
@@ -219,14 +263,14 @@ export function startSandbox(
 
   return {
     navigate(path: string) {
-      post('navegacion', { ruta: path });
+      if (can('pagina.navegacion')) post('navegacion', { ruta: path });
     },
     stop() {
       window.removeEventListener('message', onMessage);
       document.removeEventListener('click', onClick);
       observer.disconnect();
       frame.remove();
-      document.getElementById(SANDBOX_CSS_ID)?.remove();
+      document.getElementById(cssId)?.remove();
     },
   };
 }

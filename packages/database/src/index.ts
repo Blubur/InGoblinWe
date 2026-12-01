@@ -235,3 +235,14 @@ export type { PoolClient } from 'pg';
 export { isLocalDatabaseUrl } from './local-url';
 export { DIRECTORY_SORTS, listMemberDirectory, listDirectoryFieldValues, listDirectoryGroups } from './directory';
 export type { DirectoryMember, DirectoryOptions, DirectorySort } from './directory';
+export {
+  EXTENSION_LIMITS,
+  listCommunityExtensions,
+  listEnabledExtensions,
+  findCommunityExtension,
+  installCommunityExtension,
+  replaceCommunityExtension,
+  updateCommunityExtension,
+  deleteCommunityExtension,
+} from './extensions';
+export type { CommunityExtension, ExtensionFile, ExtensionInput, ExtensionSettings, InstallExtensionResult } from './extensions';

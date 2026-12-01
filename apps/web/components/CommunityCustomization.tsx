@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type M
 import { stripActiveContent } from '../lib/activeContent';
 import { isPrivateSection, isTrustedScript, loadTailwind, runTrustedScripts, startSandbox, type Sandbox } from '../lib/customScripts';
 import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
-import { api, type SiteCustomization } from '../lib/api';
+import { api, type ActiveExtension, type SiteCustomization } from '../lib/api';
 
 const PREVIEW_KEY = 'goblins:vista-previa';
 /** Entorno que se previsualiza (id) y si se mira como miembro. */
@@ -501,10 +501,53 @@ export function CommunityCustomization({
     };
   }, [site, inAdmin, viewerKey]);
 
+  // Extensiones activas: cada una en su iframe, con solo sus permisos, y su CSS (si lo pidió).
+  // No dependen de la personalización publicada ni de la vista previa.
+  const [extensions, setExtensions] = useState<ActiveExtension[]>([]);
+  const extensionSandboxes = useRef<Sandbox[]>([]);
+  const viewerId = viewer?.id;
+  useEffect(() => {
+    if (!viewerId) return;
+    let cancelled = false;
+    void api<{ extensions: ActiveExtension[] }>('/extensions/active').then((result) => {
+      if (!cancelled && result.ok) setExtensions(result.data.extensions);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewerId]);
+
+  useEffect(() => {
+    if (inAdmin || extensions.length === 0) return;
+    const styles: HTMLStyleElement[] = [];
+    const started: Sandbox[] = [];
+    const usuario = viewerKey ? (JSON.parse(viewerKey) as { id: string; nombre: string; es_admin: boolean }) : null;
+    for (const extension of extensions) {
+      if (extension.css && extension.permissions.includes('pagina.estilos')) {
+        const style = document.createElement('style');
+        style.id = `goblins-ext-styles-${extension.key}`;
+        style.textContent = extension.css;
+        // Antes del CSS propio de la comunidad: así este puede corregir el de la extensión.
+        const custom = document.getElementById(CSS_ID);
+        if (custom) custom.before(style);
+        else document.head.append(style);
+        styles.push(style);
+      }
+      if (extension.scripts.length > 0) started.push(startSandbox(extension.scripts, { ruta: latestPath.current, usuario }, extension));
+    }
+    extensionSandboxes.current = started;
+    return () => {
+      for (const item of started) item.stop();
+      for (const style of styles) style.remove();
+      extensionSandboxes.current = [];
+    };
+  }, [extensions, inAdmin, viewerKey]);
+
   // Aviso de cada cambio de página: a los aislados por su API y a los de confianza por un evento.
   useEffect(() => {
     if (inAdmin) return;
     sandbox.current?.navigate(pathname);
+    for (const item of extensionSandboxes.current) item.navigate(pathname);
     if (!privateSection) window.dispatchEvent(new CustomEvent('goblins:navegacion', { detail: { path: pathname } }));
   }, [pathname, inAdmin, privateSection]);
 

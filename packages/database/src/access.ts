@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   'customization.publish',
   'profile_fields.manage',
   'prefixes.manage',
+  'extensions.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -53,13 +54,15 @@ export const COMMUNITY_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'customization.publish',
   'profile_fields.manage',
   'prefixes.manage',
+  'extensions.manage',
 ]);
 
 /**
  * Herramientas de Administración: permisos de comunidad que abren una sección del panel. Un grupo
  * con algunas de ellas funciona como un rol propio (p. ej. «Diseño»: customization.edit sin
  * access.manage). customization.publish es de alto riesgo: lo publicado (HTML y scripts) lo ven
- * todos los miembros.
+ * todos los miembros. extensions.manage también: activar una extensión pone sus scripts (aislados)
+ * y su CSS en las páginas de todos.
  */
 export const ADMIN_TOOL_PERMISSIONS: readonly Permission[] = [
   'groups.manage',
@@ -69,6 +72,7 @@ export const ADMIN_TOOL_PERMISSIONS: readonly Permission[] = [
   'profile_fields.manage',
   'customization.edit',
   'customization.publish',
+  'extensions.manage',
 ];
 
 export type AccessMode = 'public' | 'private';

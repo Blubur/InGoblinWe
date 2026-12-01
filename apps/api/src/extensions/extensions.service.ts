@@ -1,0 +1,259 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  deleteCommunityExtension,
+  EXTENSION_LIMITS,
+  findCommunityExtension,
+  installCommunityExtension,
+  listCommunityExtensions,
+  listEnabledExtensions,
+  replaceCommunityExtension,
+  updateCommunityExtension,
+  type CommunityExtension,
+  type ExtensionFile,
+  type ExtensionSettings,
+  type Pool,
+} from '@goblins/database';
+import { hasCommunityPermission, type Viewer } from '../forum/viewer';
+import {
+  applySettings,
+  compareVersions,
+  EXTENSION_PERMISSIONS,
+  manifestSchema,
+  mergeSettings,
+  newPermissions,
+  parsePackage,
+  type ExtensionManifest,
+  type ExtensionPermission,
+  type ParsedExtension,
+} from './manifest';
+
+/** Una extensión tal como la ve el panel. */
+export interface ExtensionView {
+  id: string;
+  key: string;
+  name: string;
+  version: string;
+  manifest: ExtensionManifest;
+  /** Rutas y tamaños de sus archivos. */
+  files: { path: string; size: number }[];
+  settings: ExtensionSettings;
+  enabled: boolean;
+  installedAt: Date;
+  installedByName: string | null;
+  updatedAt: Date;
+  updatedByName: string | null;
+}
+
+/** Lo que cargan las páginas del foro de cada extensión activa (sin nada que no pueda usar). */
+export interface ActiveExtension {
+  key: string;
+  name: string;
+  version: string;
+  permissions: ExtensionPermission[];
+  settings: ExtensionSettings;
+  scripts: { path: string; code: string }[];
+  /** CSS de styles/ (solo con pagina.estilos). */
+  css: string;
+  /** html/<nombre>.html → contenido. */
+  html: Record<string, string>;
+}
+
+/** Resultado de revisar un paquete antes de instalarlo. */
+export interface PackageCheck {
+  manifest: ExtensionManifest;
+  files: { path: string; size: number }[];
+  /** Si ya hay una instalada con ese id: su versión y sus permisos. */
+  installed: { version: string; permissions: string[]; enabled: boolean } | null;
+  /** Permisos nuevos respecto a la instalada (al actualizar con permisos nuevos, se desactiva). */
+  newPermissions: string[];
+  /** -1 (más antigua), 0 (la misma) o 1 (más nueva) respecto a la instalada. */
+  versionChange: number | null;
+}
+
+function manifestOf(extension: CommunityExtension): ExtensionManifest {
+  // Se guardó ya validado; si un cambio de esquema lo dejara inválido, se lee lo que se pueda.
+  const parsed = manifestSchema.safeParse(extension.manifest);
+  if (parsed.success) return parsed.data;
+  return {
+    id: extension.key,
+    nombre: extension.name,
+    version: extension.version,
+    descripcion: '',
+    autor: '',
+    permisos: [],
+    ajustes: [],
+    zonas: [],
+  };
+}
+
+function view(extension: CommunityExtension): ExtensionView {
+  return {
+    id: extension.id,
+    key: extension.key,
+    name: extension.name,
+    version: extension.version,
+    manifest: manifestOf(extension),
+    files: extension.files.map((file) => ({ path: file.path, size: file.content.length })),
+    settings: extension.settings,
+    enabled: extension.enabled,
+    installedAt: extension.installedAt,
+    installedByName: extension.installedByName,
+    updatedAt: extension.updatedAt,
+    updatedByName: extension.updatedByName,
+  };
+}
+
+function packageProblems(problems: string[]): never {
+  throw new BadRequestException({ statusCode: 400, message: `El paquete no es válido: ${problems.join(' · ')}`, problems });
+}
+
+/**
+ * Extensiones de la comunidad (documento unificado 14): instalar desde un paquete, actualizar
+ * (conservando los ajustes), activar, desactivar, configurar, exportar y desinstalar. Gestionarlas
+ * pide extensions.manage (o ser administrador); las activas las carga cualquier miembro.
+ * Solo corren en el navegador, aisladas: nunca hay código de servidor de una comunidad.
+ */
+export class ExtensionsService {
+  constructor(private readonly pool: Pool) {}
+
+  private async requireManager(viewer: Viewer): Promise<void> {
+    if (!(await hasCommunityPermission(this.pool, viewer, 'extensions.manage'))) {
+      throw new ForbiddenException('No tienes permiso para gestionar las extensiones');
+    }
+  }
+
+  private async requireExtension(viewer: Viewer, key: string): Promise<CommunityExtension> {
+    const extension = await findCommunityExtension(this.pool, viewer.communityId, key);
+    if (!extension) throw new NotFoundException('Esa extensión no está instalada');
+    return extension;
+  }
+
+  /** Catálogo de permisos que puede pedir una extensión (para el panel). */
+  permissionCatalog(): Record<string, string> {
+    return { ...EXTENSION_PERMISSIONS };
+  }
+
+  async list(viewer: Viewer): Promise<{ extensions: ExtensionView[]; limits: typeof EXTENSION_LIMITS; permissions: Record<string, string> }> {
+    await this.requireManager(viewer);
+    const extensions = await listCommunityExtensions(this.pool, viewer.communityId);
+    return { extensions: extensions.map(view), limits: EXTENSION_LIMITS, permissions: this.permissionCatalog() };
+  }
+
+  private parse(input: unknown): ParsedExtension {
+    const result = parsePackage(input);
+    if (!result.ok) packageProblems(result.problems);
+    return result.extension;
+  }
+
+  /** Revisa un paquete sin instalarlo: qué es, qué pide y qué cambia respecto a lo instalado. */
+  async check(viewer: Viewer, input: unknown): Promise<PackageCheck> {
+    await this.requireManager(viewer);
+    const { manifest, files } = this.parse(input);
+    const current = await findCommunityExtension(this.pool, viewer.communityId, manifest.id);
+    const previous = current ? manifestOf(current) : null;
+    return {
+      manifest,
+      files: files.map((file) => ({ path: file.path, size: file.content.length })),
+      installed: current && previous ? { version: current.version, permissions: previous.permisos, enabled: current.enabled } : null,
+      newPermissions: previous ? newPermissions(previous.permisos, manifest.permisos) : manifest.permisos,
+      versionChange: current ? compareVersions(manifest.version, current.version) : null,
+    };
+  }
+
+  /**
+   * Instala un paquete (queda desactivada). Con update, sustituye la instalada con el mismo id:
+   * conserva los ajustes que sigan valiendo y su estado, salvo que pida permisos nuevos (entonces
+   * se desactiva hasta que alguien la revise y la active).
+   */
+  async install(
+    viewer: Viewer,
+    input: unknown,
+    update: boolean,
+  ): Promise<{ extension: ExtensionView; updated: boolean; disabledForReview: string[] }> {
+    await this.requireManager(viewer);
+    const { manifest, files } = this.parse(input);
+    const current = await findCommunityExtension(this.pool, viewer.communityId, manifest.id);
+    const base = {
+      key: manifest.id,
+      name: manifest.nombre,
+      version: manifest.version,
+      manifest: manifest as unknown as Record<string, unknown>,
+      files,
+      userId: viewer.userId,
+    };
+    if (current) {
+      if (!update) {
+        throw new ConflictException(`Ya está instalada «${current.name}» (${current.version}). Actualízala para sustituirla.`);
+      }
+      const added = newPermissions(manifestOf(current).permisos, manifest.permisos);
+      const replaced = await replaceCommunityExtension(this.pool, viewer.communityId, {
+        ...base,
+        settings: mergeSettings(manifest.ajustes, current.settings),
+        enabled: current.enabled && added.length === 0,
+      });
+      if (!replaced) throw new NotFoundException('Esa extensión ya no está instalada');
+      return { extension: view(replaced), updated: true, disabledForReview: current.enabled ? added : [] };
+    }
+    const result = await installCommunityExtension(this.pool, viewer.communityId, {
+      ...base,
+      settings: mergeSettings(manifest.ajustes),
+      enabled: false,
+    });
+    if (!result.ok) {
+      if (result.reason === 'duplicate') throw new ConflictException('Ya hay una extensión con ese id');
+      throw new BadRequestException(`Como mucho ${EXTENSION_LIMITS.maxExtensions} extensiones por comunidad`);
+    }
+    return { extension: view(result.extension), updated: false, disabledForReview: [] };
+  }
+
+  /** Activar o desactivar y cambiar ajustes (cada valor validado contra el manifiesto). */
+  async update(viewer: Viewer, key: string, changes: { enabled?: boolean; settings?: Record<string, unknown> }): Promise<ExtensionView> {
+    await this.requireManager(viewer);
+    const current = await this.requireExtension(viewer, key);
+    let settings: ExtensionSettings | undefined;
+    if (changes.settings) {
+      const result = applySettings(manifestOf(current).ajustes, current.settings, changes.settings);
+      if (!result.ok) throw new BadRequestException({ statusCode: 400, message: result.problems.join(' · '), problems: result.problems });
+      settings = result.settings;
+    }
+    const updated = await updateCommunityExtension(this.pool, viewer.communityId, key, {
+      enabled: changes.enabled,
+      settings,
+      userId: viewer.userId,
+    });
+    if (!updated) throw new NotFoundException('Esa extensión no está instalada');
+    return view(updated);
+  }
+
+  async remove(viewer: Viewer, key: string): Promise<void> {
+    await this.requireManager(viewer);
+    if (!(await deleteCommunityExtension(this.pool, viewer.communityId, key))) throw new NotFoundException('Esa extensión no está instalada');
+  }
+
+  /** El paquete instalado, para descargarlo o llevarlo a otra comunidad (sin los ajustes). */
+  async exportPackage(viewer: Viewer, key: string): Promise<{ format: 'goblins-extension'; version: 1; files: ExtensionFile[] }> {
+    await this.requireManager(viewer);
+    const extension = await this.requireExtension(viewer, key);
+    return { format: 'goblins-extension', version: 1, files: extension.files };
+  }
+
+  /** Las extensiones activas, para las páginas del foro (cualquier miembro). */
+  async active(viewer: Viewer): Promise<ActiveExtension[]> {
+    const extensions = await listEnabledExtensions(this.pool, viewer.communityId);
+    return extensions.map((extension) => {
+      const manifest = manifestOf(extension);
+      const permissions = manifest.permisos;
+      const of = (folder: string) => extension.files.filter((file) => file.path.startsWith(folder));
+      return {
+        key: extension.key,
+        name: extension.name,
+        version: extension.version,
+        permissions,
+        settings: mergeSettings(manifest.ajustes, extension.settings),
+        scripts: of('scripts/').map((file) => ({ path: file.path, code: file.content })),
+        css: permissions.includes('pagina.estilos') ? of('styles/').map((file) => `/* ${extension.key}/${file.path} */\n${file.content}`).join('\n') : '',
+        html: Object.fromEntries(of('html/').map((file) => [file.path.slice('html/'.length, -'.html'.length), file.content])),
+      };
+    });
+  }
+}

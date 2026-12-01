@@ -2835,3 +2835,92 @@ svg.icono:not([width]) {
   font-size: 0.6rem;
   font-weight: 700;
 }
+
+/* ---------- Administración › Extensiones ---------- */
+
+.extension-toolbar {
+  margin: 12px 0 16px;
+}
+
+.extension-card,
+.extension-review {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.extension-card.enabled {
+  border-color: var(--moss);
+}
+
+.extension-review {
+  border: 2px dashed var(--moss);
+}
+
+.extension-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.extension-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.extension-head h3,
+.extension-head p {
+  margin: 0;
+}
+
+.extension-toggle input,
+.extension-card .inline-check input {
+  width: auto;
+  box-shadow: none;
+}
+
+.extension-card details > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.extension-card details > :not(summary) {
+  margin-top: 8px;
+}
+
+.extension-permissions,
+.extension-zones,
+.extension-files {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.extension-permissions li.new {
+  font-weight: 700;
+}
+
+.extension-zones code {
+  overflow-wrap: anywhere;
+}
+
+.extension-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.extension-card .form label.inline-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.extension-card input[type='color'] {
+  width: 64px;
+  height: 40px;
+  padding: 4px;
+}

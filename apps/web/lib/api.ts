@@ -442,7 +442,82 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
     label: 'Publicar la personalización (alto riesgo: su HTML y sus scripts los ven todos)',
     communityOnly: true,
   },
+  {
+    key: 'extensions.manage',
+    label: 'Gestionar las extensiones (instalar y activar: sus scripts aislados y su CSS los ven todos)',
+    communityOnly: true,
+  },
 ];
+
+// ---------- Extensiones ----------
+
+export type ExtensionSettingValue = string | number | boolean;
+
+export interface ExtensionSettingDefinition {
+  clave: string;
+  etiqueta: string;
+  tipo: 'texto' | 'texto_largo' | 'numero' | 'si_no' | 'opcion' | 'color';
+  ayuda?: string;
+  defecto?: ExtensionSettingValue;
+  opciones?: (string | { valor: string; etiqueta: string })[];
+  min?: number;
+  max?: number;
+}
+
+/** manifest.json de una extensión. */
+export interface ExtensionManifest {
+  id: string;
+  nombre: string;
+  version: string;
+  descripcion: string;
+  autor: string;
+  icono?: string;
+  permisos: string[];
+  ajustes: ExtensionSettingDefinition[];
+  zonas: { nombre: string; descripcion: string }[];
+}
+
+export interface InstalledExtension {
+  id: string;
+  key: string;
+  name: string;
+  version: string;
+  manifest: ExtensionManifest;
+  files: { path: string; size: number }[];
+  settings: Record<string, ExtensionSettingValue>;
+  enabled: boolean;
+  installedAt: string;
+  installedByName: string | null;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+export interface ExtensionPackage {
+  format: 'goblins-extension';
+  version: 1;
+  files: { path: string; content: string }[];
+}
+
+/** POST /extensions/check: qué es un paquete y qué cambia respecto a lo instalado. */
+export interface ExtensionPackageCheck {
+  manifest: ExtensionManifest;
+  files: { path: string; size: number }[];
+  installed: { version: string; permissions: string[]; enabled: boolean } | null;
+  newPermissions: string[];
+  versionChange: number | null;
+}
+
+/** Una extensión activa, tal como la cargan las páginas del foro (GET /extensions/active). */
+export interface ActiveExtension {
+  key: string;
+  name: string;
+  version: string;
+  permissions: string[];
+  settings: Record<string, ExtensionSettingValue>;
+  scripts: { path: string; code: string }[];
+  css: string;
+  html: Record<string, string>;
+}
 
 export function permissionLabel(key: string): string {
   return PERMISSIONS.find((permission) => permission.key === key)?.label ?? key;
