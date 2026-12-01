@@ -20,7 +20,7 @@ import { readCookie, sessionCookieName } from '../auth/session-cookie';
 import { hashToken } from '../auth/tokens';
 import { parse } from '../common/parse';
 import { requireViewer } from '../forum/forum.controller';
-import { idSchema, pageSchema } from '../forum/schemas';
+import { idSchema, memberRefSchema, pageSchema } from '../forum/schemas';
 import { APP_CONFIG, RATE_LIMITER } from '../infra/tokens';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 import { AuthService } from '../auth/auth.service';
@@ -125,19 +125,22 @@ export class UsersController {
   @Get(':id')
   async profile(@Req() req: AuthRequest, @Param('id') id: string) {
     const viewer = requireViewer(req);
-    return { profile: await this.account.getProfile(viewer, parse(idSchema, id)) };
+    const userId = await this.account.resolveMember(viewer, parse(memberRefSchema, id));
+    return { profile: await this.account.getProfile(viewer, userId) };
   }
 
   @Get(':id/topics')
   async topics(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
     const viewer = requireViewer(req);
-    return { topics: await this.account.listTopics(viewer, parse(idSchema, id), parse(pageSchema, query)) };
+    const userId = await this.account.resolveMember(viewer, parse(memberRefSchema, id));
+    return { topics: await this.account.listTopics(viewer, userId, parse(pageSchema, query)) };
   }
 
   @Get(':id/posts')
   async posts(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
     const viewer = requireViewer(req);
-    return { posts: await this.account.listPosts(viewer, parse(idSchema, id), parse(pageSchema, query)) };
+    const userId = await this.account.resolveMember(viewer, parse(memberRefSchema, id));
+    return { posts: await this.account.listPosts(viewer, userId, parse(pageSchema, query)) };
   }
 }
 

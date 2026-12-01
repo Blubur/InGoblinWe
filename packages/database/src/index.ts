@@ -68,6 +68,7 @@ export type {
 export {
   findAccount,
   findMemberProfile,
+  findUserIdByMemberNumber,
   updateProfile,
   changeEmail,
   changePasswordHash,

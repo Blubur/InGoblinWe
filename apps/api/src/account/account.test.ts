@@ -412,6 +412,12 @@ test('perfil público: datos, rol, comunidades y sin email; solo miembros de est
   assert.equal(((await s.users.profile(s.as('member'), s.memberId)) as { profile: { isSelf: boolean } }).profile.isSelf, true);
   assert.equal(((await s.users.profile(s.as('member'), s.adminId)) as { profile: { role: string } }).profile.role, 'admin');
 
+  // Dirección corta: el número de miembro de esta comunidad (/u2) lleva al mismo perfil.
+  assert.ok(Number.isInteger(profile.memberNumber) && profile.memberNumber > 0);
+  const byNumber = (await s.users.profile(s.as('other'), String(profile.memberNumber))) as { profile: { id: string } };
+  assert.equal(byNumber.profile.id, s.memberId);
+  await assert.rejects(s.users.profile(s.as('other'), '999999'), NOT_FOUND);
+
   // Alguien que no es miembro de esta comunidad no tiene perfil aquí, ni siquiera existiendo.
   const stranger = await site();
   await assert.rejects(s.users.profile(s.as('member'), stranger.memberId), NOT_FOUND);

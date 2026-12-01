@@ -834,6 +834,8 @@ export interface PublicProfile {
   signature: string;
   role: 'admin' | 'member';
   joinedAt: string;
+  /** Número de miembro en la comunidad: la dirección corta del perfil es /u<número>. */
+  memberNumber: number;
   isSelf: boolean;
   stats: { topics: number; posts: number };
   communities: { created: ProfileCommunity[]; memberOf: ProfileCommunity[] };

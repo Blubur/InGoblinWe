@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommunityShell } from '../../../../components/CommunityShell';
 import { TemplatePage } from '../../../../components/CommunityCustomization';
 import { api, type UserPost } from '../../../../lib/api';
-import { formatDate } from '../../../../lib/format';
+import { formatDate, profileHref } from '../../../../lib/format';
 
 const PAGE = 20;
 
@@ -57,7 +57,7 @@ function UserPosts({ userId }: { userId: string }) {
         fecha: post.createdAt,
         extracto: post.excerpt,
       })),
-      perfil_url: `/users/${userId}`,
+      perfil_url: profileHref(userId),
     }),
     [posts, userId],
   );
@@ -75,7 +75,7 @@ function UserPosts({ userId }: { userId: string }) {
       <p className="crumbs">
         <Link href="/">Inicio</Link>
         {' › '}
-        <Link href={`/users/${userId}`}>Perfil</Link>
+        <Link href={profileHref(userId)}>Perfil</Link>
         {' › Mensajes'}
       </p>
       <h2 className="page-title">Mensajes</h2>

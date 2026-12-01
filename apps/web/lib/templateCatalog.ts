@@ -100,6 +100,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     onlyFor: 'templates/perfil.html',
     items: [
       { code: '{{ perfil.nombre }}', description: 'Nombre público (rol: administrador o miembro; es_admin)' },
+      { code: '<a href="{{ perfil.url }}">u{{ perfil.numero }}</a>', description: 'Número de miembro en esta comunidad y la dirección corta del perfil (/u23)' },
       { code: '{% si perfil.rango != "" %}{{ perfil.rango }}{% finsi %}', description: 'Su rango (vacío si no tiene o los puntos no están activos)' },
       { code: '<img src="{{ perfil.avatar_url }}" alt="">', description: 'Enlace del avatar (puede estar vacío; o usa {{ componentes.avatar }})' },
       { code: '{% si perfil.biografia != "" %}{{ perfil.biografia }}{% finsi %}', description: 'Biografía (firma: la firma)' },

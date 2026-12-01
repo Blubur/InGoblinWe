@@ -9,8 +9,9 @@ import { TemplatePage } from '../../../components/CommunityCustomization';
 import { ReportButton } from '../../../components/moderation/ReportButton';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
+import { formatDate, profilePath } from '../../../lib/format';
 
+/** /users/<id> y /u<número> (dirección corta, por la reescritura de next.config.ts). */
 export default function UserProfilePage() {
   const { id } = useParams<{ id: string }>();
   return <CommunityShell>{(session) => <Profile userId={id} myId={session.id} />}</CommunityShell>;
@@ -35,22 +36,30 @@ function CommunityList({ title, items, empty }: { title: string; items: ProfileC
   );
 }
 
-function Profile({ userId, myId }: { userId: string; myId: string }) {
+/** userRef: el id o el número de miembro (de /u23), tal como venga en la dirección. */
+function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
   const [profile, setProfile] = useState<PublicProfile | undefined>();
   const [error, setError] = useState<string | undefined>();
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const result = await api<{ profile: PublicProfile }>(`/users/${userId}`);
+      const result = await api<{ profile: PublicProfile }>(`/users/${userRef}`);
       if (cancelled) return;
       if (!result.ok) return setError(result.message);
       setProfile(result.data.profile);
+      // Si se entró por /users/<id>, la barra de direcciones pasa a mostrar la corta (/u23), sin recargar.
+      const short = profilePath(result.data.profile.memberNumber);
+      if (window.location.pathname !== short) {
+        window.history.replaceState(window.history.state, '', `${short}${window.location.search}${window.location.hash}`);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userRef]);
+  // A partir de aquí, el id de verdad (la dirección puede traer el número).
+  const userId = profile?.id ?? userRef;
 
   // Enlace al inventario: con los puntos activos, en el propio o si los inventarios son públicos.
   const economy = useEconomy().info;
@@ -72,12 +81,14 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
         es_admin: profile.role === 'admin',
         rol: profile.role === 'admin' ? 'administrador' : 'miembro',
         rango: profile.rank ?? '',
+        numero: profile.memberNumber,
+        url: profilePath(profile.memberNumber),
         miembro_desde: profile.joinedAt,
         es_yo: profile.isSelf,
         temas: profile.stats.topics,
         mensajes: profile.stats.posts,
-        temas_url: `/users/${profile.id}/topics`,
-        mensajes_url: `/users/${profile.id}/posts`,
+        temas_url: `${profilePath(profile.memberNumber)}/temas`,
+        mensajes_url: `${profilePath(profile.memberNumber)}/mensajes`,
         inventario_url: showInventory ? `/inventario/${profile.id}` : '',
         mensaje_privado_url: userId !== myId ? `/mensajes/nueva?para=${userId}` : '',
         editar_url: '/account',
@@ -155,11 +166,11 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
 
       <section className="stats">
         <p>
-          <Link href={`/users/${profile.id}/topics`}>
+          <Link href={`${profilePath(profile.memberNumber)}/temas`}>
             <strong>{profile.stats.topics}</strong> {profile.stats.topics === 1 ? 'tema' : 'temas'}
           </Link>
           {' · '}
-          <Link href={`/users/${profile.id}/posts`}>
+          <Link href={`${profilePath(profile.memberNumber)}/mensajes`}>
             <strong>{profile.stats.posts}</strong> {profile.stats.posts === 1 ? 'mensaje' : 'mensajes'}
           </Link>
         </p>

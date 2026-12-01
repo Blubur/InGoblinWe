@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommunityShell } from '../../../../components/CommunityShell';
 import { TemplatePage } from '../../../../components/CommunityCustomization';
 import { api, type UserTopic } from '../../../../lib/api';
-import { formatDate } from '../../../../lib/format';
+import { formatDate, profileHref } from '../../../../lib/format';
 
 const PAGE = 20;
 
@@ -58,7 +58,7 @@ function UserTopics({ userId }: { userId: string }) {
         creado: topic.createdAt,
         respuestas: topic.replyCount,
       })),
-      perfil_url: `/users/${userId}`,
+      perfil_url: profileHref(userId),
     }),
     [topics, userId],
   );
@@ -76,7 +76,7 @@ function UserTopics({ userId }: { userId: string }) {
       <p className="crumbs">
         <Link href="/">Inicio</Link>
         {' › '}
-        <Link href={`/users/${userId}`}>Perfil</Link>
+        <Link href={profileHref(userId)}>Perfil</Link>
         {' › Temas'}
       </p>
       <h2 className="page-title">Temas</h2>

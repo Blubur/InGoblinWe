@@ -7,6 +7,7 @@ import {
   findAccount,
   findActiveUserById,
   findMemberProfile,
+  findUserIdByMemberNumber,
   listBlockedTopicIds,
   listPostsByAuthor,
   listProfileCommunities,
@@ -59,6 +60,8 @@ export interface PublicProfile {
   /** Rol en la comunidad actual. */
   role: MemberProfile['role'];
   joinedAt: Date;
+  /** Número de miembro en la comunidad: la dirección corta del perfil es /u<número>. */
+  memberNumber: number;
   isSelf: boolean;
   /** Solo cuenta lo que quien mira puede abrir: los secretos no engordan el número. */
   stats: { topics: number; posts: number };
@@ -149,6 +152,14 @@ export class AccountService {
 
   // ---------- Perfil público dentro de una comunidad ----------
 
+  /** El id de un miembro a partir de su id o de su número en la comunidad (/u23 → «23»). 404 si no existe. */
+  async resolveMember(viewer: Viewer, ref: string): Promise<string> {
+    if (!/^\d+$/.test(ref)) return ref;
+    const userId = await findUserIdByMemberNumber(this.pool, viewer.communityId, Number(ref));
+    if (!userId) throw new NotFoundException('Esa persona no es miembro de esta comunidad');
+    return userId;
+  }
+
   private async memberOr404(viewer: Viewer, userId: string): Promise<MemberProfile> {
     const profile = await findMemberProfile(this.pool, viewer.communityId, userId);
     if (!profile) throw new NotFoundException('Esa persona no es miembro de esta comunidad');
@@ -178,6 +189,7 @@ export class AccountService {
       signature: member.signature,
       role: member.role,
       joinedAt: member.joinedAt,
+      memberNumber: member.memberNumber,
       isSelf: viewer.userId === member.id,
       stats,
       communities,

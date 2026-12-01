@@ -238,7 +238,8 @@ const BARRA_LATERAL = `{% comentario %}
 
 const PERFIL = `{% comentario %}
   Perfil de una persona (/users/…).
-  Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, rango —vacío si no tiene—, miembro_desde, es_yo,
+  Variables: perfil (id, numero —de miembro en esta comunidad—, url —la corta, /u23—, nombre, avatar_url,
+  biografia, firma, es_admin, rol, rango —vacío si no tiene—, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
   inventario_url —vacío si no hay tienda o no se puede ver—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
   Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), campos (los campos de

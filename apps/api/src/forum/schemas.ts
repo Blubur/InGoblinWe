@@ -6,6 +6,9 @@ import { avatarUrl } from '../account/schemas';
 
 export const idSchema = z.uuid({ message: 'Identificador no válido' });
 
+/** Un miembro por su id o por su número en la comunidad («23», de la dirección /u23). */
+export const memberRefSchema = z.union([idSchema, z.string().regex(/^[1-9][0-9]{0,8}$/)], { message: 'Miembro no válido' });
+
 const name = z.string().trim().min(1, 'El nombre es obligatorio').max(100, 'Máximo 100 caracteres');
 const position = z.number().int('La posición debe ser un entero').min(-100_000).max(100_000);
 

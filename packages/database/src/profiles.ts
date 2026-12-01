@@ -35,6 +35,8 @@ export async function findAccount(db: Queryable, userId: string): Promise<Accoun
 export interface MemberProfile extends Profile {
   role: MembershipRole;
   joinedAt: Date;
+  /** Número de miembro en esta comunidad (1, 2, 3…): la dirección corta del perfil es /u<número>. */
+  memberNumber: number;
 }
 
 /** Perfil de una cuenta como miembro de una comunidad. null si no es miembro o no está activa. */
@@ -44,13 +46,23 @@ export async function findMemberProfile(
   userId: string,
 ): Promise<MemberProfile | null> {
   const result = await db.query<MemberProfile>(
-    `SELECT ${PROFILE_COLUMNS}, m.role, m.created_at AS "joinedAt"
+    `SELECT ${PROFILE_COLUMNS}, m.role, m.created_at AS "joinedAt", m.member_number AS "memberNumber"
        FROM memberships m
        JOIN users u ON u.id = m.user_id
       WHERE m.community_id = $1 AND m.user_id = $2 AND u.status = 'active'`,
     [communityId, userId],
   );
   return result.rows[0] ?? null;
+}
+
+/** La cuenta de un número de miembro de la comunidad (solo cuentas activas). null si no existe. */
+export async function findUserIdByMemberNumber(db: Queryable, communityId: string, memberNumber: number): Promise<string | null> {
+  const result = await db.query<{ userId: string }>(
+    `SELECT m.user_id AS "userId" FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.community_id = $1 AND m.member_number = $2 AND u.status = 'active'`,
+    [communityId, memberNumber],
+  );
+  return result.rows[0]?.userId ?? null;
 }
 
 /** Cambia nombre público, biografía, firma y/o avatar. null si la cuenta no existe o no está activa. */

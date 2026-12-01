@@ -19,3 +19,13 @@ export function otherNames(conversation: Pick<Conversation, 'participants'>, myI
   if (others.length <= 3) return others.join(', ');
   return `${others.slice(0, 3).join(', ')} y ${others.length - 3} más`;
 }
+
+/** Dirección corta del perfil de un miembro de esta comunidad: /u23. */
+export function profilePath(memberNumber: number): string {
+  return `/u${memberNumber}`;
+}
+
+/** Enlace al perfil desde un id o un número de miembro («23» → /u23). */
+export function profileHref(ref: string): string {
+  return /^\d+$/.test(ref) ? `/u${ref}` : `/users/${ref}`;
+}
