@@ -6,6 +6,7 @@ import { api, type InventoryItem, type InventoryView } from '../../lib/api';
 import { componentSlot, TemplatePage } from '../CommunityCustomization';
 import { useEconomy } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 /** Usar (los gastables) y dar a otro miembro (los transferibles), en el inventario propio. */
 function ItemActions({ item, onDone }: { item: InventoryItem; onDone: (message: string) => void }) {
@@ -95,6 +96,7 @@ function ItemActions({ item, onDone }: { item: InventoryItem; onDone: (message: 
 /** /inventario/<id>: saldo y artículos de alguien, con templates/inventario.html. */
 export function InventoryPage({ userId }: { userId: string }) {
   const { info, refresh } = useEconomy();
+  const shortLinks = useShortLinks();
   const [view, setView] = useState<InventoryView | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | undefined>();
@@ -130,7 +132,7 @@ export function InventoryPage({ userId }: { userId: string }) {
     () =>
       view
         ? {
-            persona: { id: view.user.id, nombre: view.user.displayName, avatar_url: view.user.avatarUrl, url: `/users/${view.user.id}` },
+            persona: { id: view.user.id, nombre: view.user.displayName, avatar_url: view.user.avatarUrl, url: userHref(view.user.id) },
             es_mio: view.mine,
             moneda: currency,
             saldo: view.balance,
@@ -147,7 +149,7 @@ export function InventoryPage({ userId }: { userId: string }) {
             })),
           }
         : {},
-    [view, currency],
+    [view, currency, shortLinks],
   );
 
   if (error) return <p className="error">{error}</p>;
@@ -172,7 +174,7 @@ export function InventoryPage({ userId }: { userId: string }) {
               'Mi inventario'
             ) : (
               <>
-                Inventario de <Link href={`/users/${view.user.id}`}>{view.user.displayName}</Link>
+                Inventario de <Link href={userHref(view.user.id)}>{view.user.displayName}</Link>
               </>
             )}
           </h2>

@@ -6,6 +6,7 @@ import { CommunityShell, type Session } from '../../components/CommunityShell';
 import { TemplatePage } from '../../components/CommunityCustomization';
 import { api, type Conversation } from '../../lib/api';
 import { formatDate, otherNames } from '../../lib/format';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 const PAGE = 20;
 
@@ -14,6 +15,7 @@ export default function MessagesPage() {
 }
 
 function Conversations({ session }: { session: Session }) {
+  const shortLinks = useShortLinks();
   const [items, setItems] = useState<Conversation[] | undefined>();
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | undefined>();
@@ -40,12 +42,12 @@ function Conversations({ session }: { session: Session }) {
         url: `/mensajes/${item.id}`,
         sin_leer: item.unread,
         con: otherNames(item, session.id),
-        participantes: item.participants.map((p) => ({ nombre: p.displayName, url: `/users/${p.userId}` })),
+        participantes: item.participants.map((p) => ({ nombre: p.displayName, url: userHref(p.userId) })),
         ultimo_mensaje: item.lastMessageAt,
       })),
       nueva_url: '/mensajes/nueva',
     }),
-    [items, session.id],
+    [items, session.id, shortLinks],
   );
 
   const moreButton =

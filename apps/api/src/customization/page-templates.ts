@@ -237,7 +237,7 @@ const BARRA_LATERAL = `{% comentario %}
 `;
 
 const PERFIL = `{% comentario %}
-  Perfil de una persona (/users/…).
+  Perfil de una persona (/u23, o /users/…).
   Variables: perfil (id, numero —de miembro en esta comunidad—, url —la corta, /u23—, nombre, avatar_url,
   biografia, firma, es_admin, rol, rango —vacío si no tiene—, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
@@ -444,7 +444,7 @@ const NUEVA_CONVERSACION = `{% comentario %}
 `;
 
 const TEMAS_USUARIO = `{% comentario %}
-  Temas de una persona (/users/…/topics), solo los que puede ver quien mira.
+  Temas de una persona (/u23/temas), solo los que puede ver quien mira.
   Variables: temas (cada uno: id, titulo, url, foro, foro_url, creado, respuestas), perfil_url.
   Componentes: cargar_mas.
 {% fincomentario %}
@@ -469,7 +469,7 @@ const TEMAS_USUARIO = `{% comentario %}
 `;
 
 const MENSAJES_USUARIO = `{% comentario %}
-  Mensajes de una persona (/users/…/posts), solo los que puede ver quien mira.
+  Mensajes de una persona (/u23/mensajes), solo los que puede ver quien mira.
   Variables: mensajes (cada uno: id, tema, tema_url, url, fecha, extracto —el principio del texto,
   sin formato—), perfil_url.
   Componentes: cargar_mas.

@@ -4,6 +4,7 @@ import { authorLabel } from '../lib/format';
 import { Avatar } from './Avatar';
 import { FieldList } from './FieldValue';
 import { Icon } from './Icon';
+import { userHref, characterHref, useShortLinks } from '../lib/shortLinks';
 
 /**
  * Miniperfil junto a cada mensaje: avatar y nombre (del personaje, si escribe como uno, con la
@@ -21,10 +22,11 @@ export function Miniprofile({
   fields: ProfileField[];
   isMine: boolean;
 }) {
+  useShortLinks();
   const account = post.authorId ? profiles?.users[post.authorId] : undefined;
   const character = post.characterId ? profiles?.characters[post.characterId] : undefined;
   const accountLink = post.authorId ? (
-    <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link>
+    <Link href={userHref(post.authorId)}>{authorLabel(post.authorName)}</Link>
   ) : (
     authorLabel(post.authorName)
   );
@@ -37,7 +39,7 @@ export function Miniprofile({
         <>
           <Avatar name={post.characterName ?? null} url={post.characterAvatarUrl} size="lg" />
           <strong className="mini-name">
-            <Link href={`/personajes/${post.characterId}`}>{post.characterName}</Link>
+            <Link href={characterHref(post.characterId)}>{post.characterName}</Link>
           </strong>
           <span className="played-by">jugado por {accountLink}</span>
         </>

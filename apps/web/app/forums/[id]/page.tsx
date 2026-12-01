@@ -15,6 +15,7 @@ import { EMPTY_POLL, PollBuilder, pollPayload, type PollDraft } from '../../../c
 import { authorLabel, formatDate } from '../../../lib/format';
 import { PostEditor } from '../../../components/PostEditor';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
+import { userHref, characterHref, useShortLinks } from '../../../lib/shortLinks';
 
 /** Mensajes por página dentro de un tema (igual que en la página del tema). */
 const POSTS_PER_PAGE = 20;
@@ -28,6 +29,7 @@ export default function ForumPage() {
 
 function ForumTopics({ forumId, session }: { forumId: string; session: Session }) {
   const router = useRouter();
+  const shortLinks = useShortLinks();
   const [forums, setForums] = useState<Forum[] | undefined>();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -159,7 +161,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
       })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forum, topics, forums, session.role, forumId]);
+  }, [forum, topics, forums, session.role, forumId, shortLinks]);
 
   // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
   const accessControl: ReactNode =
@@ -372,9 +374,9 @@ function writerHtml(
   characterName?: string | null,
 ): TrustedHtml {
   const name = escapeHtml(authorLabel(authorName));
-  const account = authorId ? `<a href="/users/${authorId}">${name}</a>` : name;
+  const account = authorId ? `<a href="${userHref(authorId)}">${name}</a>` : name;
   if (!characterId || !characterName) return new TrustedHtml(account);
-  return new TrustedHtml(`<a href="/personajes/${characterId}">${escapeHtml(characterName)}</a> <span class="played-by-inline">(${account})</span>`);
+  return new TrustedHtml(`<a href="${characterHref(characterId)}">${escapeHtml(characterName)}</a> <span class="played-by-inline">(${account})</span>`);
 }
 
 /** Quién escribió: el personaje (con la cuenta entre paréntesis) o la cuenta. */
@@ -389,11 +391,12 @@ function Writer({
   characterId?: string | null;
   characterName?: string | null;
 }) {
-  const account = authorId ? <Link href={`/users/${authorId}`}>{authorLabel(authorName)}</Link> : authorLabel(authorName);
+  useShortLinks();
+  const account = authorId ? <Link href={userHref(authorId)}>{authorLabel(authorName)}</Link> : authorLabel(authorName);
   if (!characterId || !characterName) return account;
   return (
     <>
-      <Link href={`/personajes/${characterId}`}>{characterName}</Link> <span className="played-by-inline">({account})</span>
+      <Link href={characterHref(characterId)}>{characterName}</Link> <span className="played-by-inline">({account})</span>
     </>
   );
 }

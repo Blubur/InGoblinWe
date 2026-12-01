@@ -14,6 +14,7 @@ import { RecipientPicker, useRecipients } from '../../../components/RecipientPic
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { api, MAX_PARTICIPANTS, type ConversationDetail, type PrivateMessage } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
+import { userHref, useShortLinks } from '../../../lib/shortLinks';
 
 const PAGE = 20;
 
@@ -32,6 +33,7 @@ export default function ConversationPage() {
 }
 
 function ConversationView({ conversationId, session }: { conversationId: string; session: Session }) {
+  const shortLinks = useShortLinks();
   const [conversation, setConversation] = useState<ConversationDetail | undefined>();
   const [messages, setMessages] = useState<PrivateMessage[]>([]);
   const [page, setPage] = useState(1);
@@ -110,12 +112,12 @@ function ConversationView({ conversationId, session }: { conversationId: string;
         url: `/mensajes/${conversation.id}`,
         puede_anadir: conversation.canAddParticipants,
         mensajes_total: conversation.messageCount,
-        participantes: conversation.participants.map((p) => ({ nombre: p.displayName, url: `/users/${p.userId}`, avatar_url: p.avatarUrl })),
+        participantes: conversation.participants.map((p) => ({ nombre: p.displayName, url: userHref(p.userId), avatar_url: p.avatarUrl })),
       },
       mensajes: messages.map((message) => ({
         id: message.id,
         autor: authorLabel(message.authorName),
-        autor_url: message.authorId ? `/users/${message.authorId}` : '',
+        autor_url: message.authorId ? userHref(message.authorId) : '',
         avatar_url: message.authorAvatarUrl,
         fecha: message.createdAt,
         firma: message.signature,
@@ -126,7 +128,7 @@ function ConversationView({ conversationId, session }: { conversationId: string;
       pagina_actual: page,
       total_paginas: totalPages,
     };
-  }, [conversation, messages, page, totalPages, session.id]);
+  }, [conversation, messages, page, totalPages, session.id, shortLinks]);
 
   if (error) {
     return (
@@ -187,7 +189,7 @@ function ConversationView({ conversationId, session }: { conversationId: string;
           <p className="post-meta">
             {avatarOf(message)}
             {message.authorId ? (
-              <Link href={`/users/${message.authorId}`}>
+              <Link href={userHref(message.authorId)}>
                 <strong>{authorLabel(message.authorName)}</strong>
               </Link>
             ) : (
@@ -241,6 +243,7 @@ function Participants({
   conversation: ConversationDetail;
   onChanged: (conversation: ConversationDetail) => void;
 }) {
+  useShortLinks();
   const [adding, setAdding] = useState(false);
   return (
     <div className="card">
@@ -249,7 +252,7 @@ function Participants({
         {conversation.participants.map((p) => (
           <li key={p.userId}>
             <Avatar name={p.displayName} url={p.avatarUrl} size="sm" />
-            <Link href={`/users/${p.userId}`}>{p.displayName}</Link>
+            <Link href={userHref(p.userId)}>{p.displayName}</Link>
           </li>
         ))}
         {conversation.canAddParticipants && !adding && (

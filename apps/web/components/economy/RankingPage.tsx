@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type Ranking, type RankBasis } from '../../lib/api';
 import { TemplatePage } from '../CommunityCustomization';
 import { useEconomy, type Session } from '../CommunityShell';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 const PAGE = 50;
 
@@ -20,6 +21,7 @@ function basisText(basis: RankBasis, currency: string): string {
  */
 export function RankingPage({ session }: { session: Session }) {
   const { info } = useEconomy();
+  const shortLinks = useShortLinks();
   const [ranking, setRanking] = useState<Ranking | undefined>();
   const [hasMore, setHasMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export function RankingPage({ session }: { session: Session }) {
       clasificacion: (ranking?.entries ?? []).map((entry) => ({
         posicion: entry.position,
         nombre: entry.userName,
-        url: `/users/${entry.userId}`,
+        url: userHref(entry.userId),
         avatar_url: entry.avatarUrl,
         rango: entry.rank ?? '',
         valor: entry.value,
@@ -59,7 +61,7 @@ export function RankingPage({ session }: { session: Session }) {
         es_yo: entry.userId === session.id,
       })),
     }),
-    [ranking, measure, session.id],
+    [ranking, measure, session.id, shortLinks],
   );
 
   if (error) return <p className="error">{error}</p>;
@@ -103,7 +105,7 @@ export function RankingPage({ session }: { session: Session }) {
                     <tr key={entry.userId} className={entry.userId === session.id ? 'ranking-me' : undefined}>
                       <td>{entry.position}</td>
                       <td>
-                        <Link href={`/users/${entry.userId}`}>{entry.userName}</Link>
+                        <Link href={userHref(entry.userId)}>{entry.userName}</Link>
                       </td>
                       <td>{entry.rank && <span className="badge rank-badge">{entry.rank}</span>}</td>
                       <td>{entry.value}</td>

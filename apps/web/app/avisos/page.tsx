@@ -7,6 +7,7 @@ import { CommunityShell, refreshNotificationCount } from '../../components/Commu
 import { componentSlot, TemplatePage } from '../../components/CommunityCustomization';
 import { api, type AppNotification } from '../../lib/api';
 import { authorLabel, formatDate } from '../../lib/format';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 const PAGE = 30;
 
@@ -57,6 +58,7 @@ export default function NotificationsPage() {
 
 function Notifications() {
   const router = useRouter();
+  const shortLinks = useShortLinks();
   const [items, setItems] = useState<AppNotification[] | undefined>();
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -98,7 +100,7 @@ function Notifications() {
         tipo: KIND[item.kind],
         texto: TEXT[item.kind],
         autor: authorLabel(item.actorName),
-        autor_url: item.actorId ? `/users/${item.actorId}` : '',
+        autor_url: item.actorId ? userHref(item.actorId) : '',
         titulo: targetTitle(item),
         url: targetUrl(item),
         detalle: isModerationNotice(item) ? (item.details ?? '') : '',
@@ -108,7 +110,7 @@ function Notifications() {
       })),
       hay_sin_leer: Boolean(items?.some((item) => !item.readAt)),
     }),
-    [items],
+    [items, shortLinks],
   );
 
   // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.

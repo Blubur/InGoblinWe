@@ -6,6 +6,7 @@ import { api, type ModerationLogEntry, type ModerationSettings, type ModerationS
 import { formatDate } from '../../lib/format';
 import type { Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 type Tab = 'reportes' | 'sanciones' | 'historial' | 'ajustes';
 
@@ -50,11 +51,12 @@ const SANCTION_LABELS: Record<SanctionKind, string> = { silencio: 'Silencio', ex
 
 /** Qué se reportó y dónde verlo. */
 function ReportTarget({ report }: { report: Report }) {
+  useShortLinks();
   const who = <strong>{report.reportedUserName ?? 'alguien'}</strong>;
   if (report.targetKind === 'perfil') {
     return (
       <p>
-        Perfil de {report.reportedUserId ? <Link href={`/users/${report.reportedUserId}`}>{who}</Link> : who}
+        Perfil de {report.reportedUserId ? <Link href={userHref(report.reportedUserId)}>{who}</Link> : who}
       </p>
     );
   }

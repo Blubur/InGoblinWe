@@ -420,6 +420,8 @@ export interface Character {
   signature: string;
   bio: string;
   createdAt: string;
+  /** Número del personaje en la comunidad: la dirección corta es /pj<número>. */
+  characterNumber: number;
 }
 
 /** Campo de perfil personalizado (GET /profile-fields). */

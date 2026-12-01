@@ -898,6 +898,14 @@ test('personajes: cada uno escribe con los suyos; el mensaje muestra el personaj
   assert.deepEqual((await s.controller.listCharacters(member)).characters.map((c) => c.name), ['Elara']);
   assert.deepEqual((await s.controller.listCharacters(other, s.memberId)).characters.map((c) => c.name), ['Elara']);
 
+  // Direcciones cortas: el personaje por su número (/pj12) y los números de miembros y personajes.
+  assert.ok(Number.isInteger(elara.characterNumber) && elara.characterNumber > 0);
+  assert.equal((await s.controller.getCharacter(other, String(elara.characterNumber))).character.id, elara.id);
+  await assert.rejects(s.controller.getCharacter(other, '999999'), NOT_FOUND);
+  const short = await s.controller.shortIds(other, { usuarios: `${s.memberId},${s.memberId}`, personajes: elara.id });
+  assert.ok(short.users[s.memberId]! > 0);
+  assert.equal(short.characters[elara.id], elara.characterNumber);
+
   // Escribir como personaje: se ve el personaje, su avatar y su firma; la cuenta sigue siendo el autor.
   const { topic, post } = await s.controller.createTopic(member, forumId, { title: 'Rol', body: 'Entra en la taberna', characterId: elara.id });
   assert.equal(post.characterName, 'Elara');

@@ -6,6 +6,7 @@ import { Avatar } from '../../components/Avatar';
 import { forgetMyCharacters } from '../../components/CharacterPicker';
 import { CommunityShell } from '../../components/CommunityShell';
 import { api, type Character } from '../../lib/api';
+import { characterHref, useShortLinks } from '../../lib/shortLinks';
 
 export default function CharactersPage() {
   return (
@@ -26,6 +27,7 @@ export default function CharactersPage() {
 const EMPTY = { name: '', avatarUrl: '', signature: '', bio: '' };
 
 function MyCharacters() {
+  useShortLinks();
   const [characters, setCharacters] = useState<Character[] | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [editing, setEditing] = useState<string | 'new' | undefined>();
@@ -89,7 +91,7 @@ function MyCharacters() {
             {characters.map((character) => (
               <li key={character.id} className="notice-item">
                 <Avatar name={character.name} url={character.avatarUrl} size="sm" />
-                <Link href={`/personajes/${character.id}`}>{character.name}</Link>
+                <Link href={characterHref(character.id)}>{character.name}</Link>
                 <span className="row-actions" style={{ marginLeft: 'auto' }}>
                   <button type="button" className="secondary small" onClick={() => start(character)}>
                     Editar

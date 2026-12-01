@@ -26,6 +26,8 @@ import {
   createTopicSchema,
   idSchema,
   markReadSchema,
+  memberRefSchema,
+  shortIdsQuery,
   createProfileFieldSchema,
   fieldValuesSchema,
   updateProfileFieldSchema,
@@ -161,9 +163,20 @@ export class ForumController {
     return { characters: await this.forum.listCharacters(viewer, of ? parse(idSchema, of) : undefined) };
   }
 
+  /** Por id o por número de personaje (/pj12). */
   @Get('characters/:id')
   async getCharacter(@Req() req: AuthRequest, @Param('id') id: string) {
-    return { character: await this.forum.getCharacter(requireViewer(req), parse(idSchema, id)) };
+    return { character: await this.forum.getCharacter(requireViewer(req), parse(memberRefSchema, id)) };
+  }
+
+  /**
+   * Números cortos para los enlaces: ?usuarios=<id>,<id>&personajes=<id>. Devuelve
+   * { users: {id: número}, characters: {id: número} } (los que no existen no salen).
+   */
+  @Get('short-ids')
+  async shortIds(@Req() req: AuthRequest, @Query() query: unknown) {
+    const { usuarios, personajes } = parse(shortIdsQuery, query);
+    return this.forum.shortIds(requireViewer(req), { userIds: usuarios, characterIds: personajes });
   }
 
   @Post('characters')

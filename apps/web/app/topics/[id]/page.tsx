@@ -27,6 +27,7 @@ import type { TopicPrefix } from '../../../lib/api';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
+import { userHref, characterHref, useShortLinks } from '../../../lib/shortLinks';
 
 const PAGE = 20;
 
@@ -37,6 +38,7 @@ export default function TopicPage() {
 
 function TopicThread({ topicId, session }: { topicId: string; session: Session }) {
   const router = useRouter();
+  const shortLinks = useShortLinks();
   const [topic, setTopic] = useState<Topic | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -245,8 +247,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           autor: post.characterName ?? authorLabel(post.authorName),
           cuenta: authorLabel(post.authorName),
           personaje: post.characterName ?? '',
-          autor_url: post.characterId ? `/personajes/${post.characterId}` : post.authorId ? `/users/${post.authorId}` : '',
-          cuenta_url: post.authorId ? `/users/${post.authorId}` : '',
+          autor_url: post.characterId ? characterHref(post.characterId) : post.authorId ? userHref(post.authorId) : '',
+          cuenta_url: post.authorId ? userHref(post.authorId) : '',
           avatar_url: post.characterId ? post.characterAvatarUrl : post.authorAvatarUrl,
           tiradas: (post.rolls ?? []).map((roll) => ({
             notacion: roll.notation,
@@ -271,7 +273,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topic, posts, profiles, page, totalPages, postCount, splitting, trailKey]);
+  }, [topic, posts, profiles, page, totalPages, postCount, splitting, trailKey, shortLinks]);
 
   if (error) {
     return (
@@ -805,7 +807,7 @@ function PostCard({
   onChanged: (post: Post) => void;
   onTopicDeleted: (forumId: string) => void;
 }) {
-  const author = post.authorId ? <Link href={`/users/${post.authorId}`}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName);
+  const author = post.authorId ? <Link href={userHref(post.authorId)}>{authorLabel(post.authorName)}</Link> : authorLabel(post.authorName);
 
   if (post.deletedAt) {
     return (

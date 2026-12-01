@@ -31,14 +31,16 @@ const CONTENT_SECURITY_POLICY = ["object-src 'none'", "base-uri 'self'", "form-a
 const config: NextConfig = {
   reactStrictMode: true,
   /**
-   * Direcciones cortas de perfil: /u23 es el miembro número 23 de la comunidad (la API acepta el
-   * número en lugar del id). La barra de direcciones sigue mostrando /u23.
+   * Direcciones cortas: /u23 es el miembro número 23 de la comunidad y /pj12 el personaje 12 (la
+   * API acepta el número en lugar del id). La barra de direcciones sigue mostrando la corta.
    */
   async rewrites() {
     return [
       { source: '/u:number(\\d+)', destination: '/users/:number' },
       { source: '/u:number(\\d+)/temas', destination: '/users/:number/topics' },
       { source: '/u:number(\\d+)/mensajes', destination: '/users/:number/posts' },
+      // Personajes: /pj12 es el personaje número 12 de la comunidad.
+      { source: '/pj:number(\\d+)', destination: '/personajes/:number' },
     ];
   },
   async headers() {

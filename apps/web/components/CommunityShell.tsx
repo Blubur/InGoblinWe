@@ -14,6 +14,7 @@ import {
   useSiteCustomization,
   useTemplateContext,
 } from './CommunityCustomization';
+import { userHref, useShortLinks } from '../lib/shortLinks';
 
 export type Session = Me['user'];
 
@@ -204,6 +205,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [sanction, setSanction] = useState<Me['sanction']>(null);
   const [moderation, setModeration] = useState<ModerationSummary | undefined>();
   const [economy, setEconomy] = useState<EconomyInfo | undefined>();
+  // Para que «Mi perfil» pase a /u<número> en cuanto se sepa.
+  useShortLinks();
   const refreshEconomy = useMemo(
     () => () => void api<EconomyInfo>('/economy').then((result) => result.ok && setEconomy(result.data)),
     [],
@@ -327,7 +330,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/mensajes', label: 'Mensajes', icon: 'mail', badge: unreadMessages },
   ];
   const userMenu: NavItem[] = [
-    { href: `/users/${session.id}`, label: 'Mi perfil' },
+    { href: userHref(session.id), label: 'Mi perfil' },
     { href: '/personajes', label: 'Mis personajes' },
     { href: '/account', label: 'Mi cuenta' },
   ];
@@ -338,7 +341,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     nav,
     quick,
     userMenu,
-    user: { name: session.displayName, role, avatarUrl: session.avatarUrl, profileUrl: `/users/${session.id}` },
+    user: { name: session.displayName, role, avatarUrl: session.avatarUrl, profileUrl: userHref(session.id) },
   };
 
   return (

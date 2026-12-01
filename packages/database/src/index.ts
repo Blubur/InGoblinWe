@@ -356,3 +356,4 @@ export type {
   Sanction,
   ModerationLogEntry,
 } from './moderation';
+export { listShortIds, findCharacterIdByNumber } from './short-ids';

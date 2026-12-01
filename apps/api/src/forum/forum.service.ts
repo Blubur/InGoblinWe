@@ -87,6 +87,7 @@ import {
 import { getModerationSettings, logModeration } from '@goblins/database';
 import { filterHtml, filterText } from './word-filter';
 import { ranksFor } from '../economy/ranks';
+import { findCharacterIdByNumber, listShortIds } from '@goblins/database';
 import { awardPostPoints, revokePostPoints, getEconomySettings, getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
 import { describeRoll, parseNotation, rollTerms, type RollResult } from './dice';
 import type {
@@ -572,8 +573,10 @@ export class ForumService {
     return listCharactersOf(this.pool, viewer.communityId, userId);
   }
 
-  async getCharacter(viewer: Viewer, id: string): Promise<Character> {
-    const character = await findCharacter(this.pool, viewer.communityId, id);
+  /** Por id o por número de personaje en la comunidad («12», de la dirección /pj12). */
+  async getCharacter(viewer: Viewer, ref: string): Promise<Character> {
+    const id = /^\d+$/.test(ref) ? await findCharacterIdByNumber(this.pool, viewer.communityId, Number(ref)) : ref;
+    const character = id ? await findCharacter(this.pool, viewer.communityId, id) : null;
     if (!character) throw new NotFoundException('El personaje no existe');
     return character;
   }
@@ -680,6 +683,11 @@ export class ForumService {
    * (solo cuenta lo que quien mira puede abrir, como en el perfil), cuántos mensajes tiene cada
    * personaje y los valores de sus campos.
    */
+  /** Números cortos (/u23, /pj12) de unos miembros y personajes de la comunidad, para los enlaces. */
+  async shortIds(viewer: Viewer, ids: { userIds: string[]; characterIds: string[] }) {
+    return listShortIds(this.pool, viewer.communityId, ids);
+  }
+
   async miniprofiles(viewer: Viewer, posts: Post[]): Promise<Miniprofiles> {
     const userIds = [...new Set(posts.map((post) => post.authorId).filter((id): id is string => id !== null))];
     const characterIds = [...new Set(posts.map((post) => post.characterId).filter((id): id is string => id !== null))];

@@ -10,6 +10,7 @@ import { ReportButton } from '../../../components/moderation/ReportButton';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate, profilePath } from '../../../lib/format';
+import { rememberShortId } from '../../../lib/shortLinks';
 
 /** /users/<id> y /u<número> (dirección corta, por la reescritura de next.config.ts). */
 export default function UserProfilePage() {
@@ -48,6 +49,7 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
       if (cancelled) return;
       if (!result.ok) return setError(result.message);
       setProfile(result.data.profile);
+      rememberShortId('user', result.data.profile.id, result.data.profile.memberNumber);
       // Si se entró por /users/<id>, la barra de direcciones pasa a mostrar la corta (/u23), sin recargar.
       const short = profilePath(result.data.profile.memberNumber);
       if (window.location.pathname !== short) {

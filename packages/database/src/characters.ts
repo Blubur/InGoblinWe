@@ -17,6 +17,8 @@ export interface Character {
   signature: string;
   bio: string;
   createdAt: Date;
+  /** Número del personaje en la comunidad: la dirección corta es /pj<número>. */
+  characterNumber: number;
 }
 
 export interface CharacterInput {
@@ -27,7 +29,7 @@ export interface CharacterInput {
 }
 
 const COLUMNS = `c.id, c.user_id AS "userId", u.display_name AS "ownerName", c.name, c.avatar_url AS "avatarUrl",
-  c.signature, c.bio, c.created_at AS "createdAt"`;
+  c.signature, c.bio, c.created_at AS "createdAt", c.character_number AS "characterNumber"`;
 
 export type SaveCharacterResult = { ok: true; character: Character } | { ok: false; reason: 'duplicate' | 'too_many' | 'not_found' };
 

@@ -36,7 +36,7 @@ import {
 import { compileCustomization, type CompiledScript, type CompileProblem, type CssLibrary } from './compile';
 import { hasCommunityPermission, type Viewer } from '../forum/viewer';
 import type { ForumService } from '../forum/forum.service';
-import { listCommunityMembers } from '@goblins/database';
+import { listCommunityMembers, listShortIds } from '@goblins/database';
 import { DEFAULT_FILES } from './defaults';
 import { ORIGINAL_FILES, ORIGINAL_PATHS, originalContent } from './page-templates';
 
@@ -564,6 +564,13 @@ export class CustomizationService {
       this.forum.recentTopics(viewer, 10),
       listCommunityMembers(this.pool, viewer.communityId),
     ]);
+    // Direcciones cortas (/u23 y /pj12) de quien mira y de los autores de los últimos temas.
+    const short = await listShortIds(this.pool, viewer.communityId, {
+      userIds: [info.user.id, ...recent.map((topic) => topic.authorId).filter((id): id is string => Boolean(id))],
+      characterIds: recent.map((topic) => topic.characterId).filter((id): id is string => Boolean(id)),
+    });
+    const userUrl = (id: string) => (short.users[id] ? `/u${short.users[id]}` : `/users/${id}`);
+    const characterUrl = (id: string) => (short.characters[id] ? `/pj${short.characters[id]}` : `/personajes/${id}`);
     const open = forums.filter((forum) => forum.accessible);
     const forumView = (forum: (typeof open)[number]): TemplateForum => ({
       id: forum.id,
@@ -581,7 +588,7 @@ export class CustomizationService {
         nombre: info.user.displayName,
         avatar: info.user.avatarUrl,
         es_admin: viewer.isAdmin,
-        perfil_url: `/users/${info.user.id}`,
+        perfil_url: userUrl(info.user.id),
       },
       categorias: categories
         .filter((category) => category.accessible)
@@ -595,7 +602,7 @@ export class CustomizationService {
         titulo: topic.title,
         url: `/topics/${topic.id}`,
         autor: topic.characterName ?? topic.authorName ?? 'Usuario eliminado',
-        autor_url: topic.characterId ? `/personajes/${topic.characterId}` : topic.authorId ? `/users/${topic.authorId}` : '',
+        autor_url: topic.characterId ? characterUrl(topic.characterId) : topic.authorId ? userUrl(topic.authorId) : '',
         cuenta: topic.authorName ?? 'Usuario eliminado',
         respuestas: topic.replyCount,
         fecha: topic.lastPostAt.toISOString(),

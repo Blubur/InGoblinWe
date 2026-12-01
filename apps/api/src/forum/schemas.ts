@@ -6,6 +6,16 @@ import { avatarUrl } from '../account/schemas';
 
 export const idSchema = z.uuid({ message: 'Identificador no válido' });
 
+/** Lista de ids separados por comas («a,b,c»), como mucho 200. */
+const idList = z
+  .string()
+  .optional()
+  .transform((value) => (value ? [...new Set(value.split(',').filter(Boolean))] : []))
+  .pipe(z.array(idSchema).max(200, 'Como mucho 200 ids'));
+
+/** GET /short-ids?usuarios=…&personajes=… */
+export const shortIdsQuery = z.object({ usuarios: idList, personajes: idList });
+
 /** Un miembro por su id o por su número en la comunidad («23», de la dirección /u23). */
 export const memberRefSchema = z.union([idSchema, z.string().regex(/^[1-9][0-9]{0,8}$/)], { message: 'Miembro no válido' });
 

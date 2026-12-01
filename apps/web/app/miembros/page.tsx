@@ -8,6 +8,7 @@ import { componentSlot, TemplatePage } from '../../components/CommunityCustomiza
 import { Pager } from '../../components/Pager';
 import { api, type DirectoryMember, type Group, type ProfileField } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 const PAGE = 30;
 
@@ -96,6 +97,7 @@ export default function MembersPage() {
 }
 
 function Directory({ session }: { session: Session }) {
+  const shortLinks = useShortLinks();
   const isAdmin = session.role === 'admin';
   const [state, setState] = useState<DirectoryState | undefined>();
   const [searchText, setSearchText] = useState('');
@@ -162,7 +164,7 @@ function Directory({ session }: { session: Session }) {
         return {
           id: member.id,
           nombre: member.displayName,
-          url: `/users/${member.id}`,
+          url: userHref(member.id),
           avatar_url: member.avatarUrl,
           avatar: componentSlot('avatar', { id: member.id }, true),
           es_admin: member.role === 'admin',
@@ -188,7 +190,7 @@ function Directory({ session }: { session: Session }) {
       pagina_actual: state.pagina,
       total_paginas: totalPages,
     };
-  }, [state, result, fields, totalPages, session.id]);
+  }, [state, result, fields, totalPages, session.id, shortLinks]);
 
   if (!state) return <p className="notice">Cargando…</p>;
 
@@ -276,7 +278,7 @@ function Directory({ session }: { session: Session }) {
       ) : state.vista === 'tarjetas' ? (
         <div className="member-cards">
           {members.map((member) => (
-            <Link key={member.id} href={`/users/${member.id}`} className="card member-card plain">
+            <Link key={member.id} href={userHref(member.id)} className="card member-card plain">
               <Avatar name={member.displayName} url={member.avatarUrl} size="md" />
               <strong>{member.displayName}</strong>
               {member.role === 'admin' && <span className="badge active">administrador</span>}
@@ -307,7 +309,7 @@ function Directory({ session }: { session: Session }) {
               {members.map((member) => (
                 <tr key={member.id}>
                   <td>
-                    <Link href={`/users/${member.id}`} className="member-name">
+                    <Link href={userHref(member.id)} className="member-name">
                       <Avatar name={member.displayName} url={member.avatarUrl} size="sm" />
                       {member.displayName}
                     </Link>
