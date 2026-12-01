@@ -132,6 +132,7 @@ export {
   markAllNotificationsRead,
   notifyReport,
   notifySanction,
+  notifyInventory,
 } from './notifications';
 export type { Notification, NotificationKind, NewNotification } from './notifications';
 export { listTopicPrefixes, findTopicPrefix, createTopicPrefix, updateTopicPrefix, deleteTopicPrefix } from './prefixes';
@@ -283,6 +284,10 @@ export {
   adjustPoints,
   listPointsLedger,
   listTopBalances,
+  revokePostPoints,
+  listMemberStandings,
+  standingValue,
+  rankFor,
   listShopItems,
   findShopItem,
   createShopItem,
@@ -298,6 +303,10 @@ export {
 } from './economy';
 export type {
   EconomySettings,
+  EconomySettingsInput,
+  EconomyRank,
+  RankBasis,
+  MemberStanding,
   EconomyForumRule,
   SaveEconomyResult,
   AdjustPointsResult,

@@ -71,6 +71,7 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
         firma: profile.signature,
         es_admin: profile.role === 'admin',
         rol: profile.role === 'admin' ? 'administrador' : 'miembro',
+        rango: profile.rank ?? '',
         miembro_desde: profile.joinedAt,
         es_yo: profile.isSelf,
         temas: profile.stats.topics,
@@ -121,7 +122,15 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
           {profile.role === 'admin' && <span className="badge active">administrador</span>}
         </h2>
       </div>
-      <p className="muted">Miembro desde {formatDate(profile.joinedAt)}</p>
+      <p className="muted">
+        Miembro desde {formatDate(profile.joinedAt)}
+        {profile.rank && (
+          <>
+            {' · '}
+            <span className="badge rank-badge">{profile.rank}</span>
+          </>
+        )}
+      </p>
       {userId !== myId && (
         <p>
           <Link href={`/mensajes/nueva?para=${userId}`} className="button-link">

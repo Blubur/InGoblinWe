@@ -31,6 +31,7 @@ import {
   type UserTopic,
 } from '@goblins/database';
 import type { PasswordHasher } from '../auth/password';
+import { ranksFor } from '../economy/ranks';
 import type { Viewer } from '../forum/viewer';
 import type { ChangeEmailInput, ChangePasswordInput, DirectoryQuery, UpdateProfileInput } from './schemas';
 
@@ -62,6 +63,8 @@ export interface PublicProfile {
   /** Solo cuenta lo que quien mira puede abrir: los secretos no engordan el número. */
   stats: { topics: number; posts: number };
   communities: ProfileCommunities;
+  /** Rango en la comunidad (solo con los puntos activos, rangos definidos y alcanzando alguno). */
+  rank?: string;
 }
 
 /**
@@ -161,10 +164,12 @@ export class AccountService {
   async getProfile(viewer: Viewer, userId: string): Promise<PublicProfile> {
     const member = await this.memberOr404(viewer, userId);
     const blocked = await this.blockedFor(viewer);
-    const [stats, communities] = await Promise.all([
+    const [stats, communities, ranks] = await Promise.all([
       countContentByAuthor(this.pool, viewer.communityId, userId, blocked),
       listProfileCommunities(this.pool, userId),
+      ranksFor(this.pool, viewer.communityId, [userId]).catch(() => new Map<string, string>()),
     ]);
+    const rank = ranks.get(userId);
     return {
       id: member.id,
       displayName: member.displayName,
@@ -176,6 +181,7 @@ export class AccountService {
       isSelf: viewer.userId === member.id,
       stats,
       communities,
+      ...(rank ? { rank } : {}),
     };
   }
 

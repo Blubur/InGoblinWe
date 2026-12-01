@@ -10,14 +10,18 @@ import {
   grantInventoryItem,
   listInventory,
   listInventoryMovements,
+  listMemberStandings,
   listPointsLedger,
   listShopItems,
-  listTopBalances,
+  notifyInventory,
+  rankFor,
   saveEconomySettings,
+  standingValue,
   transferInventoryItem,
   updateShopItem,
   useInventoryItem,
   type EconomySettings,
+  type EconomySettingsInput,
   type InventoryChangeResult,
   type Pool,
   type ShopItemInput,
@@ -77,8 +81,17 @@ export class EconomyService {
     return { settings, balance, canManage };
   }
 
-  async saveSettings(viewer: Viewer, settings: EconomySettings): Promise<EconomySettings> {
+  async saveSettings(viewer: Viewer, settings: EconomySettingsInput): Promise<EconomySettings> {
     await this.requireManager(viewer);
+    const names = new Set<string>();
+    const minimums = new Set<number>();
+    for (const rank of settings.ranks ?? []) {
+      const name = rank.nombre.trim().toLowerCase();
+      if (names.has(name)) throw new BadRequestException(`El rango «${rank.nombre}» está repetido`);
+      if (minimums.has(rank.minimo)) throw new BadRequestException(`Dos rangos piden el mismo mínimo (${rank.minimo})`);
+      names.add(name);
+      minimums.add(rank.minimo);
+    }
     const forums = new Set<string>();
     for (const rule of settings.forumRules) {
       if (forums.has(rule.forumId)) throw new BadRequestException('Hay dos reglas para el mismo foro');
@@ -107,12 +120,33 @@ export class EconomyService {
     throw new BadRequestException('No tiene tantos puntos: el saldo no puede quedar en negativo');
   }
 
-  /** Quienes más puntos tienen (si los saldos son públicos, o para quien gestiona). */
-  async ranking(viewer: Viewer) {
+  /**
+   * Clasificación: los primeros por la medida de los rangos (ganados, saldo o mensajes), con su
+   * rango. Solo si los saldos son públicos, o para quien gestiona.
+   */
+  async ranking(viewer: Viewer, options: { limit: number; offset: number } = { limit: 20, offset: 0 }) {
     const settings = await getEconomySettings(this.pool, viewer.communityId);
-    if (!settings.publicInventories && !(await this.canManage(viewer))) throw new ForbiddenException('Los saldos no son públicos en esta comunidad');
-    if (!settings.enabled && !(await this.canManage(viewer))) throw new ForbiddenException('Los puntos no están activos en esta comunidad');
-    return listTopBalances(this.pool, viewer.communityId, 20);
+    const manager = await this.canManage(viewer);
+    if (!settings.publicInventories && !manager) throw new ForbiddenException('Los saldos no son públicos en esta comunidad');
+    if (!settings.enabled && !manager) throw new ForbiddenException('Los puntos no están activos en esta comunidad');
+    const standings = await listMemberStandings(this.pool, viewer.communityId, { orderBy: settings.rankBasis, ...options });
+    return {
+      basis: settings.rankBasis,
+      currency: settings.currency,
+      entries: standings.map((standing, index) => {
+        const value = standingValue(standing, settings.rankBasis);
+        return { ...standing, position: options.offset + index + 1, value, rank: rankFor(settings.ranks, value) };
+      }),
+    };
+  }
+
+  /** Aviso en la campana al recibir un artículo; un fallo no deshace la entrega. */
+  private async notifyItem(communityId: string, input: { userId: string; actorId: string | null; details: string }): Promise<void> {
+    try {
+      await notifyInventory(this.pool, communityId, input);
+    } catch (error) {
+      console.error('No se pudo avisar del artículo recibido', error);
+    }
   }
 
   // ---------- Tienda ----------
@@ -188,7 +222,16 @@ export class EconomyService {
     requireCanParticipate(viewer);
     await this.limiter.hit(`inventario:${viewer.communityId}:${viewer.userId}`, LIMITS.inventory);
     const result = await transferInventoryItem(this.pool, viewer.communityId, { ...input, fromUserId: viewer.userId });
-    return { quantity: inventoryFail(result) };
+    const quantity = inventoryFail(result);
+    if (result.ok) {
+      const note = input.note ? ` Nota: ${input.note}` : '';
+      await this.notifyItem(viewer.communityId, {
+        userId: input.toUserId,
+        actorId: viewer.userId,
+        details: `te ha dado ${input.quantity} × ${result.itemName ?? 'un artículo'}.${note}`,
+      });
+    }
+    return { quantity };
   }
 
   async use(viewer: Viewer, input: { itemId: string; note: string }): Promise<{ quantity: number }> {
@@ -202,7 +245,17 @@ export class EconomyService {
   async grant(viewer: Viewer, input: { userId: string; itemId: string; quantity: number; note: string }): Promise<{ quantity: number }> {
     await this.requireManager(viewer);
     const result = await grantInventoryItem(this.pool, viewer.communityId, { ...input, by: viewer.userId });
-    return { quantity: inventoryFail(result) };
+    const quantity = inventoryFail(result);
+    // Solo las entregas avisan (las retiradas no). Lo da «la administración», sin nombre.
+    if (result.ok && input.quantity > 0) {
+      const note = input.note ? ` Nota: ${input.note}` : '';
+      await this.notifyItem(viewer.communityId, {
+        userId: input.userId,
+        actorId: null,
+        details: `Has recibido ${input.quantity} × ${result.itemName ?? 'un artículo'}.${note}`,
+      });
+    }
+    return { quantity };
   }
 
   /** Movimientos de inventario: los propios; los de otros (o todos), solo quien gestiona. */

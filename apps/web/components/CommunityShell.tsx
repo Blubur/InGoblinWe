@@ -311,6 +311,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   // Tienda e inventario, si la comunidad tiene los puntos activos.
   if (economy?.settings.enabled) {
     nav.push({ href: '/tienda', label: 'Tienda' }, { href: `/inventario/${session.id}`, label: 'Inventario', match: ['/inventario'] });
+    // La clasificación, si los saldos son públicos (o para quien gestiona los puntos).
+    if (economy.settings.publicInventories || economy.canManage) nav.push({ href: '/clasificacion', label: 'Clasificación' });
   }
   // Páginas de las extensiones activas que piden salir en el menú.
   for (const extension of extensions ?? []) {

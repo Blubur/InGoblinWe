@@ -86,7 +86,8 @@ import {
 } from '@goblins/database';
 import { getModerationSettings, logModeration } from '@goblins/database';
 import { filterHtml, filterText } from './word-filter';
-import { awardPostPoints, getEconomySettings, getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
+import { ranksFor } from '../economy/ranks';
+import { awardPostPoints, revokePostPoints, getEconomySettings, getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
 import { describeRoll, parseNotation, rollTerms, type RollResult } from './dice';
 import type {
   CreateCategoryInput,
@@ -155,7 +156,7 @@ export type TopicListItem = Topic & { unread: boolean };
 /** Datos del miniperfil de los autores de una página de mensajes. */
 export interface Miniprofiles {
   /** Por cuenta: mensajes y temas que quien mira puede abrir, y sus campos de cuenta. */
-  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[] }>;
+  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[]; rank?: string }>;
   /** Por personaje: sus mensajes y sus campos de personaje. */
   characters: Record<string, { posts: number; fields: ProfileFieldValue[] }>;
 }
@@ -374,6 +375,35 @@ export class ForumService {
       await awardPostPoints(this.pool, viewer.communityId, { userId: viewer.userId, postId, kind, amount, dailyCap: settings.dailyCap });
     } catch (error) {
       console.error('No se pudieron dar los puntos del mensaje', postId, error);
+    }
+  }
+
+  /** Mensajes (no borrados) de un tema, para quitar sus puntos antes de borrarlo. */
+  private async topicPostIds(viewer: Viewer, topicId: string): Promise<string[]> {
+    try {
+      const result = await this.pool.query<{ id: string }>(
+        'SELECT id FROM posts WHERE community_id = $1 AND topic_id = $2 AND deleted_at IS NULL',
+        [viewer.communityId, topicId],
+      );
+      return result.rows.map((row) => row.id);
+    } catch (error) {
+      console.error('No se pudieron leer los mensajes del tema', topicId, error);
+      return [];
+    }
+  }
+
+  /**
+   * Quita los puntos que dieron unos mensajes borrados (si los puntos están activos y la comunidad
+   * lo tiene así). Como al darlos, un fallo no impide borrar: se registra y sigue.
+   */
+  private async revokePoints(viewer: Viewer, postIds: string[]): Promise<void> {
+    if (postIds.length === 0) return;
+    try {
+      const settings = await getEconomySettings(this.pool, viewer.communityId);
+      if (!settings.enabled || !settings.revokeOnDelete) return;
+      await revokePostPoints(this.pool, viewer.communityId, postIds);
+    } catch (error) {
+      console.error('No se pudieron quitar los puntos de los mensajes borrados', postIds, error);
     }
   }
 
@@ -670,8 +700,10 @@ export class ForumService {
           )
         : Promise.resolve({ rows: [] as { characterId: string; posts: number }[] }),
     ]);
+    const ranks = await ranksFor(this.pool, viewer.communityId, userIds).catch(() => new Map<string, string>());
     userIds.forEach((userId, i) => {
-      result.users[userId] = { posts: counts[i]!.posts, topics: counts[i]!.topics, fields: [] };
+      const rank = ranks.get(userId);
+      result.users[userId] = { posts: counts[i]!.posts, topics: counts[i]!.topics, fields: [], ...(rank ? { rank } : {}) };
     });
     for (const characterId of characterIds) result.characters[characterId] = { posts: 0, fields: [] };
     for (const row of characterCounts.rows) result.characters[row.characterId]!.posts = row.posts;
@@ -1056,7 +1088,10 @@ export class ForumService {
       throw new ForbiddenException('Solo puedes borrar tus propios mensajes');
     }
     if (context.isFirst) {
+      // Los puntos de todo el tema se quitan antes de borrarlo (después ya no se sabe qué mensajes tenía).
+      const postIds = await this.topicPostIds(viewer, topic.id);
       await deleteTopic(this.pool, viewer.communityId, topic.id);
+      await this.revokePoints(viewer, postIds);
       if (!isAuthor) {
         await this.logAction(viewer, { actorId: viewer.userId, action: 'borrar_tema', targetUserId: context.authorId, topicId: topic.id, details: topic.title });
       }
@@ -1064,6 +1099,7 @@ export class ForumService {
     }
     const post = await softDeletePost(this.pool, viewer.communityId, postId);
     if (!post) throw new ConflictException('El mensaje ya está borrado');
+    await this.revokePoints(viewer, [postId]);
     if (!isAuthor) {
       await this.logAction(viewer, { actorId: viewer.userId, action: 'borrar_mensaje', targetUserId: context.authorId, topicId: topic.id, postId, details: topic.title });
     }

@@ -51,9 +51,10 @@ export async function findPostAuthorIds(db: Queryable, communityId: string, post
 
 /**
  * reply, mention, quote: del foro. private_message: mensajes privados. report: reporte nuevo para
- * quien lo puede atender. moderation: a la persona sancionada o advertida.
+ * quien lo puede atender. moderation: a la persona sancionada o advertida. inventory: ha recibido
+ * un artículo (entrega o regalo).
  */
-export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation';
+export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory';
 
 /** Avisos del foro (los demás se crean con notifyPrivateMessage, notifyReport y notifySanction). */
 export interface NewNotification {
@@ -78,7 +79,7 @@ export interface Notification {
   /** De moderación: el reporte (report) o la sanción (moderation); null en los demás. */
   reportId: string | null;
   sanctionId: string | null;
-  /** Texto del aviso de moderación ('' en los demás). */
+  /** Texto de los avisos de moderación e inventario ('' en los demás). */
   details: string;
   actorId: string | null;
   actorName: string | null;
@@ -191,4 +192,18 @@ export async function notifySanction(
     `INSERT INTO notifications (community_id, user_id, kind, sanction_id, actor_id, details) VALUES ($1, $2, 'moderation', $3, $4, $5)`,
     [communityId, input.userId, input.sanctionId, input.actorId, input.details.slice(0, 600)],
   );
+}
+
+/** Avisa a una persona de que ha recibido un artículo (actorId: quien se lo da, o null si fue la administración). */
+export async function notifyInventory(
+  db: Queryable,
+  communityId: string,
+  input: { userId: string; actorId: string | null; details: string },
+): Promise<void> {
+  await db.query(`INSERT INTO notifications (community_id, user_id, kind, actor_id, details) VALUES ($1, $2, 'inventory', $3, $4)`, [
+    communityId,
+    input.userId,
+    input.actorId,
+    input.details.slice(0, 600),
+  ]);
 }

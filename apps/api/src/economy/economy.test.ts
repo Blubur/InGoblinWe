@@ -2,7 +2,7 @@ import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { addMembership, createCommunity, createTempDatabase, holdLimit, type TempDatabase } from '@goblins/database';
+import { addMembership, createCommunity, createTempDatabase, holdLimit, listNotifications, rankFor, type TempDatabase } from '@goblins/database';
 import type { Viewer } from '../forum/viewer';
 import { ForumService } from '../forum/forum.service';
 import { EconomyService } from './economy.service';
@@ -13,6 +13,20 @@ test('economía: cuántos de un artículo puede tener cada miembro', () => {
   assert.equal(holdLimit({ stackable: false, perUserLimit: 5 }), 1);
   assert.equal(holdLimit({ stackable: true, perUserLimit: 3 }), 3);
   assert.equal(holdLimit({ stackable: true, perUserLimit: null }), Number.POSITIVE_INFINITY);
+});
+
+test('economía: el rango es el de mayor mínimo alcanzado', () => {
+  const ranks = [
+    { nombre: 'Veterano', minimo: 100 },
+    { nombre: 'Aprendiz', minimo: 0 },
+    { nombre: 'Héroe', minimo: 500 },
+  ];
+  assert.equal(rankFor(ranks, 0), 'Aprendiz');
+  assert.equal(rankFor(ranks, 99), 'Aprendiz');
+  assert.equal(rankFor(ranks, 100), 'Veterano');
+  assert.equal(rankFor(ranks, 10_000), 'Héroe');
+  assert.equal(rankFor([{ nombre: 'Alto', minimo: 10 }], 5), null);
+  assert.equal(rankFor([], 5), null);
 });
 
 let temp: TempDatabase | undefined;
@@ -180,4 +194,58 @@ test('economía: ajustes de saldo, tienda, inventario, transferencias y uso', as
   // Desactivada: no se compra.
   await economy.saveSettings(admin, settings({ enabled: false }));
   await assert.rejects(economy.buy(ana, sword.id, 1), ForbiddenException);
+});
+
+test('economía: quitar puntos al borrar, rangos, clasificación y avisos de artículos', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { pool, forum, forumId, economy, admin, ana, bea } = await world();
+  await economy.saveSettings(admin, settings({ ranks: [{ nombre: 'Aprendiz', minimo: 0 }, { nombre: 'Veterano', minimo: 15 }] }));
+  await assert.rejects(
+    economy.saveSettings(admin, settings({ ranks: [{ nombre: 'A', minimo: 5 }, { nombre: 'B', minimo: 5 }] })),
+    BadRequestException,
+  );
+
+  // Ana gana 10 + 5; al borrar la respuesta pierde sus 5; al borrar el tema, el resto.
+  const { topic } = await forum.createTopic(ana, forumId, { title: 'Puntos', body: 'Tema con puntos' });
+  const reply = await forum.createPost(ana, topic.id, { body: 'Respuesta con puntos' });
+  assert.equal((await economy.info(ana)).balance, 15);
+  const ranking = await economy.ranking(ana);
+  assert.equal(ranking.basis, 'ganados');
+  assert.equal(ranking.entries[0]!.userId, ana.userId);
+  assert.equal(ranking.entries[0]!.rank, 'Veterano');
+  assert.equal(ranking.entries[0]!.position, 1);
+  const profiles = (await forum.listPostPage(bea, topic.id, {})).profiles;
+  assert.equal(profiles.users[ana.userId]!.rank, 'Veterano');
+
+  await forum.deletePost(ana, reply.id);
+  assert.equal((await economy.info(ana)).balance, 10);
+  assert.equal((await economy.ranking(ana)).entries[0]!.rank, 'Aprendiz');
+  const { topic: other } = await forum.createTopic(bea, forumId, { title: 'De Bea', body: 'Otro tema' });
+  await forum.createPost(ana, other.id, { body: 'Ana responde' });
+  assert.equal((await economy.info(ana)).balance, 15);
+  await forum.deletePost(admin, (await forum.listPosts(admin, other.id, {}))[0]!.id);
+  assert.equal((await economy.info(ana)).balance, 10);
+  assert.equal((await economy.info(bea)).balance, 0);
+  const kinds = (await economy.ledger(ana, { userId: ana.userId, limit: 50, offset: 0 })).map((entry) => entry.kind).sort();
+  assert.deepEqual(kinds, ['anulacion', 'anulacion', 'respuesta', 'respuesta', 'tema']);
+
+  // Sin «quitar al borrar», los puntos se quedan.
+  await economy.saveSettings(admin, settings({ revokeOnDelete: false }));
+  const last = await forum.createPost(ana, topic.id, { body: 'Esta se queda' });
+  await forum.deletePost(ana, last.id);
+  assert.equal((await economy.info(ana)).balance, 15);
+
+  // Avisos: al recibir un artículo (entrega o regalo), no al retirarlo.
+  const base = { description: '', imageUrl: '', stock: null, perUserLimit: null, stackable: true, forSale: true, transferable: true, consumable: false, position: 0 };
+  const gem = await economy.createItem(admin, { ...base, name: 'Gema', price: 1 });
+  await economy.grant(admin, { userId: ana.userId, itemId: gem.id, quantity: 2, note: 'Premio' });
+  await economy.transfer(ana, { itemId: gem.id, toUserId: bea.userId, quantity: 1, note: '' });
+  await economy.grant(admin, { userId: bea.userId, itemId: gem.id, quantity: -1, note: '' });
+  const anaNotice = (await listNotifications(pool, ana.communityId, ana.userId)).filter((notice) => notice.kind === 'inventory');
+  assert.equal(anaNotice.length, 1);
+  assert.match(anaNotice[0]!.details, /Has recibido 2 × Gema\. Nota: Premio/);
+  assert.equal(anaNotice[0]!.actorId, null);
+  const beaNotice = (await listNotifications(pool, bea.communityId, bea.userId)).filter((notice) => notice.kind === 'inventory');
+  assert.equal(beaNotice.length, 1);
+  assert.equal(beaNotice[0]!.actorId, ana.userId);
 });

@@ -59,6 +59,7 @@ const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
       pagina_extension: 'Páginas de extensiones',
       tienda: 'Tienda',
       inventario: 'Inventario',
+      clasificacion: 'Clasificación',
     },
   },
   {

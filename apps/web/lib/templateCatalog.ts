@@ -76,6 +76,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       { code: '{{ mensaje.autor }}', description: 'Quién lo escribió: el personaje o la cuenta (autor_url; cuenta, cuenta_url; personaje)' },
       { code: '<img src="{{ mensaje.avatar_url }}" alt="">', description: 'Avatar del personaje o de la cuenta (puede estar vacío)' },
       { code: '{{ mensaje.mensajes_autor | plural: "mensaje", "mensajes" }}', description: 'Mensajes de la cuenta (temas_autor: sus temas)' },
+      { code: '{% si mensaje.rango_autor != "" %}{{ mensaje.rango_autor }}{% finsi %}', description: 'Rango de la cuenta (con los puntos activos; el miniperfil ya lo muestra)' },
       { code: '{% si mensaje.firma != "" %}{{ mensaje.firma }}{% finsi %}', description: 'Firma (del personaje o de la cuenta)' },
       { code: '{% si mensaje.borrado %}…{% finsi %}', description: 'Mensaje borrado (es_primero: el que abre el tema)' },
       { code: '{% si mensaje.oculto %}…{% finsi %}', description: 'Oculto por moderación (a quien no es su autor ni lo modera le llega vacío)' },
@@ -99,6 +100,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     onlyFor: 'templates/perfil.html',
     items: [
       { code: '{{ perfil.nombre }}', description: 'Nombre público (rol: administrador o miembro; es_admin)' },
+      { code: '{% si perfil.rango != "" %}{{ perfil.rango }}{% finsi %}', description: 'Su rango (vacío si no tiene o los puntos no están activos)' },
       { code: '<img src="{{ perfil.avatar_url }}" alt="">', description: 'Enlace del avatar (puede estar vacío; o usa {{ componentes.avatar }})' },
       { code: '{% si perfil.biografia != "" %}{{ perfil.biografia }}{% finsi %}', description: 'Biografía (firma: la firma)' },
       { code: '{{ perfil.miembro_desde | fecha }}', description: 'Desde cuándo es miembro de esta comunidad' },
@@ -121,11 +123,11 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       {
         code: '{% para aviso en avisos %}\n  <strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}\n{% finpara %}',
         description:
-          'Cada aviso: autor, autor_url, texto («respondió en»…), titulo, url, fecha, sin_leer, tipo (respuesta, mencion, cita, privado, reporte o moderacion)',
+          'Cada aviso: autor, autor_url, texto («respondió en»…), titulo, url, fecha, sin_leer, tipo (respuesta, mencion, cita, privado, reporte, moderacion o inventario)',
       },
       {
         code: '{% si aviso.detalle != "" %}{{ aviso.detalle }} · {{ aviso.enlace }}{% finsi %}',
-        description: 'Texto de los avisos de moderación: reporte nuevo (si moderas) o sanción y advertencia recibidas',
+        description: 'Texto de los avisos de moderación e inventario: reporte nuevo (si moderas), sanción o advertencia, o artículo recibido (autor: quién lo dio)',
       },
       { code: '{{ aviso.enlace }}', description: 'Enlace al tema, conversación o reportes que además marca el aviso como leído' },
       { code: '{% si hay_sin_leer %}…{% finsi %}', description: 'Si hay alguno sin leer' },
@@ -231,6 +233,18 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       },
       { code: '{{ articulo.comprar }}', description: 'Dentro del bucle: cantidad y botón de comprar (o por qué no se puede)' },
       { code: '{{ componentes.aviso }}', description: 'Lo que pasó al comprar' },
+    ],
+  },
+  {
+    title: 'Esta página: clasificación',
+    onlyFor: 'templates/clasificacion.html',
+    items: [
+      {
+        code: '{% para fila en clasificacion %}\n  {{ fila.posicion }}. <a href="{{ fila.url }}">{{ fila.nombre }}</a> {{ fila.rango }} {{ fila.valor }}\n{% finpara %}',
+        description: 'Cada puesto: posicion, nombre, url, avatar_url, rango, valor (en la medida), saldo, ganados, mensajes, es_yo',
+      },
+      { code: 'Ordenada por {{ medida_texto }}', description: 'Con qué se ordena (medida: ganados, saldo o mensajes; moneda: cómo se llaman los puntos)' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más puestos' },
     ],
   },
   {

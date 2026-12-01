@@ -17,6 +17,7 @@ const TEXT: Record<AppNotification['kind'], string> = {
   private_message: 'te escribió en',
   report: '',
   moderation: '',
+  inventory: '',
 };
 
 /** Tipo de aviso para las plantillas (en español). */
@@ -27,15 +28,17 @@ const KIND: Record<AppNotification['kind'], string> = {
   private_message: 'privado',
   report: 'reporte',
   moderation: 'moderacion',
+  inventory: 'inventario',
 };
 
-/** Avisos de moderación: llevan su propio texto (detalle) en vez de «autor hizo algo en…». */
+/** Avisos de moderación e inventario: llevan su propio texto (detalle) en vez de «autor hizo algo en…». */
 function isModerationNotice(item: AppNotification): boolean {
-  return item.kind === 'report' || item.kind === 'moderation';
+  return item.kind === 'report' || item.kind === 'moderation' || item.kind === 'inventory';
 }
 
 function targetUrl(item: AppNotification): string {
   if (item.kind === 'report') return '/moderacion';
+  if (item.kind === 'inventory') return '/inventario';
   // Sanción o advertencia: no lleva a ningún sitio (abrirlo solo lo marca como leído).
   if (item.kind === 'moderation') return '';
   return item.kind === 'private_message' ? `/mensajes/${item.conversationId}#mensaje-${item.messageId}` : `/topics/${item.topicId}#post-${item.postId}`;
@@ -43,6 +46,7 @@ function targetUrl(item: AppNotification): string {
 
 function targetTitle(item: AppNotification): string {
   if (item.kind === 'report') return 'Ver los reportes';
+  if (item.kind === 'inventory') return 'Ver mi inventario';
   if (item.kind === 'moderation') return item.readAt ? 'Leído' : 'Entendido';
   return item.kind === 'private_message' ? `«${item.conversationSubject}» (privado)` : (item.topicTitle ?? '');
 }
@@ -141,7 +145,7 @@ function Notifications() {
       </p>
       <h2 className="page-title">Avisos</h2>
       <p className="muted">
-        Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos y avisos de moderación.
+        Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos, artículos recibidos y avisos de moderación.
         Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.
       </p>
       {markAllButton}
@@ -154,6 +158,7 @@ function Notifications() {
                 {!item.readAt && <span className="unread-dot" aria-label="Sin leer" />}
                 {isModerationNotice(item) ? (
                   <span>
+                    {item.kind === 'inventory' && item.actorId && <strong>{authorLabel(item.actorName)} </strong>}
                     {item.details} {openButton(item)}
                   </span>
                 ) : (

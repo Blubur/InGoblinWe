@@ -9,7 +9,7 @@
  */
 
 /** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension', 'tienda', 'inventario'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension', 'tienda', 'inventario', 'clasificacion'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -167,7 +167,8 @@ const TEMA = `{% comentario %}
 const MENSAJE = `{% comentario %}
   Cada mensaje de un tema (se repite por cada uno; tema.html los coloca con {{ mensaje.tarjeta }}).
   Variables: mensaje (id, fecha, fecha_edicion, firma, borrado, oculto, es_primero, autor, cuenta,
-  personaje, autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url, tiradas).
+  personaje, autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, rango_autor —vacío si
+  no tiene; el miniperfil ya lo muestra—, url, tiradas).
   oculto: lo ha ocultado la moderación; quien no es su autor ni lo modera lo recibe vacío (el
   cuerpo ya pone «Mensaje oculto…»).
   Componentes del mensaje: miniperfil, seleccionar (al dividir el tema), editado (enlace al
@@ -237,7 +238,7 @@ const BARRA_LATERAL = `{% comentario %}
 
 const PERFIL = `{% comentario %}
   Perfil de una persona (/users/…).
-  Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, miembro_desde, es_yo,
+  Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, rango —vacío si no tiene—, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
   inventario_url —vacío si no hay tienda o no se puede ver—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
   Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), campos (los campos de
@@ -249,7 +250,7 @@ const PERFIL = `{% comentario %}
   {{ componentes.avatar }}
   <h2 class="page-title">{{ perfil.nombre }}{% si perfil.es_admin %}<span class="badge active">administrador</span>{% finsi %}</h2>
 </div>
-<p class="muted">Miembro desde {{ perfil.miembro_desde | fecha }}</p>
+<p class="muted">Miembro desde {{ perfil.miembro_desde | fecha }}{% si perfil.rango != "" %} · <span class="badge rank-badge">{{ perfil.rango }}</span>{% finsi %}</p>
 {% si perfil.mensaje_privado_url != "" %}
 <p><a href="{{ perfil.mensaje_privado_url }}" class="button-link">Enviar mensaje privado</a></p>
 {% finsi %}
@@ -300,18 +301,19 @@ const PERFIL = `{% comentario %}
 
 const AVISOS = `{% comentario %}
   Avisos de quien mira (/avisos).
-  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita, privado, reporte o moderacion—,
+  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita, privado, reporte, moderacion o inventario—,
   texto —«respondió en»…—, autor, autor_url, titulo, url, sin_leer, fecha, enlace, detalle),
   hay_sin_leer.
-  detalle: el texto de los avisos de moderación (reporte: «Nuevo reporte sobre…» para quien
-  modera; moderacion: la sanción o advertencia que has recibido); vacío en los demás.
+  detalle: el texto de los avisos de moderación e inventario (reporte: «Nuevo reporte sobre…» para
+  quien modera; moderacion: la sanción o advertencia que has recibido; inventario: el artículo que
+  has recibido, y autor quién te lo dio —vacío si fue la administración—); vacío en los demás.
   {{ aviso.enlace }} es el enlace al tema, conversación o reportes que además lo marca como leído
   (con <a href="{{ aviso.url }}"> también se llega, pero sigue sin leer).
   Componentes: marcar_leidos (solo aparece si hay alguno sin leer) y cargar_mas.
 {% fincomentario %}
 <p class="crumbs"><a href="/">Inicio</a> › Avisos</p>
 <h2 class="page-title">Avisos</h2>
-<p class="muted">Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos y avisos de moderación. Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.</p>
+<p class="muted">Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes, mensajes privados nuevos, artículos recibidos y avisos de moderación. Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.</p>
 {{ componentes.marcar_leidos }}
 <div class="card">
   {% si avisos.size == 0 %}
@@ -322,7 +324,7 @@ const AVISOS = `{% comentario %}
     <li class="notice-item{% si aviso.sin_leer %} unread{% finsi %}">
       {% si aviso.sin_leer %}<span class="unread-dot" aria-label="Sin leer"></span>{% finsi %}
       {% si aviso.detalle != "" %}
-      <span>{{ aviso.detalle }} · {{ aviso.enlace }}</span>
+      <span>{% si aviso.tipo == "inventario" y aviso.autor_url != "" %}<strong>{{ aviso.autor }}</strong> {% finsi %}{{ aviso.detalle }} · {{ aviso.enlace }}</span>
       {% sino %}
       <span><strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}</span>
       {% finsi %}
@@ -621,6 +623,38 @@ const INVENTARIO = `{% comentario %}
 </div>
 `;
 
+const CLASIFICACION = `{% comentario %}
+  Clasificación de la comunidad (/clasificacion).
+  Variables: moneda, medida (ganados, saldo o mensajes: con qué se ordena y se dan los rangos),
+  medida_texto («monedas ganadas», «mensajes»…) y clasificacion (cada fila: posicion, nombre, url,
+  avatar_url, rango —vacío si no llega a ninguno—, valor —en la medida—, saldo, ganados, mensajes, es_yo).
+  Componentes: cargar_mas (más puestos, si los hay).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Clasificación</p>
+<h2 class="page-title">Clasificación</h2>
+<p class="muted">Ordenada por {{ medida_texto }}.</p>
+{% si clasificacion.size == 0 %}
+  <p class="notice">Todavía no hay nadie en la clasificación.</p>
+{% sino %}
+<div class="card table-wrap">
+  <table class="ranking-table">
+    <thead><tr><th>#</th><th>Miembro</th><th>Rango</th><th>{{ medida_texto }}</th></tr></thead>
+    <tbody>
+      {% para fila en clasificacion %}
+      <tr{% si fila.es_yo %} class="ranking-me"{% finsi %}>
+        <td>{{ fila.posicion }}</td>
+        <td><a href="{{ fila.url }}">{{ fila.nombre }}</a></td>
+        <td>{% si fila.rango != "" %}<span class="badge rank-badge">{{ fila.rango }}</span>{% finsi %}</td>
+        <td>{{ fila.valor }}</td>
+      </tr>
+      {% finpara %}
+    </tbody>
+  </table>
+</div>
+{% finsi %}
+{{ componentes.cargar_mas }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -640,6 +674,7 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   pagina_extension: PAGINA_EXTENSION,
   tienda: TIENDA,
   inventario: INVENTARIO,
+  clasificacion: CLASIFICACION,
 };
 
 /** Ruta del archivo de una plantilla de página. */

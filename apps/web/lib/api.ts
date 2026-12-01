@@ -310,6 +310,38 @@ export interface EconomySettings {
   minChars: number;
   publicInventories: boolean;
   forumRules: { forumId: string; pointsPerTopic: number | null; pointsPerReply: number | null }[];
+  /** Quitar los puntos de un mensaje al borrarlo. */
+  revokeOnDelete: boolean;
+  /** Rangos: cada miembro tiene el de mayor mínimo que alcanza. */
+  ranks: EconomyRank[];
+  /** Con qué se miden los rangos y la clasificación. */
+  rankBasis: RankBasis;
+}
+
+export interface EconomyRank {
+  nombre: string;
+  minimo: number;
+}
+
+/** ganados: todo lo recibido salvo lo gastado en la tienda; saldo; o mensajes publicados. */
+export type RankBasis = 'ganados' | 'saldo' | 'mensajes';
+
+/** GET /economy/ranking */
+export interface Ranking {
+  basis: RankBasis;
+  currency: string;
+  entries: {
+    position: number;
+    userId: string;
+    userName: string;
+    avatarUrl: string;
+    balance: number;
+    earned: number;
+    posts: number;
+    /** El valor en la medida de la clasificación. */
+    value: number;
+    rank: string | null;
+  }[];
 }
 
 /** GET /economy: ajustes, el saldo de quien mira y si los gestiona. */
@@ -355,7 +387,7 @@ export interface LedgerEntry {
   userId: string | null;
   userName: string | null;
   amount: number;
-  kind: 'tema' | 'respuesta' | 'compra' | 'ajuste';
+  kind: 'tema' | 'respuesta' | 'compra' | 'ajuste' | 'anulacion';
   postId: string | null;
   itemId: string | null;
   note: string;
@@ -409,7 +441,8 @@ export interface ProfileFieldValue {
 
 /** Miniperfiles de una página de mensajes (GET /topics/:id/posts). */
 export interface Miniprofiles {
-  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[] }>;
+  /** rank: su rango (solo con los puntos activos y si alcanza alguno). */
+  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[]; rank?: string }>;
   characters: Record<string, { posts: number; fields: ProfileFieldValue[] }>;
 }
 
@@ -447,7 +480,7 @@ export interface Poll {
 /** Aviso (GET /notifications). */
 export interface AppNotification {
   id: string;
-  kind: 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation';
+  kind: 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory';
   /** Del foro (null en los de mensajes privados). */
   topicId: string | null;
   topicTitle: string | null;
@@ -804,6 +837,8 @@ export interface PublicProfile {
   isSelf: boolean;
   stats: { topics: number; posts: number };
   communities: { created: ProfileCommunity[]; memberOf: ProfileCommunity[] };
+  /** Rango en la comunidad (solo con los puntos activos y si alcanza alguno). */
+  rank?: string;
 }
 
 export interface UserTopic extends Topic {

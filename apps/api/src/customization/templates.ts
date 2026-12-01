@@ -228,6 +228,10 @@ export const RESERVED_NAMES = [
   'es_mio',
   'inventario_url',
   'tienda_url',
+  // Clasificación.
+  'clasificacion',
+  'medida',
+  'medida_texto',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

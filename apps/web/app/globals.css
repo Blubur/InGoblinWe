@@ -3253,6 +3253,26 @@ svg.icono:not([width]) {
   align-self: center;
 }
 
+.rank-badge {
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-weight: 600;
+}
+
+.miniprofile .rank-badge {
+  align-self: center;
+  margin-left: 0;
+}
+
+.ranking-table td:first-child {
+  width: 3em;
+  font-weight: 600;
+}
+
+.ranking-me {
+  background: var(--sage);
+}
+
 .post-hidden-note {
   font-style: italic;
 }

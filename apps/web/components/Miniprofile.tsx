@@ -47,6 +47,7 @@ export function Miniprofile({
           <strong className="mini-name">{accountLink}</strong>
         </>
       )}
+      {account?.rank && <span className="badge rank-badge">{account.rank}</span>}
       {account && (
         <span className="mini-stats">
           {account.posts} {account.posts === 1 ? 'mensaje' : 'mensajes'} · {account.topics} {account.topics === 1 ? 'tema' : 'temas'}

@@ -19,6 +19,23 @@ const settingsSchema = z.object({
   forumRules: z
     .array(z.object({ forumId: idSchema, pointsPerTopic: points.nullable(), pointsPerReply: points.nullable() }))
     .max(200),
+  /** Ajustes de la segunda parte: si faltan, se conservan. */
+  revokeOnDelete: z.boolean().optional(),
+  ranks: z
+    .array(
+      z.object({
+        nombre: z.string().trim().min(1, 'Pon un nombre a cada rango').max(40, 'Máximo 40 caracteres por rango'),
+        minimo: z.number().int().min(0).max(1_000_000_000),
+      }),
+    )
+    .max(50, 'Como mucho 50 rangos')
+    .optional(),
+  rankBasis: z.enum(['ganados', 'saldo', 'mensajes']).optional(),
+});
+
+const rankingQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 const pageQuery = z.object({
@@ -103,9 +120,10 @@ export class EconomyController {
     return this.service.adjust(requireViewer(req), parse(adjustSchema, body));
   }
 
+  /** Clasificación: { ranking: { basis, currency, entries } }. */
   @Get('economy/ranking')
-  async ranking(@Req() req: AuthRequest) {
-    return { ranking: await this.service.ranking(requireViewer(req)) };
+  async ranking(@Req() req: AuthRequest, @Query() query: unknown) {
+    return { ranking: await this.service.ranking(requireViewer(req), parse(rankingQuery, query)) };
   }
 
   @Get('shop/items')

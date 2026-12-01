@@ -258,6 +258,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           })),
           mensajes_autor: account?.posts ?? 0,
           temas_autor: account?.topics ?? 0,
+          rango_autor: account?.rank ?? '',
           miniperfil: componentSlot('miniperfil', { id: post.id }),
           seleccionar: splitting && !post.isFirst ? componentSlot('seleccionar', { id: post.id }) : null,
           editado: post.editedAt ? componentSlot('editado', { id: post.id }, true) : null,

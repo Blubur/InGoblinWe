@@ -24,6 +24,15 @@ export interface EconomyForumRule {
   pointsPerReply: number | null;
 }
 
+/** Un rango: lo tiene quien alcanza su mínimo (y no el del siguiente). */
+export interface EconomyRank {
+  nombre: string;
+  minimo: number;
+}
+
+/** Con qué se miden los rangos y la clasificación. ganados: todo lo recibido salvo lo gastado en la tienda. */
+export type RankBasis = 'ganados' | 'saldo' | 'mensajes';
+
 export interface EconomySettings {
   enabled: boolean;
   currency: string;
@@ -33,7 +42,15 @@ export interface EconomySettings {
   minChars: number;
   publicInventories: boolean;
   forumRules: EconomyForumRule[];
+  /** Quitar los puntos de un mensaje al borrarlo. */
+  revokeOnDelete: boolean;
+  ranks: EconomyRank[];
+  rankBasis: RankBasis;
 }
+
+/** Lo que se guarda: los ajustes de la segunda parte son opcionales (si faltan, se conservan). */
+export type EconomySettingsInput = Omit<EconomySettings, 'revokeOnDelete' | 'ranks' | 'rankBasis'> &
+  Partial<Pick<EconomySettings, 'revokeOnDelete' | 'ranks' | 'rankBasis'>>;
 
 export const DEFAULT_ECONOMY_SETTINGS: EconomySettings = {
   enabled: false,
@@ -44,13 +61,24 @@ export const DEFAULT_ECONOMY_SETTINGS: EconomySettings = {
   minChars: 0,
   publicInventories: true,
   forumRules: [],
+  revokeOnDelete: true,
+  ranks: [],
+  rankBasis: 'ganados',
 };
+
+/** El rango que corresponde a un valor (el de mayor mínimo alcanzado), o null si no llega a ninguno. */
+export function rankFor(ranks: EconomyRank[], value: number): string | null {
+  let best: EconomyRank | null = null;
+  for (const rank of ranks) if (value >= rank.minimo && (!best || rank.minimo > best.minimo)) best = rank;
+  return best?.nombre ?? null;
+}
 
 export async function getEconomySettings(db: Queryable, communityId: string): Promise<EconomySettings> {
   const [settings, rules] = await Promise.all([
     db.query<Omit<EconomySettings, 'forumRules'>>(
       `SELECT enabled, currency, points_per_topic AS "pointsPerTopic", points_per_reply AS "pointsPerReply", daily_cap AS "dailyCap",
-              min_chars AS "minChars", public_inventories AS "publicInventories"
+              min_chars AS "minChars", public_inventories AS "publicInventories", revoke_on_delete AS "revokeOnDelete",
+              ranks, rank_basis AS "rankBasis"
          FROM economy_settings WHERE community_id = $1`,
       [communityId],
     ),
@@ -66,17 +94,21 @@ export async function getEconomySettings(db: Queryable, communityId: string): Pr
 
 export type SaveEconomyResult = { ok: true; settings: EconomySettings } | { ok: false; reason: 'invalid_forum' };
 
-/** Guarda los ajustes y sustituye las reglas por foro. */
-export async function saveEconomySettings(pool: Pool, communityId: string, settings: EconomySettings, userId: string): Promise<SaveEconomyResult> {
+/** Guarda los ajustes y sustituye las reglas por foro. Los ajustes opcionales que falten se conservan. */
+export async function saveEconomySettings(pool: Pool, communityId: string, settings: EconomySettingsInput, userId: string): Promise<SaveEconomyResult> {
+  const current = await getEconomySettings(pool, communityId);
+  const ranks = [...(settings.ranks ?? current.ranks)].sort((a, b) => a.minimo - b.minimo);
   try {
     await withTransaction(pool, async (client) => {
       await client.query(
-        `INSERT INTO economy_settings (community_id, enabled, currency, points_per_topic, points_per_reply, daily_cap, min_chars, public_inventories, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `INSERT INTO economy_settings (community_id, enabled, currency, points_per_topic, points_per_reply, daily_cap, min_chars, public_inventories, updated_by,
+                                       revoke_on_delete, ranks, rank_basis)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
          ON CONFLICT (community_id) DO UPDATE SET
            enabled = EXCLUDED.enabled, currency = EXCLUDED.currency, points_per_topic = EXCLUDED.points_per_topic,
            points_per_reply = EXCLUDED.points_per_reply, daily_cap = EXCLUDED.daily_cap, min_chars = EXCLUDED.min_chars,
-           public_inventories = EXCLUDED.public_inventories, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+           public_inventories = EXCLUDED.public_inventories, updated_by = EXCLUDED.updated_by,
+           revoke_on_delete = EXCLUDED.revoke_on_delete, ranks = EXCLUDED.ranks, rank_basis = EXCLUDED.rank_basis, updated_at = now()`,
         [
           communityId,
           settings.enabled,
@@ -87,6 +119,9 @@ export async function saveEconomySettings(pool: Pool, communityId: string, setti
           settings.minChars,
           settings.publicInventories,
           userId,
+          settings.revokeOnDelete ?? current.revokeOnDelete,
+          JSON.stringify(ranks),
+          settings.rankBasis ?? current.rankBasis,
         ],
       );
       await client.query('DELETE FROM economy_forum_rules WHERE community_id = $1', [communityId]);
@@ -151,13 +186,50 @@ export async function awardPostPoints(
     const inserted = await client.query(
       `INSERT INTO points_ledger (community_id, user_id, amount, kind, post_id)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (community_id, post_id) WHERE post_id IS NOT NULL DO NOTHING`,
+       ON CONFLICT (community_id, post_id) WHERE post_id IS NOT NULL AND kind IN ('tema', 'respuesta') DO NOTHING`,
       [communityId, input.userId, amount, input.kind, input.postId],
     );
     if ((inserted.rowCount ?? 0) === 0) return 0;
     await changeBalance(client, communityId, input.userId, amount);
     return amount;
   });
+}
+
+/**
+ * Quita los puntos que dieron unos mensajes (al borrarlos): un movimiento «anulacion» por mensaje,
+ * como mucho uno, y nunca más de lo que queda en el saldo. Devuelve el total quitado por persona.
+ */
+export async function revokePostPoints(pool: Pool, communityId: string, postIds: string[]): Promise<Map<string, number>> {
+  const removed = new Map<string, number>();
+  if (postIds.length === 0) return removed;
+  const awarded = await pool.query<{ postId: string; userId: string; amount: string }>(
+    `SELECT l.post_id AS "postId", l.user_id AS "userId", l.amount FROM points_ledger l
+      WHERE l.community_id = $1 AND l.post_id = ANY($2::uuid[]) AND l.kind IN ('tema', 'respuesta') AND l.user_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM points_ledger a WHERE a.community_id = l.community_id AND a.post_id = l.post_id AND a.kind = 'anulacion')`,
+    [communityId, postIds],
+  );
+  for (const row of awarded.rows) {
+    const taken = await withTransaction(pool, async (client): Promise<number> => {
+      await client.query('INSERT INTO points_balances (community_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [communityId, row.userId]);
+      const locked = await client.query<{ balance: string }>(
+        'SELECT balance FROM points_balances WHERE community_id = $1 AND user_id = $2 FOR UPDATE',
+        [communityId, row.userId],
+      );
+      const amount = Math.min(Number(row.amount), Number(locked.rows[0]?.balance ?? 0));
+      if (amount <= 0) return 0;
+      const inserted = await client.query(
+        `INSERT INTO points_ledger (community_id, user_id, amount, kind, post_id, note)
+         VALUES ($1, $2, $3, 'anulacion', $4, 'Mensaje borrado')
+         ON CONFLICT (community_id, post_id) WHERE post_id IS NOT NULL AND kind = 'anulacion' DO NOTHING`,
+        [communityId, row.userId, -amount, row.postId],
+      );
+      if ((inserted.rowCount ?? 0) === 0) return 0;
+      await changeBalance(client, communityId, row.userId, -amount);
+      return amount;
+    });
+    if (taken > 0) removed.set(row.userId, (removed.get(row.userId) ?? 0) + taken);
+  }
+  return removed;
 }
 
 export type AdjustPointsResult = { ok: true; balance: number } | { ok: false; reason: 'insufficient' | 'not_member' };
@@ -190,7 +262,7 @@ export interface LedgerEntry {
   userId: string | null;
   userName: string | null;
   amount: number;
-  kind: 'tema' | 'respuesta' | 'compra' | 'ajuste';
+  kind: 'tema' | 'respuesta' | 'compra' | 'ajuste' | 'anulacion';
   postId: string | null;
   itemId: string | null;
   note: string;
@@ -212,6 +284,53 @@ export async function listPointsLedger(
     [communityId, options.userId ?? null, options.limit, options.offset],
   );
   return result.rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+}
+
+/** Cifras de un miembro para los rangos y la clasificación. */
+export interface MemberStanding {
+  userId: string;
+  userName: string;
+  avatarUrl: string;
+  balance: number;
+  /** Todo lo recibido (publicar, ajustes, anulaciones) salvo lo gastado en la tienda. */
+  earned: number;
+  /** Mensajes publicados (sin los borrados). */
+  posts: number;
+}
+
+/**
+ * Cifras de los miembros activos: de unos concretos (userIds), o los primeros por la medida
+ * elegida (solo quien tiene algo en esa medida).
+ */
+export async function listMemberStandings(
+  db: Queryable,
+  communityId: string,
+  options: { userIds?: string[]; orderBy: RankBasis; limit: number; offset?: number },
+): Promise<MemberStanding[]> {
+  const result = await db.query<{ userId: string; userName: string; avatarUrl: string; balance: string; earned: string; posts: number }>(
+    `SELECT * FROM (
+       SELECT m.user_id AS "userId", u.display_name AS "userName", COALESCE(u.avatar_url, '') AS "avatarUrl",
+              COALESCE(b.balance, 0) AS balance,
+              COALESCE((SELECT sum(l.amount) FROM points_ledger l
+                         WHERE l.community_id = m.community_id AND l.user_id = m.user_id AND l.kind <> 'compra'), 0) AS earned,
+              (SELECT count(*)::int FROM posts p
+                WHERE p.community_id = m.community_id AND p.author_id = m.user_id AND p.deleted_at IS NULL) AS posts
+         FROM memberships m
+         JOIN users u ON u.id = m.user_id AND u.status = 'active'
+         LEFT JOIN points_balances b ON b.community_id = m.community_id AND b.user_id = m.user_id
+        WHERE m.community_id = $1 AND ($2::uuid[] IS NULL OR m.user_id = ANY($2::uuid[]))
+     ) s
+     WHERE $2::uuid[] IS NOT NULL OR (CASE $3 WHEN 'saldo' THEN s.balance WHEN 'mensajes' THEN s.posts ELSE s.earned END) > 0
+     ORDER BY (CASE $3 WHEN 'saldo' THEN s.balance WHEN 'mensajes' THEN s.posts ELSE s.earned END) DESC, lower(s."userName"), s."userId"
+     LIMIT $4 OFFSET $5`,
+    [communityId, options.userIds ?? null, options.orderBy, options.limit, options.offset ?? 0],
+  );
+  return result.rows.map((row) => ({ ...row, balance: Number(row.balance), earned: Number(row.earned) }));
+}
+
+/** El valor de un miembro en la medida de los rangos. */
+export function standingValue(standing: Pick<MemberStanding, 'balance' | 'earned' | 'posts'>, basis: RankBasis): number {
+  return basis === 'saldo' ? standing.balance : basis === 'mensajes' ? standing.posts : standing.earned;
 }
 
 /** Quienes más puntos tienen. */
@@ -459,7 +578,8 @@ export async function buyShopItem(pool: Pool, communityId: string, input: { user
 }
 
 export type InventoryChangeResult =
-  | { ok: true; quantity: number }
+  /** quantity: cuántos le quedan a quien cambió; itemName: el artículo (para los avisos). */
+  | { ok: true; quantity: number; itemName?: string }
   | { ok: false; reason: 'not_found' | 'not_enough' | 'limit' | 'not_transferable' | 'not_consumable' | 'not_member' | 'same_user' };
 
 /** Entregar (cantidad positiva) o retirar (negativa) un artículo a mano, con su nota. */
@@ -485,7 +605,7 @@ export async function grantInventoryItem(
         quantity = await removeFromInventory(client, communityId, input.userId, item.id, -input.quantity);
         await logMovement(client, communityId, { userId: input.userId, item, quantity: input.quantity, kind: 'retirada', note: input.note, by: input.by });
       }
-      return { ok: true, quantity };
+      return { ok: true, quantity, itemName: item.name };
     });
   } catch (error) {
     if (error instanceof Abort) return { ok: false, reason: error.reason as Reason };
@@ -534,7 +654,7 @@ export async function transferInventoryItem(
         note: input.note,
         by: input.fromUserId,
       });
-      return { ok: true, quantity: left };
+      return { ok: true, quantity: left, itemName: item.name };
     });
   } catch (error) {
     if (error instanceof Abort) return { ok: false, reason: error.reason as Reason };

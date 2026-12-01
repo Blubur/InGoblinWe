@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, type EconomySettings, type Forum, type InventoryMovement, type LedgerEntry, type ShopItem } from '../../lib/api';
+import { api, type EconomySettings, type Forum, type RankBasis, type InventoryMovement, type LedgerEntry, type ShopItem } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useEconomy, type Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
@@ -13,6 +13,7 @@ const KIND_LABELS: Record<string, string> = {
   respuesta: 'Respuesta',
   compra: 'Compra',
   ajuste: 'Ajuste',
+  anulacion: 'Mensaje borrado',
   entrega: 'Entrega',
   retirada: 'Retirada',
   envio: 'Dio',
@@ -105,8 +106,60 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
       </div>
       <label className="inline-check">
         <input type="checkbox" checked={settings.publicInventories} onChange={(e) => patch({ publicInventories: e.target.checked })} /> Los
-        miembros pueden ver el saldo y el inventario de los demás
+        miembros pueden ver el saldo y el inventario de los demás (y la clasificación)
       </label>
+      <label className="inline-check">
+        <input type="checkbox" checked={settings.revokeOnDelete} onChange={(e) => patch({ revokeOnDelete: e.target.checked })} /> Quitar los
+        puntos de un mensaje al borrarlo (sin dejar el saldo en negativo)
+      </label>
+
+      <h3>Rangos</h3>
+      <p className="muted small-text">
+        Cada miembro tiene el rango de mayor mínimo que alcanza. Se ve en su perfil, junto a sus mensajes y en la clasificación. Sin rangos, no
+        se muestra nada.
+      </p>
+      <label>
+        Se miden por
+        <select value={settings.rankBasis} onChange={(e) => patch({ rankBasis: e.target.value as RankBasis })}>
+          <option value="ganados">{settings.currency} ganados (gastar en la tienda no baja de rango)</option>
+          <option value="saldo">{settings.currency} que tiene ahora (saldo)</option>
+          <option value="mensajes">Mensajes publicados</option>
+        </select>
+      </label>
+      {settings.ranks.map((rank, index) => (
+        <div key={index} className="word-filter-row">
+          <input
+            aria-label="Nombre del rango"
+            required
+            maxLength={40}
+            value={rank.nombre}
+            onChange={(e) => patch({ ranks: settings.ranks.map((item, i) => (i === index ? { ...item, nombre: e.target.value } : item)) })}
+          />
+          <input
+            type="number"
+            aria-label="Mínimo"
+            min={0}
+            value={rank.minimo}
+            onChange={(e) => patch({ ranks: settings.ranks.map((item, i) => (i === index ? { ...item, minimo: number(e.target.value) } : item)) })}
+          />
+          <button type="button" className="secondary small" onClick={() => patch({ ranks: settings.ranks.filter((_, i) => i !== index) })}>
+            Quitar
+          </button>
+        </div>
+      ))}
+      <p>
+        <button
+          type="button"
+          className="secondary small"
+          disabled={settings.ranks.length >= 50}
+          onClick={() => {
+            const top = settings.ranks.reduce((max, rank) => Math.max(max, rank.minimo), -1);
+            patch({ ranks: [...settings.ranks, { nombre: settings.ranks.length === 0 ? 'Novato' : 'Rango nuevo', minimo: top < 0 ? 0 : top + 100 }] });
+          }}
+        >
+          Añadir un rango
+        </button>
+      </p>
 
       <h3>Puntos distintos en algunos foros</h3>
       {settings.forumRules.length === 0 && <p className="muted small-text">Todos los foros dan los puntos de arriba.</p>}
