@@ -161,6 +161,29 @@ export type {
   ProfileFieldValue,
   SaveFieldResult,
 } from './profile-fields';
+export {
+  createConversation,
+  listConversations,
+  countConversations,
+  findConversation,
+  listPrivateMessages,
+  countPrivateMessages,
+  addPrivateMessage,
+  addParticipants,
+  listParticipantIds,
+  markConversationRead,
+  countUnreadConversations,
+  notifyPrivateMessage,
+  MAX_PARTICIPANTS,
+} from './conversations';
+export type {
+  Conversation,
+  ConversationParticipant,
+  PrivateMessage,
+  NewConversation,
+  CreateConversationResult,
+  AddParticipantsResult,
+} from './conversations';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';

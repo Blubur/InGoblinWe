@@ -211,15 +211,59 @@ export interface Poll {
 /** Aviso (GET /notifications). */
 export interface AppNotification {
   id: string;
-  kind: 'reply' | 'mention' | 'quote';
-  topicId: string;
-  topicTitle: string;
-  postId: string;
+  kind: 'reply' | 'mention' | 'quote' | 'private_message';
+  /** Del foro (null en los de mensajes privados). */
+  topicId: string | null;
+  topicTitle: string | null;
+  postId: string | null;
+  /** De mensajes privados (null en los del foro). */
+  conversationId: string | null;
+  conversationSubject: string | null;
+  messageId: string | null;
   actorId: string | null;
   actorName: string | null;
   createdAt: string;
   readAt: string | null;
 }
+
+// ---------- Mensajes privados ----------
+
+export interface ConversationParticipant {
+  userId: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
+/** Conversación (GET /conversations). unread: hay mensajes que no has leído. */
+export interface Conversation {
+  id: string;
+  subject: string;
+  createdBy: string | null;
+  createdAt: string;
+  lastMessageAt: string;
+  unread: boolean;
+  participants: ConversationParticipant[];
+}
+
+/** Conversación abierta (GET /conversations/:id). */
+export interface ConversationDetail extends Conversation {
+  canAddParticipants: boolean;
+  messageCount: number;
+}
+
+export interface PrivateMessage {
+  id: string;
+  conversationId: string;
+  authorId: string | null;
+  authorName: string | null;
+  authorAvatarUrl: string;
+  signature: string;
+  body: string;
+  createdAt: string;
+}
+
+/** Tope de participantes por conversación (como en la API). */
+export const MAX_PARTICIPANTS = 20;
 
 /** Versión anterior de un mensaje (GET /posts/:id/revisions). */
 export interface PostRevision {

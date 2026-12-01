@@ -13,6 +13,7 @@ const TEXT: Record<AppNotification['kind'], string> = {
   reply: 'respondió en',
   mention: 'te mencionó en',
   quote: 'te citó en',
+  private_message: 'te escribió en',
 };
 
 export default function NotificationsPage() {
@@ -41,7 +42,8 @@ function Notifications() {
       await api(`/notifications/${item.id}/read`, { method: 'POST' });
       refreshNotificationCount();
     }
-    router.push(`/topics/${item.topicId}#post-${item.postId}`);
+    if (item.kind === 'private_message') router.push(`/mensajes/${item.conversationId}#mensaje-${item.messageId}`);
+    else router.push(`/topics/${item.topicId}#post-${item.postId}`);
   }
 
   async function markAll() {
@@ -59,7 +61,7 @@ function Notifications() {
       </p>
       <h2 className="page-title">Avisos</h2>
       <p className="muted">
-        Respuestas en los temas que sigues, menciones con @tu nombre y citas de tus mensajes. Sigues los temas en los que
+        Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes y mensajes privados nuevos. Sigues los temas en los que
         escribes; puedes dejar de seguirlos desde el propio tema.
       </p>
       {error && <p className="error">{error}</p>}
@@ -81,7 +83,7 @@ function Notifications() {
                 <span>
                   <strong>{authorLabel(item.actorName)}</strong> {TEXT[item.kind]}{' '}
                   <button type="button" className="link-button" onClick={() => void open(item)}>
-                    {item.topicTitle}
+                    {item.kind === 'private_message' ? `«${item.conversationSubject}» (privado)` : item.topicTitle}
                   </button>
                 </span>
                 <span className="muted">{formatDate(item.createdAt)}</span>

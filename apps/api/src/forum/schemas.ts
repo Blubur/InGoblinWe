@@ -264,3 +264,23 @@ export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 export type AccessInput = z.infer<typeof accessSchema>;
 export type RuleBody = z.infer<typeof ruleSchema>;
 export type PageInput = z.infer<typeof pageSchema>;
+
+// ---------- Mensajes privados ----------
+// Límites como en la migración 0018: asunto de 1 a 200 caracteres, de 2 a 20 participantes.
+
+const participantIds = z
+  .array(idSchema)
+  .min(1, 'Elige al menos a una persona')
+  .max(19, 'Como mucho 19 personas además de ti');
+
+export const createConversationSchema = z.object({
+  subject: z.string().trim().min(1, 'El asunto es obligatorio').max(200, 'Máximo 200 caracteres'),
+  participantIds,
+  body: postBody,
+});
+
+export const privateMessageSchema = z.object({ body: postBody });
+
+export const addParticipantsSchema = z.object({ userIds: participantIds });
+
+export type CreateConversationInput = z.infer<typeof createConversationSchema>;

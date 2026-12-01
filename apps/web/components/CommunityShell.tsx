@@ -13,14 +13,22 @@ export function refreshNotificationCount(): void {
   window.dispatchEvent(new Event('goblins:avisos'));
 }
 
-/** Avisos sin leer: se piden al entrar, cada minuto, al volver a la pestaña y cuando se leen. */
-function useUnreadNotifications(enabled: boolean): number {
+/** Avisa de que el número de conversaciones sin leer ha cambiado (al abrir una). */
+export function refreshMessageCount(): void {
+  window.dispatchEvent(new Event('goblins:avisos'));
+}
+
+/**
+ * Un contador sin leer (avisos o conversaciones): se pide al entrar, cada minuto, al volver a la
+ * pestaña y cuando se leen.
+ */
+function useUnreadCount(enabled: boolean, path: string): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     async function load() {
-      const result = await api<{ unread: number }>('/notifications/unread-count');
+      const result = await api<{ unread: number }>(path);
       if (!cancelled && result.ok) setCount(result.data.unread);
     }
     void load();
@@ -36,7 +44,7 @@ function useUnreadNotifications(enabled: boolean): number {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('goblins:avisos', onFocus);
     };
-  }, [enabled]);
+  }, [enabled, path]);
   return count;
 }
 
@@ -51,7 +59,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [session, setSession] = useState<Session | undefined>();
   const [onPlatform, setOnPlatform] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
-  const unread = useUnreadNotifications(Boolean(session && communityName));
+  const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
+  const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
 
   useEffect(() => {
     let cancelled = false;
@@ -117,6 +126,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: `/users/${session.id}`, label: 'Mi perfil' },
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
+    { href: '/mensajes', label: 'Mensajes', icon: 'mail', badge: unreadMessages },
     { href: '/personajes', label: 'Mis personajes' },
     { href: '/account', label: 'Mi cuenta' },
   ];

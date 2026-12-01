@@ -11,7 +11,7 @@ import { formatDate } from '../../../lib/format';
 
 export default function UserProfilePage() {
   const { id } = useParams<{ id: string }>();
-  return <CommunityShell>{() => <Profile userId={id} />}</CommunityShell>;
+  return <CommunityShell>{(session) => <Profile userId={id} myId={session.id} />}</CommunityShell>;
 }
 
 function CommunityList({ title, items, empty }: { title: string; items: ProfileCommunity[]; empty: string }) {
@@ -33,7 +33,7 @@ function CommunityList({ title, items, empty }: { title: string; items: ProfileC
   );
 }
 
-function Profile({ userId }: { userId: string }) {
+function Profile({ userId, myId }: { userId: string; myId: string }) {
   const [profile, setProfile] = useState<PublicProfile | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -76,6 +76,13 @@ function Profile({ userId }: { userId: string }) {
         </h2>
       </div>
       <p className="muted">Miembro desde {formatDate(profile.joinedAt)}</p>
+      {userId !== myId && (
+        <p>
+          <Link href={`/mensajes/nueva?para=${userId}`} className="button-link">
+            Enviar mensaje privado
+          </Link>
+        </p>
+      )}
 
       <section className="card profile">
         <h2>Biografía</h2>

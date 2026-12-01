@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 /**
  * Miniperfil junto a cada mensaje: avatar y nombre (del personaje, si escribe como uno, con la
  * cuenta debajo), mensajes y temas, los campos personalizados que el administrador marcó para el
- * miniperfil (los del personaje o los de la cuenta) y el enlace a mensaje privado.
+ * miniperfil (los del personaje o los de la cuenta) y el enlace para escribirle un mensaje privado (a la cuenta, aunque escriba como personaje).
  */
 export function Miniprofile({
   post,
@@ -59,9 +59,9 @@ export function Miniprofile({
       )}
       <FieldList fields={shownFields} values={values} compact />
       {post.authorId && !isMine && (
-        <span className="pm-link disabled" title="Los mensajes privados llegarán pronto" aria-disabled="true">
-          <Icon name="mail" size={14} /> Mensaje privado (próximamente)
-        </span>
+        <Link className="pm-link" href={`/mensajes/nueva?para=${post.authorId}`}>
+          <Icon name="mail" size={14} /> Mensaje privado
+        </Link>
       )}
     </aside>
   );

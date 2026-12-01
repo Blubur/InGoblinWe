@@ -49,11 +49,12 @@ export async function findPostAuthorIds(db: Queryable, communityId: string, post
 
 // ---------- Avisos ----------
 
-export type NotificationKind = 'reply' | 'mention' | 'quote';
+export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message';
 
+/** Avisos del foro (los de mensajes privados se crean con notifyPrivateMessage). */
 export interface NewNotification {
   userId: string;
-  kind: NotificationKind;
+  kind: Exclude<NotificationKind, 'private_message'>;
   topicId: string;
   postId: string;
   actorId: string | null;
@@ -62,9 +63,14 @@ export interface NewNotification {
 export interface Notification {
   id: string;
   kind: NotificationKind;
-  topicId: string;
-  topicTitle: string;
-  postId: string;
+  /** Del foro: tema y mensaje (null en los de mensajes privados). */
+  topicId: string | null;
+  topicTitle: string | null;
+  postId: string | null;
+  /** De mensajes privados: conversación y último mensaje (null en los del foro). */
+  conversationId: string | null;
+  conversationSubject: string | null;
+  messageId: string | null;
   actorId: string | null;
   actorName: string | null;
   createdAt: Date;
@@ -108,9 +114,11 @@ export async function listNotifications(
   const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
   const result = await db.query<Notification>(
     `SELECT n.id, n.kind, n.topic_id AS "topicId", t.title AS "topicTitle", n.post_id AS "postId",
+            n.conversation_id AS "conversationId", c.subject AS "conversationSubject", n.message_id AS "messageId",
             n.actor_id AS "actorId", u.display_name AS "actorName", n.created_at AS "createdAt", n.read_at AS "readAt"
        FROM notifications n
-       JOIN topics t ON t.community_id = n.community_id AND t.id = n.topic_id
+       LEFT JOIN topics t ON t.community_id = n.community_id AND t.id = n.topic_id
+       LEFT JOIN conversations c ON c.community_id = n.community_id AND c.id = n.conversation_id
        LEFT JOIN users u ON u.id = n.actor_id
       WHERE n.community_id = $1 AND n.user_id = $2
       ORDER BY n.created_at DESC, n.id
