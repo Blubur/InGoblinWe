@@ -122,22 +122,17 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     );
   }
 
-  const nav: NavItem[] = [
-    { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
-    { href: `/users/${session.id}`, label: 'Mi perfil' },
+  const nav: NavItem[] = [{ href: '/', label: 'Inicio', match: ['/forums', '/topics'] }];
+  if (session.role === 'admin') nav.push({ href: '/admin', label: 'Administración' });
+  const quick: NavItem[] = [
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
     { href: '/mensajes', label: 'Mensajes', icon: 'mail', badge: unreadMessages },
+  ];
+  const userMenu: NavItem[] = [
+    { href: `/users/${session.id}`, label: 'Mi perfil' },
     { href: '/personajes', label: 'Mis personajes' },
     { href: '/account', label: 'Mi cuenta' },
   ];
-  if (session.role === 'admin') {
-    nav.push(
-      { href: '/admin/groups', label: 'Grupos' },
-      { href: '/admin/permissions', label: 'Permisos' },
-      { href: '/admin/prefijos', label: 'Prefijos' },
-      { href: '/admin/campos', label: 'Campos de perfil' },
-    );
-  }
 
   return (
     <AppShell
@@ -145,6 +140,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       tagline="comunidad"
       user={{ name: session.displayName, avatarUrl: session.avatarUrl, role: session.role === 'admin' ? 'administrador' : 'miembro' }}
       nav={nav}
+      quick={quick}
+      userMenu={userMenu}
       onLogout={logout}
     >
       {children(session)}

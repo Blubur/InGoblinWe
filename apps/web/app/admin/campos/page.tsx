@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { AdminTabs } from '../../../components/AdminTabs';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { ProfileFieldsAdmin } from '../../../components/ProfileFieldsAdmin';
 
@@ -9,10 +9,7 @@ export default function ProfileFieldsPage() {
     <CommunityShell>
       {(session) => (
         <>
-          <p className="crumbs">
-            <Link href="/">Inicio</Link>
-            {' › Campos de perfil'}
-          </p>
+          <AdminTabs />
           {session.role === 'admin' ? (
             <ProfileFieldsAdmin />
           ) : (

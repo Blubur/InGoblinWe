@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { AdminTabs } from '../../../components/AdminTabs';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { RulesAdmin } from '../../../components/RulesAdmin';
 
@@ -9,10 +9,7 @@ export default function PermissionsPage() {
     <CommunityShell>
       {() => (
         <>
-          <p className="crumbs">
-            <Link href="/">Inicio</Link>
-            {' › Permisos'}
-          </p>
+          <AdminTabs />
           <RulesAdmin />
         </>
       )}

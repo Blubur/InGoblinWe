@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { AdminTabs } from '../../../components/AdminTabs';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { PrefixesAdmin } from '../../../components/PrefixesAdmin';
 
@@ -9,10 +9,7 @@ export default function PrefixesPage() {
     <CommunityShell>
       {(session) => (
         <>
-          <p className="crumbs">
-            <Link href="/">Inicio</Link>
-            {' › Prefijos'}
-          </p>
+          <AdminTabs />
           {session.role === 'admin' ? <PrefixesAdmin /> : <p className="error">Solo los administradores gestionan los prefijos.</p>}
         </>
       )}

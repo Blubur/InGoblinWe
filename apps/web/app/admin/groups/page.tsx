@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { AdminTabs } from '../../../components/AdminTabs';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { GroupsAdmin } from '../../../components/GroupsAdmin';
 
@@ -9,10 +9,7 @@ export default function GroupsPage() {
     <CommunityShell>
       {() => (
         <>
-          <p className="crumbs">
-            <Link href="/">Inicio</Link>
-            {' › Grupos'}
-          </p>
+          <AdminTabs />
           <GroupsAdmin />
         </>
       )}
