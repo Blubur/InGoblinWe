@@ -108,6 +108,32 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: avisos',
+    onlyFor: 'templates/avisos.html',
+    items: [
+      {
+        code: '{% para aviso en avisos %}\n  <strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}\n{% finpara %}',
+        description: 'Cada aviso: autor, autor_url, texto («respondió en»…), titulo, url, fecha, sin_leer, tipo (respuesta, mencion, cita o privado)',
+      },
+      { code: '{{ aviso.enlace }}', description: 'Enlace al tema o conversación que además marca el aviso como leído' },
+      { code: '{% si hay_sin_leer %}…{% finsi %}', description: 'Si hay alguno sin leer' },
+      { code: '{{ componentes.marcar_leidos }}', description: 'Botón «Marcar todos como leídos» (solo si hay alguno sin leer)' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más avisos' },
+    ],
+  },
+  {
+    title: 'Esta página: mensajes privados',
+    onlyFor: 'templates/privados.html',
+    items: [
+      {
+        code: '{% para conversacion en conversaciones %}\n  <a href="{{ conversacion.url }}">{{ conversacion.asunto }}</a> con {{ conversacion.con }}\n{% finpara %}',
+        description: 'Cada conversación: asunto, url, con («Ana, Bea y 3 más»), participantes (nombre, url), sin_leer, ultimo_mensaje',
+      },
+      { code: '<a href="{{ nueva_url }}">Nueva conversación</a>', description: 'Empezar una conversación' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más conversaciones' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

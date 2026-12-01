@@ -200,6 +200,10 @@ export const RESERVED_NAMES = [
   'menu_cuenta',
   'cuenta',
   'perfil',
+  'avisos',
+  'hay_sin_leer',
+  'conversaciones',
+  'nueva_url',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

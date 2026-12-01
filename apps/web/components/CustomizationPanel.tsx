@@ -316,7 +316,7 @@ export function CustomizationPanel() {
                 </li>
                 <li>
                   <code>templates/portada.html</code>, <code>foro.html</code>, <code>tema.html</code>, <code>mensaje.html</code>{' '}
-                  (cada mensaje de un tema) y <code>perfil.html</code> son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
+                  (cada mensaje de un tema), <code>perfil.html</code>, <code>avisos.html</code> y <code>privados.html</code> (lista de mensajes privados) son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
                   botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
                 </li>
                 <li>

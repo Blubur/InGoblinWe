@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CommunityShell, type Session } from '../../components/CommunityShell';
+import { TemplatePage } from '../../components/CommunityCustomization';
 import { api, type Conversation } from '../../lib/api';
 import { formatDate, otherNames } from '../../lib/format';
 
@@ -30,7 +31,37 @@ function Conversations({ session }: { session: Session }) {
     void load(0);
   }, []);
 
-  return (
+  // Datos de la plantilla templates/privados.html (los mismos que pinta el diseño original).
+  const templateData = useMemo(
+    () => ({
+      conversaciones: (items ?? []).map((item) => ({
+        id: item.id,
+        asunto: item.subject,
+        url: `/mensajes/${item.id}`,
+        sin_leer: item.unread,
+        con: otherNames(item, session.id),
+        participantes: item.participants.map((p) => ({ nombre: p.displayName, url: `/users/${p.userId}` })),
+        ultimo_mensaje: item.lastMessageAt,
+      })),
+      nueva_url: '/mensajes/nueva',
+    }),
+    [items, session.id],
+  );
+
+  const moreButton =
+    items && items.length < total ? (
+      <p>
+        <button type="button" className="secondary" onClick={() => void load(items.length)}>
+          Cargar más
+        </button>
+      </p>
+    ) : null;
+
+  if (items === undefined) {
+    return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  }
+
+  const fallback = (
     <>
       <p className="crumbs">
         <Link href="/">Inicio</Link>
@@ -45,11 +76,9 @@ function Conversations({ session }: { session: Session }) {
           Nueva conversación
         </Link>
       </p>
-      {error && <p className="error">{error}</p>}
       <div className="card forum-card">
-        {!items && !error && <p className="notice">Cargando…</p>}
-        {items?.length === 0 && <p className="notice">Todavía no tienes conversaciones.</p>}
-        {items && items.length > 0 && (
+        {items.length === 0 && <p className="notice">Todavía no tienes conversaciones.</p>}
+        {items.length > 0 && (
           <ul className="forum-list">
             {items.map((item) => (
               <li key={item.id} className={item.unread ? 'forum-row unread' : 'forum-row'}>
@@ -66,13 +95,14 @@ function Conversations({ session }: { session: Session }) {
           </ul>
         )}
       </div>
-      {items && items.length < total && (
-        <p>
-          <button type="button" className="secondary" onClick={() => void load(items.length)}>
-            Cargar más
-          </button>
-        </p>
-      )}
+      {moreButton}
+    </>
+  );
+
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <TemplatePage name="privados" data={templateData} components={{ cargar_mas: () => moreButton }} fallback={fallback} />
     </>
   );
 }

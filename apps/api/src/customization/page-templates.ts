@@ -8,8 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos y privados) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -292,6 +292,67 @@ const PERFIL = `{% comentario %}
 </section>
 `;
 
+const AVISOS = `{% comentario %}
+  Avisos de quien mira (/avisos).
+  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita o privado—, texto —«respondió
+  en»…—, autor, autor_url, titulo, url, sin_leer, fecha, enlace), hay_sin_leer.
+  {{ aviso.enlace }} es el enlace al tema o conversación que además lo marca como leído (con
+  <a href="{{ aviso.url }}"> también se llega, pero sigue sin leer).
+  Componentes: marcar_leidos (solo aparece si hay alguno sin leer) y cargar_mas.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Avisos</p>
+<h2 class="page-title">Avisos</h2>
+<p class="muted">Respuestas en los temas que sigues, menciones con @tu nombre, citas de tus mensajes y mensajes privados nuevos. Sigues los temas en los que escribes; puedes dejar de seguirlos desde el propio tema.</p>
+{{ componentes.marcar_leidos }}
+<div class="card">
+  {% si avisos.size == 0 %}
+    <p class="notice">No tienes avisos.</p>
+  {% sino %}
+  <ul class="notice-list">
+    {% para aviso en avisos %}
+    <li class="notice-item{% si aviso.sin_leer %} unread{% finsi %}">
+      {% si aviso.sin_leer %}<span class="unread-dot" aria-label="Sin leer"></span>{% finsi %}
+      <span><strong>{{ aviso.autor }}</strong> {{ aviso.texto }} {{ aviso.enlace }}</span>
+      <span class="muted">{{ aviso.fecha | fecha }}</span>
+    </li>
+    {% finpara %}
+  </ul>
+  {% finsi %}
+</div>
+{{ componentes.cargar_mas }}
+`;
+
+const PRIVADOS = `{% comentario %}
+  Lista de conversaciones privadas de quien mira (/mensajes).
+  Variables: conversaciones (cada una: id, asunto, url, sin_leer, con —«Ana, Bea y 3 más»—,
+  participantes —nombre, url—, ultimo_mensaje), nueva_url.
+  Componentes: cargar_mas.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Mensajes</p>
+<h2 class="page-title">Mensajes privados</h2>
+<p class="muted">Conversaciones con otros miembros de esta comunidad, de 2 a 20 personas. Solo las ven quienes participan.</p>
+<p><a href="{{ nueva_url }}" class="button-link">Nueva conversación</a></p>
+<div class="card forum-card">
+  {% si conversaciones.size == 0 %}
+    <p class="notice">Todavía no tienes conversaciones.</p>
+  {% sino %}
+  <ul class="forum-list">
+    {% para conversacion en conversaciones %}
+    <li class="forum-row{% si conversacion.sin_leer %} unread{% finsi %}">
+      <div>
+        {% si conversacion.sin_leer %}<span class="unread-dot" title="Mensajes sin leer" aria-label="Mensajes sin leer"></span>{% finsi %}
+        <a href="{{ conversacion.url }}" class="topic-title">{{ conversacion.asunto }}</a>
+        <p class="muted">Con {{ conversacion.con }}</p>
+      </div>
+      <span class="muted count">{{ conversacion.ultimo_mensaje | fecha }}</span>
+    </li>
+    {% finpara %}
+  </ul>
+  {% finsi %}
+</div>
+{{ componentes.cargar_mas }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -299,6 +360,8 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   mensaje: MENSAJE,
   barra_lateral: BARRA_LATERAL,
   perfil: PERFIL,
+  avisos: AVISOS,
+  privados: PRIVADOS,
 };
 
 /** Ruta del archivo de una plantilla de página. */
