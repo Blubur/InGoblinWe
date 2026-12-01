@@ -2,6 +2,7 @@ import { Script } from 'node:vm';
 import { z } from 'zod';
 import { checkTemplate, MAX_PARTS, PART_NAME, partFile, RESERVED_NAMES, templateReferences, VARIABLE_NAME } from './templates';
 import { PAGE_TEMPLATES } from './page-templates';
+import { sanitizeSvg } from './icon-svg';
 import { ICON_NAME, iconReferences, isBuiltInIcon, MAX_ICON_CHARS, MAX_ICONS } from './icons';
 
 /**
@@ -433,7 +434,6 @@ function collectZones(files: Map<string, string>, problems: CompileProblem[]): R
 async function collectIcons(files: Map<string, string>, problems: CompileProblem[]): Promise<Record<string, string>> {
   const icons: Record<string, string> = {};
   if (![...files.keys()].some((path) => path.startsWith('icons/'))) return icons;
-  const { sanitizeSvg } = await import('./icon-svg');
   let count = 0;
   for (const [path, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     if (!path.startsWith('icons/')) continue;
