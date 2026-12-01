@@ -25,13 +25,61 @@ const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
   loading: () => <p className="notice">Cargando la comparación…</p>,
 });
 
-const FOLDERS = [
-  { name: 'styles', label: 'Estilos (CSS y SCSS)' },
-  { name: 'scripts', label: 'JavaScript' },
-  { name: 'templates', label: 'Zonas (HTML)' },
-  { name: 'pages', label: 'Páginas propias (/p/…)' },
-  { name: 'config', label: 'Configuración (JSON)' },
+/** Pestañas del explorador: cada una enseña los archivos de una carpeta. */
+const EXPLORER_TABS = [
+  { folder: 'templates', label: 'Plantillas', hint: 'Plantillas HTML (templates/)' },
+  { folder: 'styles', label: 'Estilos', hint: 'CSS y SCSS (styles/)' },
+  { folder: 'scripts', label: 'JS', hint: 'JavaScript (scripts/)' },
+  { folder: 'pages', label: 'Páginas', hint: 'Páginas propias en /p/… (pages/)' },
+  { folder: 'config', label: 'Ajustes', hint: 'Configuración en JSON (config/)' },
 ] as const;
+type ExplorerFolder = (typeof EXPLORER_TABS)[number]['folder'];
+
+/** Grupos de la pestaña Plantillas: archivo de templates/ → nombre legible. */
+const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
+  {
+    title: 'Páginas del foro',
+    files: {
+      portada: 'Portada',
+      foro: 'Foro',
+      tema: 'Tema',
+      mensaje: 'Cada mensaje',
+      perfil: 'Perfil',
+      avisos: 'Avisos',
+      privados: 'Mensajes privados',
+      conversacion: 'Conversación',
+    },
+  },
+  {
+    title: 'Marco',
+    files: { barra_lateral: 'Barra lateral', header: 'Cabecera', footer: 'Pie', home: 'Extra de la portada', sidebar: 'Extra de la barra' },
+  },
+  { title: 'Entrar', files: { login: 'Entrar', registro: 'Crear cuenta' } },
+];
+
+/** Agrupa los archivos de templates/: páginas, marco, entrar, piezas (componentes y layouts) y otros. */
+function groupTemplates(files: CustomizationFileSummary[]): { title: string; items: { file: CustomizationFileSummary; label: string }[] }[] {
+  const used = new Set<string>();
+  const groups = TEMPLATE_GROUPS.map((group) => ({
+    title: group.title,
+    items: Object.entries(group.files).flatMap(([name, label]) => {
+      const file = files.find((f) => f.path === `templates/${name}.html`);
+      if (!file) return [];
+      used.add(file.id);
+      return [{ file, label }];
+    }),
+  }));
+  const parts = files
+    .filter((f) => /^templates\/(componentes|layouts)\//.test(f.path))
+    .map((file) => {
+      used.add(file.id);
+      const [, kind, name] = /^templates\/(componentes|layouts)\/(.+?)(\.html)?$/.exec(file.path)!;
+      return { file, label: `${name} · ${kind === 'componentes' ? 'componente' : 'layout'}` };
+    });
+  groups.push({ title: 'Piezas', items: parts });
+  groups.push({ title: 'Otras', items: files.filter((f) => !used.has(f.id)).map((file) => ({ file, label: file.path.slice('templates/'.length) })) });
+  return groups.filter((group) => group.items.length > 0);
+}
 
 const AUTOSAVE_KEY = 'goblins-personalizacion:autoguardado';
 
@@ -61,11 +109,18 @@ export function CustomizationPanel() {
   const [showVariables, setShowVariables] = useState(false);
   /** En pantallas estrechas el explorador se pliega; se abre solo mientras no hay archivo abierto. */
   const [explorerOpen, setExplorerOpen] = useState(true);
-  const [openFolders, setOpenFolders] = useState<string[]>(['styles']);
+  const [explorerTab, setExplorerTab] = useState<ExplorerFolder>('templates');
   const [insert, setInsert] = useState<{ text: string; id: number } | undefined>();
   const importInput = useRef<HTMLInputElement>(null);
 
   const active = tabs.find((tab) => tab.file.id === activeId);
+
+  // Al abrir un archivo (desde una pestaña, un error o al crearlo), el explorador va a su carpeta.
+  const activeFolder = active?.file.path.split('/')[0];
+  useEffect(() => {
+    const tab = EXPLORER_TABS.find((candidate) => candidate.folder === activeFolder);
+    if (tab) setExplorerTab(tab.folder);
+  }, [activeFolder]);
 
   const reload = useCallback(async () => {
     const result = await api<CustomizationListing>('/customization/files');
@@ -172,7 +227,17 @@ export function CustomizationPanel() {
   }
 
   async function createFile(folder: string) {
-    const name = window.prompt(`Nombre del archivo nuevo en ${folder}/ (por ejemplo: extra.css o partes/botones.scss):`);
+    const example =
+      folder === 'templates'
+        ? 'componentes/tarjeta.html o layouts/marco.html'
+        : folder === 'pages'
+          ? 'guia.html o ayuda.md'
+          : folder === 'scripts'
+            ? 'menu.js'
+            : folder === 'config'
+              ? 'menu.json'
+              : 'extra.css o partes/botones.scss';
+    const name = window.prompt(`Nombre del archivo nuevo en ${folder}/ (por ejemplo: ${example}):`);
     if (!name) return;
     const result = await api<{ file: CustomizationFile }>('/customization/files', {
       method: 'POST',
@@ -399,64 +464,66 @@ export function CustomizationPanel() {
             <span aria-hidden="true">{explorerOpen ? '▴' : '▾'}</span>
           </button>
           <div className="explorer-body">
-            {FOLDERS.map((folder) => {
-              const files = byFolder.get(folder.name) ?? [];
-              return (
-                <details
-                  key={folder.name}
-                  className="folder"
-                  open={openFolders.includes(folder.name)}
-                  onToggle={(event) => {
-                    const isOpen = (event.currentTarget as HTMLDetailsElement).open;
-                    setOpenFolders((current) =>
-                      isOpen ? (current.includes(folder.name) ? current : [...current, folder.name]) : current.filter((f) => f !== folder.name),
-                    );
-                  }}
+            <div className="explorer-tabs" role="tablist" aria-label="Carpetas">
+              {EXPLORER_TABS.map((tab) => (
+                <button
+                  key={tab.folder}
+                  type="button"
+                  role="tab"
+                  aria-selected={explorerTab === tab.folder}
+                  className={explorerTab === tab.folder ? 'explorer-tab active' : 'explorer-tab'}
+                  title={tab.hint}
+                  onClick={() => setExplorerTab(tab.folder)}
                 >
-                  <summary className="folder-head">
-                    <strong title={`${folder.name}/`}>{folder.label}</strong>
-                    <span className="muted folder-count">{files.length}</span>
-                    <button
-                      type="button"
-                      className="link-button folder-new"
-                      title={`Nuevo archivo en ${folder.name}/`}
-                      aria-label={`Nuevo archivo en ${folder.name}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        void createFile(folder.name);
-                      }}
-                    >
-                      +
-                    </button>
-                  </summary>
-                  <ul>
-                    {files.map((file) => {
-                      const tab = tabs.find((t) => t.file.id === file.id);
-                      return (
-                        <li key={file.id} className={file.id === activeId ? 'file-row active' : 'file-row'}>
-                          <button type="button" className="link-button file-name" title={file.path} onClick={() => void openFile(file)}>
-                            {file.path.slice(folder.name.length + 1)}
-                            {tab && isDirty(tab) ? ' •' : ''}
-                          </button>
-                          <span className="file-actions">
-                            <button type="button" className="link-button" title="Renombrar o mover" aria-label={`Renombrar o mover ${file.path}`} onClick={() => void moveFile(file)}>
-                              ✎
-                            </button>
-                            <button type="button" className="link-button" title="Duplicar" aria-label={`Duplicar ${file.path}`} onClick={() => void duplicateFile(file)}>
-                              ⧉
-                            </button>
-                            <button type="button" className="link-button" title="Borrar" aria-label={`Borrar ${file.path}`} onClick={() => void deleteFile(file)}>
-                              ×
-                            </button>
-                          </span>
-                        </li>
-                      );
-                    })}
-                    {files.length === 0 && <li className="muted small-text">Vacía</li>}
-                  </ul>
-                </details>
+                  {tab.label}
+                  <span className="folder-count">{byFolder.get(tab.folder)?.length ?? 0}</span>
+                </button>
+              ))}
+            </div>
+            {(() => {
+              const files = byFolder.get(explorerTab) ?? [];
+              const groups =
+                explorerTab === 'templates'
+                  ? groupTemplates(files)
+                  : [{ title: '', items: files.map((file) => ({ file, label: file.path.slice(explorerTab.length + 1) })) }];
+              return (
+                <>
+                  {groups.map((group) => (
+                    <div key={group.title || 'todo'} className="explorer-group">
+                      {group.title && <p className="explorer-group-title">{group.title}</p>}
+                      <ul>
+                        {group.items.map(({ file, label }) => {
+                          const tab = tabs.find((t) => t.file.id === file.id);
+                          return (
+                            <li key={file.id} className={file.id === activeId ? 'file-row active' : 'file-row'}>
+                              <button type="button" className="link-button file-name" title={file.path} onClick={() => void openFile(file)}>
+                                {label}
+                                {tab && isDirty(tab) ? ' •' : ''}
+                              </button>
+                              <span className="file-actions">
+                                <button type="button" className="link-button" title="Renombrar o mover" aria-label={`Renombrar o mover ${file.path}`} onClick={() => void moveFile(file)}>
+                                  ✎
+                                </button>
+                                <button type="button" className="link-button" title="Duplicar" aria-label={`Duplicar ${file.path}`} onClick={() => void duplicateFile(file)}>
+                                  ⧉
+                                </button>
+                                <button type="button" className="link-button" title="Borrar" aria-label={`Borrar ${file.path}`} onClick={() => void deleteFile(file)}>
+                                  ×
+                                </button>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                  {files.length === 0 && <p className="muted small-text">Vacía</p>}
+                  <button type="button" className="link-button explorer-new" onClick={() => void createFile(explorerTab)}>
+                    + Nuevo archivo
+                  </button>
+                </>
               );
-            })}
+            })()}
           </div>
         </nav>
 

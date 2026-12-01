@@ -2449,3 +2449,62 @@ button.usercard-button:active:not(:disabled) {
 .goblins-plantilla-registro {
   display: contents;
 }
+
+/* ---------- Personalización: pestañas del explorador ---------- */
+
+.explorer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--sage-line);
+}
+
+.explorer-tab {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  padding: 3px 9px;
+  border: 1px solid var(--sage-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.explorer-tab:hover {
+  background: rgba(79, 127, 99, 0.08);
+}
+
+.explorer-tab.active {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: #ffffff;
+}
+
+.explorer-tab .folder-count {
+  opacity: 0.75;
+}
+
+.explorer-group-title {
+  margin: 8px 6px 0;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.file-explorer .explorer-group ul {
+  margin: 2px 0 4px;
+}
+
+.explorer-new {
+  justify-self: start;
+  margin: 6px 6px 0;
+  font-size: 0.85rem;
+}
