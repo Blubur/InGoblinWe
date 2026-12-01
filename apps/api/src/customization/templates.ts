@@ -218,6 +218,8 @@ export const RESERVED_NAMES = [
   'dir',
   'rol_filtro',
   'vista',
+  // Páginas de extensiones.
+  'extension',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

@@ -159,7 +159,7 @@ export interface Sandbox {
 
 const MAX_ZONE_HTML = 100_000;
 const MAX_CSS = 200_000;
-const ZONE_NAME = /^[a-z0-9_-]{1,50}$/i;
+const ZONE_NAME = /^[a-z0-9_-]{1,120}$/i;
 const CLASS_NAME = /^[A-Za-z_-][\w-]{0,63}$/;
 const SANDBOX_CSS_ID = 'goblins-sandbox-css';
 

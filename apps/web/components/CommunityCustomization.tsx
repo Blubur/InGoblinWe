@@ -439,6 +439,8 @@ export function HtmlZone({ html, zone }: { html: string | undefined; zone: strin
   return <TemplateHtml source={html} className={`goblins-zone goblins-zone-${zone}`} />;
 }
 
+const NO_EXTENSIONS: ActiveExtension[] = [];
+
 export function CommunityCustomization({
   site,
   preview,
@@ -446,7 +448,8 @@ export function CommunityCustomization({
   asMember,
   environmentName,
   viewer,
-}: SiteState & { viewer?: { id: string; nombre: string; es_admin: boolean } }) {
+  extensions = NO_EXTENSIONS,
+}: SiteState & { viewer?: { id: string; nombre: string; es_admin: boolean }; extensions?: ActiveExtension[] }) {
   const pathname = usePathname();
   const inAdmin = isAdminPath(pathname);
   const privateSection = isPrivateSection(pathname);
@@ -501,22 +504,9 @@ export function CommunityCustomization({
     };
   }, [site, inAdmin, viewerKey]);
 
-  // Extensiones activas: cada una en su iframe, con solo sus permisos, y su CSS (si lo pidió).
-  // No dependen de la personalización publicada ni de la vista previa.
-  const [extensions, setExtensions] = useState<ActiveExtension[]>([]);
+  // Extensiones activas (las carga CommunityShell): cada una en su iframe, con solo sus permisos, y
+  // su CSS (si lo pidió). No dependen de la personalización publicada ni de la vista previa.
   const extensionSandboxes = useRef<Sandbox[]>([]);
-  const viewerId = viewer?.id;
-  useEffect(() => {
-    if (!viewerId) return;
-    let cancelled = false;
-    void api<{ extensions: ActiveExtension[] }>('/extensions/active').then((result) => {
-      if (!cancelled && result.ok) setExtensions(result.data.extensions);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [viewerId]);
-
   useEffect(() => {
     if (inAdmin || extensions.length === 0) return;
     const styles: HTMLStyleElement[] = [];

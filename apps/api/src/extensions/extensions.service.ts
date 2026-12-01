@@ -70,6 +70,8 @@ export interface ActiveExtension {
   html: Record<string, string>;
   /** Con datos.comunidad: si quien mira puede escribirlos. */
   canWriteData: boolean;
+  /** Páginas propias (/x/<id>/<nombre>): título, si van en el menú y su contenido inicial. */
+  pages: { nombre: string; titulo: string; menu: boolean; html: string }[];
 }
 
 /** Resultado de revisar un paquete antes de instalarlo. */
@@ -97,6 +99,7 @@ function manifestOf(extension: CommunityExtension): ExtensionManifest {
     permisos: [],
     ajustes: [],
     zonas: [],
+    paginas: [],
   };
 }
 
@@ -388,6 +391,10 @@ export class ExtensionsService {
         css: permissions.includes('pagina.estilos') ? of('styles/').map((file) => `/* ${extension.key}/${file.path} */\n${file.content}`).join('\n') : '',
         html: Object.fromEntries(of('html/').map((file) => [file.path.slice('html/'.length, -'.html'.length), file.content])),
         canWriteData: canWrite && permissions.includes('datos.comunidad'),
+        pages: manifest.paginas.map((page) => ({
+          ...page,
+          html: extension.files.find((file) => file.path === `paginas/${page.nombre}.html`)?.content ?? '',
+        })),
       };
     });
   }

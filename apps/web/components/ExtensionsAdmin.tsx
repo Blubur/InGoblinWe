@@ -36,6 +36,7 @@ function examplePackage(): ExtensionPackage {
       { clave: 'color', etiqueta: 'Color del borde', tipo: 'color', defecto: '#4f7f63' },
     ],
     zonas: [{ nombre: 'saludo', descripcion: 'La tarjeta del saludo' }],
+    paginas: [{ nombre: 'saludos', titulo: 'Saludos', menu: true }],
   };
   const script = `// Corre aislado: solo puede usar lo que piden sus permisos (manifest.json).
 function escapar(texto) {
@@ -58,11 +59,24 @@ function pintar() {
   goblins.zona('saludo', html);
 }
 
+// Página propia /x/saludo/saludos: su contenido es la zona «saludo-pagina-saludos».
+function pintarPagina(lista) {
+  var filas = lista
+    .slice()
+    .sort(function (a, b) { return (Number(b.valor) || 0) - (Number(a.valor) || 0); })
+    .map(function (dato) {
+      return '<li><strong>' + escapar(dato.usuario.nombre) + '</strong>: ' + escapar(Number(dato.valor) || 0) + '</li>';
+    })
+    .join('');
+  goblins.zona('saludo-pagina-saludos', filas ? '<ol class="saludo-lista">' + filas + '</ol>' : '<p>Nadie ha saludado todavía.</p>');
+}
+
 function cargar() {
   return Promise.all([goblins.misDatos.leer('saludos'), goblins.misDatos.deTodos('saludos')]).then(function (r) {
     mios = Number(r[0]) || 0;
     total = r[1].reduce(function (suma, dato) { return suma + (Number(dato.valor) || 0); }, 0);
     pintar();
+    pintarPagina(r[1]);
   });
 }
 
@@ -72,7 +86,7 @@ goblins.on('accion', function (accion) {
   mios++;
   total++;
   pintar();
-  goblins.misDatos.guardar('saludos', mios).catch(function (error) { console.error(error); });
+  goblins.misDatos.guardar('saludos', mios).then(cargar).catch(function (error) { console.error(error); });
 });
 
 pintar();
@@ -105,8 +119,11 @@ Extensión de ejemplo. Para verla:
    <div data-goblins-zona="saludo"></div>
 3. Publica la personalización.
 
-Archivos: manifest.json (nombre, permisos, ajustes y zonas), scripts/ (corren aislados),
-styles/ (CSS, con el permiso pagina.estilos) y html/ (trozos de HTML en goblins.html).
+También tiene una página propia, /x/saludo/saludos (sale en el menú), con quién ha saludado más.
+
+Archivos: manifest.json (nombre, permisos, ajustes, zonas y páginas), scripts/ (corren aislados),
+styles/ (CSS, con el permiso pagina.estilos), html/ (trozos de HTML en goblins.html) y paginas/
+(lo que se ve en cada página mientras carga).
 `;
   return {
     format: 'goblins-extension',
@@ -115,6 +132,7 @@ styles/ (CSS, con el permiso pagina.estilos) y html/ (trozos de HTML en goblins.
       { path: 'manifest.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
       { path: 'scripts/main.js', content: script },
       { path: 'html/tarjeta.html', content: card },
+      { path: 'paginas/saludos.html', content: '<p class="muted">Cargando los saludos…</p>\n' },
       { path: 'styles/saludo.css', content: css },
       { path: 'README.md', content: readme },
     ],
@@ -351,6 +369,22 @@ function ExtensionCard({
               );
             })}
           </ul>
+        </details>
+      )}
+
+      {(manifest.paginas ?? []).length > 0 && (
+        <details>
+          <summary>Páginas ({manifest.paginas.length})</summary>
+          <ul className="extension-zones">
+            {manifest.paginas.map((page) => (
+              <li key={page.nombre}>
+                {extension.enabled ? <a href={`/x/${extension.key}/${page.nombre}`}>{page.titulo}</a> : page.titulo}{' '}
+                <code>/x/{extension.key}/{page.nombre}</code>
+                {page.menu && <span className="muted"> · en el menú</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="muted">Su aspecto se cambia en Personalización › templates/pagina_extension.html.</p>
         </details>
       )}
 

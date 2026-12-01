@@ -9,7 +9,7 @@
  */
 
 /** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -540,6 +540,19 @@ const MIEMBROS = `{% comentario %}
 {{ componentes.paginacion }}
 `;
 
+const PAGINA_EXTENSION = `{% comentario %}
+  Página propia de una extensión (/x/<extensión>/<página>; todas usan esta plantilla).
+  Variables: extension (id, nombre, version) y extension.pagina (nombre, titulo, url).
+  Componentes: contenido (lo que pinta la extensión; sin él, la página queda vacía).
+  Para cambiar solo la de una extensión: {% si extension.id == "calendario" %}…{% finsi %}
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › {{ extension.pagina.titulo }}</p>
+<h2 class="page-title">{{ extension.pagina.titulo }}</h2>
+<div class="card extension-page">
+  {{ componentes.contenido }}
+</div>
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -556,6 +569,7 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   temas_usuario: TEMAS_USUARIO,
   mensajes_usuario: MENSAJES_USUARIO,
   miembros: MIEMBROS,
+  pagina_extension: PAGINA_EXTENSION,
 };
 
 /** Ruta del archivo de una plantilla de página. */

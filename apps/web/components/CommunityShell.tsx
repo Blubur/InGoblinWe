@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
+import { api, setCsrfToken, type ActiveExtension, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
@@ -26,6 +26,15 @@ const NO_TEMPLATES: Record<string, string> = {};
 const AdminToolsContext = createContext<string[] | undefined>(undefined);
 export function useAdminTools(): string[] | undefined {
   return useContext(AdminToolsContext);
+}
+
+/**
+ * Extensiones activas de la comunidad (GET /extensions/active). undefined: aún cargando. Las usan
+ * CommunityCustomization (sus scripts) y las páginas propias de las extensiones (/x/…).
+ */
+const ActiveExtensionsContext = createContext<ActiveExtension[] | undefined>(undefined);
+export function useActiveExtensions(): ActiveExtension[] | undefined {
+  return useContext(ActiveExtensionsContext);
 }
 
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
@@ -130,6 +139,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [problem, setProblem] = useState<string | undefined>();
   const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
   const [tools, setTools] = useState<string[] | undefined>();
+  const [extensions, setExtensions] = useState<ActiveExtension[] | undefined>();
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
   const pathname = usePathname();
   // La vista previa es de quien puede editar la personalización (administradores o customization.edit).
@@ -170,8 +180,13 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       }
       setCsrfToken(me.data.csrfToken);
       setSession(me.data.user);
-      const mine = await api<{ tools: string[] }>('/my-tools');
-      if (!cancelled) setTools(mine.ok ? mine.data.tools : []);
+      const [mine, active] = await Promise.all([
+        api<{ tools: string[] }>('/my-tools'),
+        api<{ extensions: ActiveExtension[] }>('/extensions/active'),
+      ]);
+      if (cancelled) return;
+      setTools(mine.ok ? mine.data.tools : []);
+      setExtensions(active.ok ? active.data.extensions : []);
     })();
     return () => {
       cancelled = true;
@@ -214,6 +229,12 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
   ];
+  // Páginas de las extensiones activas que piden salir en el menú.
+  for (const extension of extensions ?? []) {
+    for (const page of extension.pages) {
+      if (page.menu) nav.push({ href: `/x/${extension.key}/${page.nombre}`, label: page.titulo });
+    }
+  }
   // Administración, para quien tenga alguna herramienta (los administradores, todas).
   if ((session.role === 'admin' || (tools?.length ?? 0) > 0) && !asMember) nav.push({ href: '/admin', label: 'Administración' });
   const quick: NavItem[] = [
@@ -237,6 +258,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
 
   return (
     <AdminToolsContext.Provider value={tools}>
+    <ActiveExtensionsContext.Provider value={extensions}>
     <TemplateDataProvider
       value={{
         data: templateData,
@@ -259,6 +281,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       <CommunityCustomization
         {...custom}
         viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
+        extensions={extensions}
       />
       <HtmlZone html={zones.header} zone="header" />
       {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}
@@ -266,6 +289,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
     </TemplateDataProvider>
+    </ActiveExtensionsContext.Provider>
     </AdminToolsContext.Provider>
   );
 }

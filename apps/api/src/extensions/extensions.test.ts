@@ -5,7 +5,7 @@ import { loadRootEnv } from '@goblins/core';
 import { addMembership, createCommunity, createTempDatabase, setRule, type TempDatabase } from '@goblins/database';
 import type { Viewer } from '../forum/viewer';
 import { ExtensionsService } from './extensions.service';
-import { applySettings, compareVersions, mergeSettings, newPermissions, ownsZone, parsePackage, type SettingDefinition } from './manifest';
+import { applySettings, compareVersions, mergeSettings, newPermissions, ownsZone, pageZone, parsePackage, type SettingDefinition } from './manifest';
 
 loadRootEnv();
 
@@ -50,9 +50,18 @@ test('extensiones: paquetes no válidos explican qué falla', () => {
   assert.match(problems(pkg(manifest({ ajustes: [{ clave: 'c', etiqueta: 'C', tipo: 'opcion' }] }))), /necesita opciones/);
   assert.match(problems(pkg(manifest({ ajustes: [{ clave: 'n', etiqueta: 'N', tipo: 'numero', defecto: 'x' }] }))), /por defecto/);
   assert.match(problems(pkg(manifest({ campo_raro: 1 }))), /campo_raro|Unrecognized/i);
+  assert.match(problems(pkg(manifest(), [{ path: 'paginas/otra.html', content: '' }])), /no hay ninguna página/);
+  assert.match(problems(pkg(manifest({ paginas: [{ nombre: 'a', titulo: 'A' }, { nombre: 'a', titulo: 'B' }] }))), /repetida/);
   const bad = pkg();
   bad.files[0]!.content = '{ no es json';
   assert.match(problems(bad), /JSON no válido/);
+});
+
+test('extensiones: páginas propias con su contenido inicial', () => {
+  const result = parsePackage(pkg(manifest({ paginas: [{ nombre: 'agenda', titulo: 'Agenda', menu: true }] }), [{ path: 'paginas/agenda.html', content: '<p>Cargando…</p>' }]));
+  assert.ok(result.ok);
+  assert.deepEqual(result.extension.manifest.paginas, [{ nombre: 'agenda', titulo: 'Agenda', menu: true }]);
+  assert.equal(pageZone('saludo', 'agenda'), 'saludo-pagina-agenda');
 });
 
 test('extensiones: zonas propias, versiones y permisos nuevos', () => {
@@ -154,6 +163,7 @@ test('extensiones: instalar, activar, configurar, actualizar y desinstalar', asy
   assert.deepEqual(active!.settings, { mensaje: 'Buenas' });
   assert.equal(active!.scripts.length, 1);
   assert.equal(active!.css, '');
+  assert.deepEqual(active!.pages, []);
 
   // Revisar una actualización que pide permisos nuevos y trae CSS.
   const next = pkg(manifest({ version: '1.1.0', permisos: ['pagina.zonas', 'pagina.estilos'] }), [{ path: 'styles/a.css', content: '.x{}' }]);

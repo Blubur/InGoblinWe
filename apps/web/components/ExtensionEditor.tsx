@@ -11,10 +11,11 @@ const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
 
 type ExtensionFile = { path: string; content: string };
 
-/** Igual que la API: manifest.json, README.md, scripts/x.js, styles/x.css, html/x.html. */
-const FILE_PATH = /^(?:manifest\.json|README\.md|scripts\/[a-z0-9_-]{1,60}\.js|styles\/[a-z0-9_-]{1,60}\.css|html\/[a-z0-9_-]{1,60}\.html)$/;
+/** Igual que la API: manifest.json, README.md, scripts/x.js, styles/x.css, html/x.html, paginas/x.html. */
+const FILE_PATH =
+  /^(?:manifest\.json|README\.md|scripts\/[a-z0-9_-]{1,60}\.js|styles\/[a-z0-9_-]{1,60}\.css|html\/[a-z0-9_-]{1,60}\.html|paginas\/[a-z0-9_-]{1,30}\.html)$/;
 
-const FOLDER_ORDER = ['manifest.json', 'README.md', 'scripts/', 'html/', 'styles/'];
+const FOLDER_ORDER = ['manifest.json', 'README.md', 'scripts/', 'html/', 'paginas/', 'styles/'];
 
 function rank(path: string): number {
   const index = FOLDER_ORDER.findIndex((prefix) => path === prefix || path.startsWith(prefix));
@@ -30,6 +31,7 @@ function starter(path: string, key: string): string {
   if (path.startsWith('scripts/')) return `// Corre aislado: la API está en window.goblins (mira docs/extensiones.md).\n`;
   if (path.startsWith('styles/')) return `/* CSS de la extensión ${key} (necesita el permiso pagina.estilos). */\n`;
   if (path.startsWith('html/')) return `<div class="${key}">\n</div>\n`;
+  if (path.startsWith('paginas/')) return `<p class="muted">Cargando…</p>\n`;
   return '';
 }
 
@@ -88,7 +90,9 @@ export function ExtensionEditor({
     const path = window.prompt(message, initial)?.trim();
     if (!path) return undefined;
     if (!FILE_PATH.test(path)) {
-      setError('Ruta no válida: scripts/<nombre>.js, styles/<nombre>.css, html/<nombre>.html o README.md (nombres en minúsculas, números, - y _)');
+      setError(
+        'Ruta no válida: scripts/<nombre>.js, styles/<nombre>.css, html/<nombre>.html, paginas/<nombre>.html o README.md (nombres en minúsculas, números, - y _)',
+      );
       return undefined;
     }
     if (files.some((file) => file.path === path)) {

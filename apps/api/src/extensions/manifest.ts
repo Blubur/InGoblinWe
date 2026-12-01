@@ -10,6 +10,7 @@
  *   scripts/<nombre>.js  corren en un iframe aislado, con la API `goblins` limitada a sus permisos
  *   styles/<nombre>.css  CSS para las páginas del foro (pide el permiso pagina.estilos)
  *   html/<nombre>.html   trozos de HTML que el script recibe en goblins.html.<nombre>
+ *   paginas/<nombre>.html contenido inicial de una página propia (/x/<id>/<nombre>), ya limpio
  *   README.md            explicación para quien la instala
  */
 import { z } from 'zod';
@@ -36,7 +37,10 @@ export const DATA_KEY = /^[A-Za-z0-9_.:-]{1,100}$/;
 const SETTING_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,30})?$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const FILE_PATH = /^(?:manifest\.json|README\.md|scripts\/[a-z0-9_-]{1,60}\.js|styles\/[a-z0-9_-]{1,60}\.css|html\/[a-z0-9_-]{1,60}\.html)$/;
+const FILE_PATH =
+  /^(?:manifest\.json|README\.md|scripts\/[a-z0-9_-]{1,60}\.js|styles\/[a-z0-9_-]{1,60}\.css|html\/[a-z0-9_-]{1,60}\.html|paginas\/[a-z0-9_-]{1,30}\.html)$/;
+/** Nombre de una página propia de una extensión (/x/<id>/<nombre>). */
+export const PAGE_NAME = /^[a-z0-9_-]{1,30}$/;
 
 export const SETTING_TYPES = ['texto', 'texto_largo', 'numero', 'si_no', 'opcion', 'color'] as const;
 export type SettingType = (typeof SETTING_TYPES)[number];
@@ -82,8 +86,29 @@ export const manifestSchema = z
       .array(z.object({ nombre: z.string().regex(/^[a-z0-9_-]{1,50}$/), descripcion: z.string().max(200).default('') }).strict())
       .max(20)
       .default([]),
+    /**
+     * Páginas propias: /x/<id>/<nombre>. Su contenido es la zona «<id>-pagina-<nombre>» (la rellena
+     * el script) y, mientras, paginas/<nombre>.html. Con menu, salen en la navegación del foro.
+     */
+    paginas: z
+      .array(
+        z
+          .object({
+            nombre: z.string().regex(PAGE_NAME, 'nombre de página: minúsculas, números, - y _ (hasta 30)'),
+            titulo: z.string().trim().min(1).max(80),
+            menu: z.boolean().default(false),
+          })
+          .strict(),
+      )
+      .max(10)
+      .default([]),
   })
   .strict();
+
+/** Zona del contenido de una página propia. */
+export function pageZone(key: string, page: string): string {
+  return `${key}-pagina-${page}`;
+}
 
 export type ExtensionManifest = z.infer<typeof manifestSchema>;
 
@@ -192,7 +217,7 @@ export function parsePackage(input: unknown): ParseResult {
   for (const file of envelope.data.files) {
     if (!FILE_PATH.test(file.path)) {
       problems.push(
-        `${file.path}: ruta no válida (manifest.json, README.md, scripts/<nombre>.js, styles/<nombre>.css o html/<nombre>.html; nombres en minúsculas)`,
+        `${file.path}: ruta no válida (manifest.json, README.md, scripts/<nombre>.js, styles/<nombre>.css, html/<nombre>.html o paginas/<nombre>.html; nombres en minúsculas)`,
       );
       continue;
     }
@@ -229,6 +254,15 @@ export function parsePackage(input: unknown): ParseResult {
     problems.push('Lleva CSS (styles/) pero no pide el permiso pagina.estilos');
   }
   if (m.zonas.length > 0 && !m.permisos.includes('pagina.zonas')) problems.push('Declara zonas pero no pide el permiso pagina.zonas');
+  const pageNames = new Set<string>();
+  for (const page of m.paginas) {
+    if (pageNames.has(page.nombre)) problems.push(`manifest.json paginas: «${page.nombre}» está repetida`);
+    pageNames.add(page.nombre);
+  }
+  for (const file of files) {
+    const page = /^paginas\/(.+)\.html$/.exec(file.path)?.[1];
+    if (page && !pageNames.has(page)) problems.push(`${file.path}: no hay ninguna página «${page}» en manifest.json paginas`);
+  }
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, extension: { manifest: m, files } };
 }

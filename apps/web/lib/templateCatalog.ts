@@ -198,6 +198,16 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: páginas de extensiones',
+    onlyFor: 'templates/pagina_extension.html',
+    items: [
+      { code: '{{ extension.pagina.titulo }}', description: 'Título de la página (también extension.pagina.nombre y extension.pagina.url)' },
+      { code: '{{ extension.nombre }}', description: 'Nombre de la extensión (también extension.id y extension.version)' },
+      { code: '{% si extension.id == "calendario" %}\n  …\n{% finsi %}', description: 'Algo solo en las páginas de una extensión' },
+      { code: '{{ componentes.contenido }}', description: 'Lo que pinta la extensión (su zona)' },
+    ],
+  },
+  {
     title: 'Esta página: miembros',
     onlyFor: 'templates/miembros.html',
     items: [

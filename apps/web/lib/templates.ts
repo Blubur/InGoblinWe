@@ -209,6 +209,8 @@ export const RESERVED_NAMES = [
   'dir',
   'rol_filtro',
   'vista',
+  // Páginas de extensiones.
+  'extension',
   'migas',
   'pagina_actual',
   'total_paginas',

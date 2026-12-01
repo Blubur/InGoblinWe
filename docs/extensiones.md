@@ -40,6 +40,7 @@ Archivos que puede llevar (nombres en minúsculas, números, `-` y `_`):
 | `scripts/<nombre>.js` | Código; corre aislado con la API `goblins`. |
 | `styles/<nombre>.css` | CSS para las páginas del foro (pide `pagina.estilos`). El CSS propio de la comunidad va después y puede corregirlo. |
 | `html/<nombre>.html` | Trozos de HTML que el script recibe en `goblins.html.<nombre>`. |
+| `paginas/<nombre>.html` | Lo que se ve en una página propia mientras el script la rellena (se limpia de código). |
 | `README.md` | Explicación para quien la instala. |
 
 Límites: 50 archivos, 200.000 caracteres por archivo, 1.000.000 en total y 30 extensiones por comunidad.
@@ -70,6 +71,11 @@ Límites: 50 archivos, 200.000 caracteres por archivo, 1.000.000 en total y 30 e
 - `icono`: un icono de Goblins (nombre de Lucide o alias en español, como en `{{ "x" | icono }}`).
 - `ajustes`: tipos `texto`, `texto_largo`, `numero` (con `min` y `max`), `si_no`, `opcion` (con
   `opciones`) y `color` (`#rrggbb`). El panel genera el formulario; el script los lee en `goblins.ajustes`.
+- `paginas`: páginas propias, `[{ "nombre": "agenda", "titulo": "Agenda", "menu": true }]` (hasta 10).
+  Cada una vive en `/x/<id>/<nombre>`; con `menu`, sale en la navegación del foro. Su contenido es la
+  zona `<id>-pagina-<nombre>` (el script la rellena con `goblins.zona`, con `pagina.zonas`) y,
+  mientras, `paginas/<nombre>.html`. El marco de todas es la plantilla `templates/pagina_extension.html`
+  de la personalización (variables `extension` y `extension.pagina`; componente `contenido`).
 - `zonas`: dónde se pinta. Cada nombre debe ser el `id` o empezar por `id-` o `id_`. El panel enseña
   el código para pegarlo en una plantilla: `<div data-goblins-zona="saludo"></div>`.
 

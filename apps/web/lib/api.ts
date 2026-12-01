@@ -475,6 +475,7 @@ export interface ExtensionManifest {
   permisos: string[];
   ajustes: ExtensionSettingDefinition[];
   zonas: { nombre: string; descripcion: string }[];
+  paginas: { nombre: string; titulo: string; menu: boolean }[];
 }
 
 export interface InstalledExtension {
@@ -521,6 +522,8 @@ export interface ActiveExtension {
   html: Record<string, string>;
   /** Con datos.comunidad: si quien mira puede escribirlos. */
   canWriteData: boolean;
+  /** Páginas propias (/x/<id>/<nombre>). */
+  pages: { nombre: string; titulo: string; menu: boolean; html: string }[];
 }
 
 export function permissionLabel(key: string): string {
