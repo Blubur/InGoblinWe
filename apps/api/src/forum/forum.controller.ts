@@ -18,7 +18,7 @@ import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { ForumService } from './forum.service';
 import { FIELD_ICONS } from './profile-values';
-import type { Viewer } from './viewer';
+import { sanctionUntil, type Viewer } from './viewer';
 import {
   createCategorySchema,
   createForumSchema,
@@ -62,12 +62,18 @@ export function requireViewer(req: AuthRequest): Viewer {
   if (req.auth.role !== 'admin' && req.auth.role !== 'member') {
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
+  const sanction = req.auth.sanction;
+  if (sanction?.kind === 'expulsion') {
+    const reason = sanction.reason ? ` Motivo: ${sanction.reason}` : '';
+    throw new ForbiddenException(`Estás expulsado de esta comunidad (${sanctionUntil(sanction.expiresAt)}).${reason}`);
+  }
   return {
     communityId: req.tenant.community.id,
     userId: req.auth.userId,
     isAdmin: req.auth.role === 'admin',
     // Solo si hace falta (así el objeto queda igual para quien ya está verificado).
     ...(req.auth.mustVerifyEmail ? { mustVerifyEmail: true } : {}),
+    ...(sanction?.kind === 'silencio' ? { silenced: { until: sanction.expiresAt, reason: sanction.reason } } : {}),
   };
 }
 

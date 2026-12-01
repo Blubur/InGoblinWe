@@ -22,7 +22,7 @@ import {
   type Pool,
   type ShopItemInput,
 } from '@goblins/database';
-import { hasCommunityPermission, requireVerifiedEmail, type Viewer } from '../forum/viewer';
+import { hasCommunityPermission, requireCanParticipate, type Viewer } from '../forum/viewer';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 
 const INVENTORY_ERRORS: Record<Exclude<InventoryChangeResult, { ok: true }>['reason'], string> = {
@@ -145,7 +145,7 @@ export class EconomyService {
 
   async buy(viewer: Viewer, itemId: string, quantity: number) {
     const settings = await this.requireEnabled(viewer);
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`compras:${viewer.communityId}:${viewer.userId}`, LIMITS.purchases);
     const result = await buyShopItem(this.pool, viewer.communityId, { userId: viewer.userId, itemId, quantity });
     if (result.ok) return { balance: result.balance, owned: result.owned, item: result.item };
@@ -185,7 +185,7 @@ export class EconomyService {
 
   async transfer(viewer: Viewer, input: { itemId: string; toUserId: string; quantity: number; note: string }): Promise<{ quantity: number }> {
     await this.requireEnabled(viewer);
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`inventario:${viewer.communityId}:${viewer.userId}`, LIMITS.inventory);
     const result = await transferInventoryItem(this.pool, viewer.communityId, { ...input, fromUserId: viewer.userId });
     return { quantity: inventoryFail(result) };
@@ -193,7 +193,7 @@ export class EconomyService {
 
   async use(viewer: Viewer, input: { itemId: string; note: string }): Promise<{ quantity: number }> {
     await this.requireEnabled(viewer);
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`inventario:${viewer.communityId}:${viewer.userId}`, LIMITS.inventory);
     const result = await useInventoryItem(this.pool, viewer.communityId, { ...input, userId: viewer.userId });
     return { quantity: inventoryFail(result) };

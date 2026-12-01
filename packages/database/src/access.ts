@@ -37,6 +37,7 @@ export const PERMISSIONS = [
   'extensions.manage',
   'dice.manage',
   'economy.manage',
+  'moderation.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -60,6 +61,7 @@ export const COMMUNITY_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'extensions.manage',
   'dice.manage',
   'economy.manage',
+  'moderation.manage',
 ]);
 
 /**
@@ -80,6 +82,7 @@ export const ADMIN_TOOL_PERMISSIONS: readonly Permission[] = [
   'extensions.manage',
   'dice.manage',
   'economy.manage',
+  'moderation.manage',
 ];
 
 export type AccessMode = 'public' | 'private';
@@ -281,5 +284,12 @@ export class AccessResolver {
     }
     const decision = this.decide(scopes, permission);
     return decision ?? MEMBER_DEFAULTS.has(permission);
+  }
+
+  /** Si tiene el permiso en algún sitio: en toda la comunidad o en al menos un foro. */
+  canAnywhere(permission: Permission): boolean {
+    if (this.can(permission)) return true;
+    for (const forumId of this.forums.keys()) if (this.can(permission, { forumId })) return true;
+    return false;
   }
 }

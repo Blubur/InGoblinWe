@@ -18,6 +18,7 @@ import { componentSlot, TemplatePage, type TemplateComponents } from '../../../c
 import { TrustedHtml } from '../../../lib/templates';
 import { PollView } from '../../../components/PollView';
 import { DiceRolls } from '../../../components/DiceRolls';
+import { ReportButton } from '../../../components/moderation/ReportButton';
 import { DiceRollInput, rollsPayload, type RollRequest } from '../../../components/DiceRollInput';
 import { CharacterPicker } from '../../../components/CharacterPicker';
 import { Miniprofile } from '../../../components/Miniprofile';
@@ -492,6 +493,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           onQuote={canWrite ? quote : undefined}
           onChanged={onPostChanged}
           onTopicDeleted={onTopicDeleted}
+          canReport={post.authorId !== session.id && post.deletedAt === null}
         />
       ) : null;
     },
@@ -692,6 +694,7 @@ function PostActionsPart({
   onQuote,
   onChanged,
   onTopicDeleted,
+  canReport = false,
 }: {
   post: Post;
   ui: PostUi;
@@ -699,6 +702,8 @@ function PostActionsPart({
   onQuote?: (post: Post) => void;
   onChanged: (post: Post) => void;
   onTopicDeleted: (forumId: string) => void;
+  /** Mensaje ajeno y no borrado: se puede reportar a los moderadores. */
+  canReport?: boolean;
 }) {
   if (ui.editing) return null;
 
@@ -718,7 +723,7 @@ function PostActionsPart({
   return (
     <>
       {ui.error && <p className="error">{ui.error}</p>}
-      {(post.canEdit || post.canDelete || onQuote) && (
+      {(post.canEdit || post.canDelete || onQuote || canReport) && (
         <div className="row-actions post-actions">
           {onQuote && (
             <button type="button" className="secondary small" onClick={() => onQuote(post)}>
@@ -735,6 +740,7 @@ function PostActionsPart({
               {post.isFirst ? 'Borrar tema' : 'Borrar'}
             </button>
           )}
+          {canReport && <ReportButton postId={post.id} />}
         </div>
       )}
     </>
@@ -803,7 +809,15 @@ function PostCard({
         <PostHistoryPart post={post} ui={ui} patchUi={patchUi} />
         <PostContentPart post={post} ui={ui} patchUi={patchUi} isMine={isMine} accountName={accountName} onChanged={onChanged} />
         {!ui.editing && post.signature && <p className="post-signature">{post.signature}</p>}
-        <PostActionsPart post={post} ui={ui} patchUi={patchUi} onQuote={onQuote} onChanged={onChanged} onTopicDeleted={onTopicDeleted} />
+        <PostActionsPart
+          post={post}
+          ui={ui}
+          patchUi={patchUi}
+          onQuote={onQuote}
+          onChanged={onChanged}
+          onTopicDeleted={onTopicDeleted}
+          canReport={!isMine && post.deletedAt === null}
+        />
       </div>
     </article>
   );

@@ -14,10 +14,25 @@ export interface Viewer {
   isAdmin: boolean;
   /** Tiene que confirmar su correo antes de participar. */
   mustVerifyEmail?: boolean;
+  /** Silenciado: hasta cuándo (null: sin fecha) y por qué. */
+  silenced?: { until: string | null; reason: string };
 }
 
-/** Publicar, escribir mensajes, comprar…: hace falta haber confirmado el correo (si se pide). */
-export function requireVerifiedEmail(viewer: Viewer): void {
+/** «hasta el 3 de diciembre a las 18:00» o «sin fecha de fin». */
+export function sanctionUntil(until: string | null): string {
+  if (!until) return 'sin fecha de fin';
+  return `hasta el ${new Date(until).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Madrid' })}`;
+}
+
+/**
+ * Publicar, escribir mensajes, comprar…: hace falta haber confirmado el correo (si se pide) y no
+ * estar silenciado.
+ */
+export function requireCanParticipate(viewer: Viewer): void {
+  if (viewer.silenced) {
+    const reason = viewer.silenced.reason ? ` Motivo: ${viewer.silenced.reason}` : '';
+    throw new ForbiddenException(`Estás silenciado en esta comunidad (${sanctionUntil(viewer.silenced.until)}): puedes leer, pero no participar.${reason}`);
+  }
   if (viewer.mustVerifyEmail) {
     throw new ForbiddenException('Confirma tu correo para participar: te hemos enviado un enlace (puedes pedir otro desde el aviso de arriba)');
   }

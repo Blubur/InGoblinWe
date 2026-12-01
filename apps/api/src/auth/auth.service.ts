@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import {
+  activeSanction,
   consumeEmailVerification,
   createEmailVerification,
   addMembership,
@@ -157,15 +158,22 @@ export class AuthService {
     if (!user) return null;
 
     let role: AuthRole;
+    let sanction: AuthContext['sanction'];
     if (tenant.kind === 'platform') {
       role = platformRole(user);
     } else {
       const membership = await findMembershipRole(this.pool, tenant.community.id, user.id);
       if (membership === null) return null;
       role = membership;
+      // Sanción vigente en esta comunidad (los administradores no se sancionan).
+      if (role === 'member') {
+        const active = await activeSanction(this.pool, tenant.community.id, user.id);
+        if (active) sanction = { kind: active.kind, reason: active.reason, expiresAt: active.expiresAt?.toISOString() ?? null };
+      }
     }
 
     return {
+      ...(sanction ? { sanction } : {}),
       userId: user.id,
       email: user.email,
       displayName: user.displayName,

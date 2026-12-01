@@ -309,3 +309,31 @@ export type {
 } from './economy';
 export { createEmailVerification, consumeEmailVerification } from './users';
 export type { VerifyEmailResult } from './users';
+export {
+  DEFAULT_REPORT_REASONS,
+  getModerationSettings,
+  saveModerationSettings,
+  createReport,
+  listReports,
+  findReport,
+  closeReport,
+  countOpenReportsByForum,
+  createSanction,
+  revokeSanction,
+  listSanctions,
+  activeSanction,
+  logModeration,
+  listModerationLog,
+  findPostBody,
+} from './moderation';
+export type {
+  ReportReason,
+  WordFilterEntry,
+  ModerationSettings,
+  ReportStatus,
+  Report,
+  NewReport,
+  SanctionKind,
+  Sanction,
+  ModerationLogEntry,
+} from './moderation';

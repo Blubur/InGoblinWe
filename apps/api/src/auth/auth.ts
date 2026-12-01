@@ -28,6 +28,8 @@ export interface AuthContext {
    * plataforma pide verificación y aún no lo ha hecho.
    */
   mustVerifyEmail?: boolean;
+  /** Sanción vigente en la comunidad: silencio (lee, no participa) o expulsión (no entra). */
+  sanction?: { kind: 'silencio' | 'expulsion'; reason: string; expiresAt: string | null };
 }
 
 export type AuthRequest = TenantRequest & { auth?: AuthContext };

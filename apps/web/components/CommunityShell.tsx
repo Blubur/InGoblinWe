@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type Me, type TenantInfo } from '../lib/api';
+import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type Me, type ModerationSummary, type TenantInfo } from '../lib/api';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
@@ -76,6 +76,23 @@ function VerifyEmailNotice({ email }: { email: string }) {
         </button>
       )}
       {message && <span className="error"> {message}</span>}
+    </div>
+  );
+}
+
+/** «hasta el 3 de diciembre de 2026, 18:00» o «sin fecha de fin». */
+function untilText(expiresAt: string | null): string {
+  if (!expiresAt) return 'sin fecha de fin';
+  return `hasta el ${new Date(expiresAt).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' })}`;
+}
+
+/** Aviso de silencio: se puede leer, pero no participar. */
+function SilenceNotice({ sanction }: { sanction: NonNullable<Me['sanction']> }) {
+  return (
+    <div className="sanction-banner" role="status">
+      <strong>Estás silenciado en esta comunidad</strong> ({untilText(sanction.expiresAt)}): puedes leer, pero no publicar, escribir
+      mensajes ni comprar.
+      {sanction.reason && <span> Motivo: {sanction.reason}</span>}
     </div>
   );
 }
@@ -184,6 +201,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [tools, setTools] = useState<string[] | undefined>();
   const [extensions, setExtensions] = useState<ActiveExtension[] | undefined>();
   const [mustVerifyEmail, setMustVerifyEmail] = useState(false);
+  const [sanction, setSanction] = useState<Me['sanction']>(null);
+  const [moderation, setModeration] = useState<ModerationSummary | undefined>();
   const [economy, setEconomy] = useState<EconomyInfo | undefined>();
   const refreshEconomy = useMemo(
     () => () => void api<EconomyInfo>('/economy').then((result) => result.ok && setEconomy(result.data)),
@@ -231,12 +250,15 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       setCsrfToken(me.data.csrfToken);
       setSession(me.data.user);
       setMustVerifyEmail(me.data.mustVerifyEmail === true);
-      const [mine, active, eco] = await Promise.all([
+      setSanction(me.data.sanction ?? null);
+      const [mine, active, eco, mod] = await Promise.all([
         api<{ tools: string[] }>('/my-tools'),
         api<{ extensions: ActiveExtension[] }>('/extensions/active'),
         api<EconomyInfo>('/economy'),
+        api<ModerationSummary>('/moderation/summary'),
       ]);
       if (cancelled) return;
+      if (mod.ok) setModeration(mod.data);
       setTools(mine.ok ? mine.data.tools : []);
       setExtensions(active.ok ? active.data.extensions : []);
       if (eco.ok) setEconomy(eco.data);
@@ -282,6 +304,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
   ];
+  // Moderación, para quien modera algo (con los reportes abiertos que le tocan).
+  if (moderation?.canModerate) {
+    nav.push({ href: '/moderacion', label: moderation.openReports > 0 ? `Moderación (${moderation.openReports})` : 'Moderación' });
+  }
   // Tienda e inventario, si la comunidad tiene los puntos activos.
   if (economy?.settings.enabled) {
     nav.push({ href: '/tienda', label: 'Tienda' }, { href: `/inventario/${session.id}`, label: 'Inventario', match: ['/inventario'] });
@@ -342,9 +368,20 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         extensions={extensions}
       />
       {mustVerifyEmail && <VerifyEmailNotice email={session.email} />}
+      {sanction?.kind === 'silencio' && <SilenceNotice sanction={sanction} />}
       <HtmlZone html={zones.header} zone="header" />
       {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}
-      {children(session)}
+      {sanction?.kind === 'expulsion' ? (
+        <div className="card sanction-expelled">
+          <h2 className="page-title">Estás expulsado de esta comunidad</h2>
+          <p>
+            {untilText(sanction.expiresAt) === 'sin fecha de fin' ? 'La expulsión no tiene fecha de fin.' : `La expulsión dura ${untilText(sanction.expiresAt)}.`}
+          </p>
+          {sanction.reason && <p>Motivo: {sanction.reason}</p>}
+        </div>
+      ) : (
+        children(session)
+      )}
       <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
     </TemplateDataProvider>

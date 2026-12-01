@@ -21,8 +21,10 @@ import {
 } from '@goblins/database';
 import { cleanPostHtml } from './post-html';
 import type { CreateConversationInput } from './schemas';
-import { requireVerifiedEmail, type Viewer } from './viewer';
+import { requireCanParticipate, type Viewer } from './viewer';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
+import { getModerationSettings } from '@goblins/database';
+import { filterHtml, filterText } from './word-filter';
 
 /** Conversación abierta: además, si quien mira puede añadir participantes. */
 export type ConversationDetail = Conversation & { canAddParticipants: boolean; messageCount: number };
@@ -81,10 +83,24 @@ export class MessagesService {
     };
   }
 
+  /** Filtro de palabras de la comunidad (también en los mensajes privados). */
+  private async wordFilter(viewer: Viewer, html: string, subject?: string): Promise<{ html: string; subject?: string }> {
+    const { wordFilter } = await getModerationSettings(this.pool, viewer.communityId);
+    if (wordFilter.length === 0) return { html, subject };
+    const body = filterHtml(html, wordFilter);
+    if (!body.ok) throw new BadRequestException(`El mensaje contiene una palabra no permitida en esta comunidad: «${body.word}»`);
+    if (subject === undefined) return { html: body.text };
+    const heading = filterText(subject, wordFilter);
+    if (!heading.ok) throw new BadRequestException(`El asunto contiene una palabra no permitida en esta comunidad: «${heading.word}»`);
+    return { html: body.text, subject: heading.text };
+  }
+
   async create(viewer: Viewer, input: CreateConversationInput): Promise<ConversationDetail> {
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`privados:${viewer.communityId}:${viewer.userId}`, LIMITS.privateMessages);
-    const body = cleanBody(input.body);
+    const filtered = await this.wordFilter(viewer, cleanBody(input.body), input.subject);
+    const body = filtered.html;
+    input = { ...input, subject: filtered.subject ?? input.subject };
     const result = await createConversation(this.pool, viewer.communityId, {
       createdBy: viewer.userId,
       subject: input.subject,
@@ -112,9 +128,9 @@ export class MessagesService {
 
   async reply(viewer: Viewer, id: string, rawBody: string): Promise<PrivateMessage> {
     await this.requireConversation(viewer, id);
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`privados:${viewer.communityId}:${viewer.userId}`, LIMITS.privateMessages);
-    const message = await addPrivateMessage(this.pool, viewer.communityId, id, viewer.userId, cleanBody(rawBody));
+    const message = await addPrivateMessage(this.pool, viewer.communityId, id, viewer.userId, (await this.wordFilter(viewer, cleanBody(rawBody))).html);
     if (!message) throw new NotFoundException(NOT_FOUND);
     await this.notify(viewer, id, message.id);
     return message;

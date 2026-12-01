@@ -3227,3 +3227,58 @@ svg.icono:not([width]) {
   background: color-mix(in srgb, var(--ok) 8%, #ffffff);
   font-size: 0.9rem;
 }
+
+/* ---------- Moderación ---------- */
+
+.sanction-banner {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 2px solid var(--fail);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fail) 7%, #ffffff);
+  font-size: 0.9rem;
+}
+
+.sanction-expelled {
+  border-color: var(--fail);
+}
+
+.report-form {
+  flex-basis: 100%;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.report-sent {
+  align-self: center;
+}
+
+.moderation-report {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.moderation-report blockquote {
+  margin: 0;
+  padding: 6px 12px;
+  border-left: 4px solid var(--sage-line);
+  background: #ffffff;
+  white-space: pre-wrap;
+}
+
+.moderation-report header,
+.moderation-report footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.word-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px auto;
+  gap: 8px;
+  align-items: center;
+}

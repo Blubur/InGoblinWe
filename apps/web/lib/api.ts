@@ -18,6 +18,78 @@ export interface Me {
   emailVerified?: boolean;
   /** Debe confirmarlo antes de participar (publicar, escribir mensajes, comprar…). */
   mustVerifyEmail?: boolean;
+  /** Sanción vigente en la comunidad. */
+  sanction?: { kind: 'silencio' | 'expulsion'; reason: string; expiresAt: string | null } | null;
+}
+
+// ---------- Moderación ----------
+
+export interface ReportReason {
+  clave: string;
+  etiqueta: string;
+}
+
+export interface WordFilterEntry {
+  palabra: string;
+  accion: 'censurar' | 'bloquear';
+}
+
+export interface ModerationSettings {
+  reportReasons: ReportReason[];
+  wordFilter: WordFilterEntry[];
+}
+
+/** GET /moderation/summary */
+export interface ModerationSummary {
+  canModerate: boolean;
+  canManage: boolean;
+  openReports: number;
+}
+
+export interface Report {
+  id: string;
+  postId: string | null;
+  topicId: string | null;
+  topicTitle: string | null;
+  forumId: string | null;
+  reportedUserId: string | null;
+  reportedUserName: string | null;
+  reporterId: string | null;
+  reporterName: string | null;
+  reason: string;
+  comment: string;
+  excerpt: string;
+  status: 'abierto' | 'resuelto' | 'descartado';
+  resolvedByName: string | null;
+  resolutionNote: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface Sanction {
+  id: string;
+  userId: string;
+  userName: string | null;
+  kind: 'silencio' | 'expulsion';
+  reason: string;
+  expiresAt: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+  revokedByName: string | null;
+}
+
+export interface ModerationLogEntry {
+  id: string;
+  actorId: string | null;
+  actorName: string | null;
+  action: string;
+  targetUserId: string | null;
+  targetUserName: string | null;
+  topicId: string | null;
+  postId: string | null;
+  details: string;
+  createdAt: string;
 }
 
 export interface CommunitySummary {
@@ -589,6 +661,11 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
     communityOnly: true,
   },
   { key: 'dice.manage', label: 'Gestionar los dados (ajustes, dados propios y registro de tiradas)', communityOnly: true },
+  {
+    key: 'moderation.manage',
+    label: 'Gestionar la moderación (todos los reportes, sanciones, filtro de palabras e historial)',
+    communityOnly: true,
+  },
   {
     key: 'economy.manage',
     label: 'Gestionar los puntos, la tienda y los inventarios (ajustes, artículos, saldos y entregas)',

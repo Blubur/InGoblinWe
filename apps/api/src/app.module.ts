@@ -4,6 +4,7 @@ import { AuthModule } from './auth/auth.module';
 import { CommunitiesModule } from './communities/communities.module';
 import { CustomizationModule } from './customization/customization.module';
 import { EconomyModule } from './economy/economy.module';
+import { ModerationModule } from './moderation/moderation.module';
 import { ExtensionsModule } from './extensions/extensions.module';
 import { ForumModule } from './forum/forum.module';
 import { HealthController } from './health/health.controller';
@@ -12,7 +13,7 @@ import { PlatformModule } from './platform/platform.module';
 import { TenantController } from './tenant/tenant.controller';
 
 @Module({
-  imports: [InfraModule, AuthModule, AccountModule, CommunitiesModule, PlatformModule, ForumModule, CustomizationModule, ExtensionsModule, EconomyModule],
+  imports: [InfraModule, AuthModule, AccountModule, CommunitiesModule, PlatformModule, ForumModule, CustomizationModule, ExtensionsModule, EconomyModule, ModerationModule],
   controllers: [HealthController, TenantController],
 })
 export class AppModule {}

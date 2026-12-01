@@ -15,6 +15,7 @@ export const ADMIN_SECTIONS = [
   { href: '/admin/extensiones', label: 'Extensiones', tool: 'extensions.manage' },
   { href: '/admin/dados', label: 'Dados', tool: 'dice.manage' },
   { href: '/admin/economia', label: 'Puntos y tienda', tool: 'economy.manage' },
+  { href: '/moderacion', label: 'Moderación', tool: 'moderation.manage' },
 ] as const;
 
 /** Migas y pestañas comunes de las páginas de administración: solo las secciones que puede abrir quien mira. */

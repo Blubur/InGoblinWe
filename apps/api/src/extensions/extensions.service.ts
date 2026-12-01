@@ -23,7 +23,7 @@ import {
   type ExtensionSettings,
   type Pool,
 } from '@goblins/database';
-import { hasCommunityPermission, requireVerifiedEmail, type Viewer } from '../forum/viewer';
+import { hasCommunityPermission, requireCanParticipate, type Viewer } from '../forum/viewer';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 import {
   applySettings,
@@ -371,7 +371,7 @@ export class ExtensionsService {
 
   async setMemberData(viewer: Viewer, key: string, dataKey: string, value: unknown): Promise<void> {
     await this.requireDataAccess(viewer, key, 'datos.miembros');
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     this.dataFail(await setExtensionData(this.pool, viewer.communityId, key, viewer.userId, dataKey, value, viewer.userId), true);
   }
 

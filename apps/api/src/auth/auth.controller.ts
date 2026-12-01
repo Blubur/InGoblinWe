@@ -37,6 +37,7 @@ function publicAuth(auth: AuthContext) {
     csrfToken: auth.csrfToken,
     emailVerified: auth.emailVerified ?? true,
     mustVerifyEmail: auth.mustVerifyEmail ?? false,
+    sanction: auth.sanction ?? null,
   };
 }
 

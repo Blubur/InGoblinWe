@@ -84,6 +84,8 @@ import {
   type Post,
   type Topic,
 } from '@goblins/database';
+import { getModerationSettings, logModeration } from '@goblins/database';
+import { filterHtml, filterText } from './word-filter';
 import { awardPostPoints, getEconomySettings, getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
 import { describeRoll, parseNotation, rollTerms, type RollResult } from './dice';
 import type {
@@ -98,7 +100,7 @@ import type {
 } from './schemas';
 import { cleanPostHtml, htmlToText, mentionedUserIds, quotedPostIds, withoutQuotes } from './post-html';
 import { FIELD_ICONS, validateFieldValues } from './profile-values';
-import { hasCommunityPermission, requireEntry, requirePermission, requireVerifiedEmail, resolverFor, type Viewer } from './viewer';
+import { hasCommunityPermission, requireEntry, requirePermission, requireCanParticipate, resolverFor, type Viewer } from './viewer';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
@@ -460,6 +462,7 @@ export class ForumService {
     this.requireTargetForum(viewer, resolver, forumId);
     const moved = await moveTopic(this.pool, viewer.communityId, topicId, forumId);
     if (!moved) throw new NotFoundException('El tema o el foro no existe');
+    await this.logAction(viewer, { actorId: viewer.userId, action: 'mover_tema', targetUserId: moved.authorId, topicId, details: moved.title });
     return moved;
   }
 
@@ -469,7 +472,15 @@ export class ForumService {
     const forumId = input.forumId ?? topic.forumId;
     if (forumId !== topic.forumId) this.requireTargetForum(viewer, resolver, forumId);
     const result = await splitTopic(this.pool, viewer.communityId, { topicId, postIds: input.postIds, title: input.title, forumId });
-    if (result.ok) return result.topic;
+    if (result.ok) {
+      await this.logAction(viewer, {
+        actorId: viewer.userId,
+        action: 'dividir_tema',
+        topicId: result.topic.id,
+        details: `${input.postIds.length} mensajes de «${topic.title}» a «${result.topic.title}»`,
+      });
+      return result.topic;
+    }
     if (result.reason === 'invalid_posts') {
       throw new BadRequestException('Elige mensajes de este tema, sin el primero (para eso, mueve el tema entero)');
     }
@@ -481,8 +492,10 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     await this.moderatedTopic(viewer, sourceId, resolver);
     await this.moderatedTopic(viewer, targetId, resolver);
+    const source = await findTopic(this.pool, viewer.communityId, sourceId);
     const merged = await mergeTopics(this.pool, viewer.communityId, sourceId, targetId);
     if (!merged) throw new NotFoundException('El tema no existe');
+    await this.logAction(viewer, { actorId: viewer.userId, action: 'unir_temas', topicId: targetId, details: `«${source?.title ?? 'tema'}» dentro de «${merged.title}»` });
     return merged;
   }
 
@@ -779,6 +792,27 @@ export class ForumService {
     return listPostRevisions(this.pool, viewer.communityId, postId);
   }
 
+  /** Filtro de palabras de la comunidad sobre un mensaje (HTML) y, si lo hay, su título. */
+  private async wordFilter(viewer: Viewer, html: string, title?: string): Promise<{ html: string; title?: string }> {
+    const { wordFilter } = await getModerationSettings(this.pool, viewer.communityId);
+    if (wordFilter.length === 0) return { html, title };
+    const body = filterHtml(html, wordFilter);
+    if (!body.ok) throw new BadRequestException(`El mensaje contiene una palabra no permitida en esta comunidad: «${body.word}»`);
+    if (title === undefined) return { html: body.text };
+    const heading = filterText(title, wordFilter);
+    if (!heading.ok) throw new BadRequestException(`El título contiene una palabra no permitida en esta comunidad: «${heading.word}»`);
+    return { html: body.text, title: heading.text };
+  }
+
+  /** Apunta una acción de moderación en el historial (si falla, la acción ya está hecha). */
+  private async logAction(viewer: Viewer, entry: Parameters<typeof logModeration>[2]): Promise<void> {
+    try {
+      await logModeration(this.pool, viewer.communityId, entry);
+    } catch (error) {
+      console.error('No se pudo apuntar la acción de moderación', entry.action, error);
+    }
+  }
+
   /**
    * Valida y tira (en el servidor) los dados pedidos al publicar. Se hace antes de crear el
    * mensaje: si una tirada no vale, no se publica nada. Pide dice.roll en ese foro o tema.
@@ -822,10 +856,13 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`temas:${viewer.communityId}:${viewer.userId}`, LIMITS.topics);
     const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { forumId }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
+    const filtered = await this.wordFilter(viewer, clean.body, input.title);
+    clean.body = filtered.html;
+    input = { ...input, title: filtered.title ?? input.title };
     if (input.prefixId) await this.requirePrefix(viewer, input.prefixId);
     if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
     const result = await createTopic(this.pool, viewer.communityId, {
@@ -905,8 +942,20 @@ export class ForumService {
       );
     }
     if (changes.prefixId) await this.requirePrefix(viewer, changes.prefixId);
+    if (changes.title !== undefined) {
+      const { wordFilter } = await getModerationSettings(this.pool, viewer.communityId);
+      const heading = filterText(changes.title, wordFilter);
+      if (!heading.ok) throw new BadRequestException(`El título contiene una palabra no permitida en esta comunidad: «${heading.word}»`);
+      changes = { ...changes, title: heading.text };
+    }
     const updated = await updateTopic(this.pool, viewer.communityId, topicId, changes);
     if (!updated) throw new NotFoundException('El tema no existe');
+    const actions: string[] = [];
+    if (changes.isLocked !== undefined && changes.isLocked !== topic.isLocked) actions.push(changes.isLocked ? 'cerrar_tema' : 'abrir_tema');
+    if (changes.isPinned !== undefined && changes.isPinned !== topic.isPinned) actions.push(changes.isPinned ? 'fijar_tema' : 'desfijar_tema');
+    for (const action of actions) {
+      await this.logAction(viewer, { actorId: viewer.userId, action, targetUserId: topic.authorId, topicId, details: topic.title });
+    }
     return topicView(viewer, updated, resolver, forumLocked);
   }
 
@@ -967,6 +1016,7 @@ export class ForumService {
       throw new ForbiddenException('Solo puedes editar tus propios mensajes');
     }
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
+    clean.body = (await this.wordFilter(viewer, clean.body)).html;
     if (input.characterId !== undefined) {
       requirePermission(isAuthor, 'Solo el autor puede cambiar el personaje de un mensaje');
       if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
@@ -997,10 +1047,16 @@ export class ForumService {
     }
     if (context.isFirst) {
       await deleteTopic(this.pool, viewer.communityId, topic.id);
+      if (!isAuthor) {
+        await this.logAction(viewer, { actorId: viewer.userId, action: 'borrar_tema', targetUserId: context.authorId, topicId: topic.id, details: topic.title });
+      }
       return { deleted: 'topic', forumId: topic.forumId };
     }
     const post = await softDeletePost(this.pool, viewer.communityId, postId);
     if (!post) throw new ConflictException('El mensaje ya está borrado');
+    if (!isAuthor) {
+      await this.logAction(viewer, { actorId: viewer.userId, action: 'borrar_mensaje', targetUserId: context.authorId, topicId: topic.id, postId, details: topic.title });
+    }
     return { deleted: 'post', post: { ...post, canEdit: false, canDelete: false } };
   }
 
@@ -1010,10 +1066,11 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
-    requireVerifiedEmail(viewer);
+    requireCanParticipate(viewer);
     await this.limiter.hit(`mensajes:${viewer.communityId}:${viewer.userId}`, LIMITS.posts);
     const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { topic }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
+    clean.body = (await this.wordFilter(viewer, clean.body)).html;
     if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
     const result = await createPost(this.pool, viewer.communityId, {
       topicId,
