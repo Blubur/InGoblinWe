@@ -158,18 +158,18 @@ export function checkContent(path: string, content: string): FileProblem[] {
 function environmentFail(reason: Exclude<EnvironmentResult, { ok: true }>['reason']): never {
   switch (reason) {
     case 'not_found':
-      throw new NotFoundException('Ese entorno no existe');
+      throw new NotFoundException('Ese tema no existe');
     case 'duplicate':
-      throw new ConflictException('Ya hay un entorno con ese nombre');
+      throw new ConflictException('Ya hay un tema con ese nombre');
     case 'main':
-      throw new BadRequestException('El entorno principal no se puede borrar');
+      throw new BadRequestException('El tema principal no se puede borrar');
     case 'too_many':
       throw new BadRequestException(
-        `No caben más: como mucho ${MAX_ENVIRONMENTS} entornos y ${CUSTOMIZATION_LIMITS.maxFiles} archivos entre todos. Borra algún entorno que ya no uses.`,
+        `No caben más: como mucho ${MAX_ENVIRONMENTS} temas y ${CUSTOMIZATION_LIMITS.maxFiles} archivos entre todos. Borra algún tema que ya no uses.`,
       );
     case 'too_large':
       throw new BadRequestException(
-        `No cabe: entre todos los entornos, como mucho ${CUSTOMIZATION_LIMITS.maxTotalChars / 1_000_000} millones de caracteres.`,
+        `No cabe: entre todos los temas, como mucho ${CUSTOMIZATION_LIMITS.maxTotalChars / 1_000_000} millones de caracteres.`,
       );
   }
 }
@@ -231,7 +231,7 @@ export class CustomizationService {
       return all.find((environment) => environment.isMain)!;
     }
     const found = await findCustomizationEnvironment(this.pool, viewer.communityId, id);
-    if (!found) throw new NotFoundException('Ese entorno no existe');
+    if (!found) throw new NotFoundException('Ese tema no existe');
     return found;
   }
 

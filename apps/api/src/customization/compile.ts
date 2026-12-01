@@ -59,14 +59,109 @@ export type CssLibrary = (typeof CSS_LIBRARIES)[number];
 export const MAX_CSS_CHARS = 2_000_000;
 export const MAX_JS_CHARS = 1_000_000;
 
+/** Un color CSS: #rgb, #rrggbb(aa), rgb()/hsl() sencillos o un nombre (crimson, white…). */
+const cssColor = z
+  .string()
+  .trim()
+  .regex(/^(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla)\([\d\s.,%/]+\)|[a-zA-Z]{3,20})$/, 'Color no válido: usa #rrggbb, rgb(…), hsl(…) o un nombre');
+
+/** Tipografías que se pueden elegir sin escribir CSS (DM Sans y Lora ya las carga Goblins). */
+export const THEME_FONTS: Record<string, string> = {
+  'dm-sans': "var(--font-body, 'DM Sans'), ui-sans-serif, system-ui, sans-serif",
+  lora: "var(--font-display, Lora), Georgia, 'Times New Roman', serif",
+  sistema: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  serif: "Georgia, 'Times New Roman', serif",
+  redondeada: "ui-rounded, 'Nunito', 'Quicksand', system-ui, sans-serif",
+  mono: "ui-monospace, 'Cascadia Code', 'Fira Code', Menlo, monospace",
+};
+
+/** Una tipografía de la lista o el nombre de una familia que cargues tú (@font-face o @import en tu CSS). */
+const themeFont = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9 '_-]{1,60}$/, 'Tipografía no válida: usa una de la lista o el nombre de una familia');
+
+const px = (min: number, max: number, what: string) =>
+  z.number({ message: `${what}: debe ser un número` }).min(min, `${what}: como mínimo ${min}`).max(max, `${what}: como mucho ${max}`);
+
+/** Colores del tema → variables del CSS base de Goblins. */
+const COLOR_VARIABLES = {
+  principal: '--moss',
+  principal_oscuro: '--moss-d',
+  fondo: '--bg',
+  texto: '--ink',
+  texto_suave: '--ink-soft',
+  panel: '--sage',
+  borde: '--sage-line',
+  acento: '--card',
+  boton: '--button-bg',
+  texto_boton: '--button-text',
+  exito: '--ok',
+  error: '--fail',
+} as const;
+
 const themeSchema = z
   .object({
     library: z
       .enum(CSS_LIBRARIES, { message: `«library» debe ser una de: ${CSS_LIBRARIES.join(', ')}` })
       .default('ninguna'),
     cssBase: z.boolean({ message: '«cssBase» debe ser true (con el CSS de Goblins) o false (sin él)' }).default(true),
+    // Apariencia sin escribir CSS (el editor visual del panel escribe esto).
+    colores: z
+      .object(Object.fromEntries(Object.keys(COLOR_VARIABLES).map((key) => [key, cssColor.optional()])) as Record<keyof typeof COLOR_VARIABLES, z.ZodOptional<typeof cssColor>>)
+      .strict()
+      .optional(),
+    tipografia: z
+      .object({ texto: themeFont.optional(), titulos: themeFont.optional(), tamano: px(12, 24, 'tipografia.tamano').optional() })
+      .strict()
+      .optional(),
+    formas: z
+      .object({ radio: px(0, 60, 'formas.radio').optional(), radio_pequeno: px(0, 40, 'formas.radio_pequeno').optional(), sombras: z.boolean().optional() })
+      .strict()
+      .optional(),
+    fondo_decorado: z.boolean({ message: '«fondo_decorado» debe ser true o false' }).optional(),
+    movil: z
+      .object({ tamano: px(12, 24, 'movil.tamano').optional(), radio: px(0, 60, 'movil.radio').optional() })
+      .strict()
+      .optional(),
   })
   .passthrough();
+
+type ThemeConfig = z.infer<typeof themeSchema>;
+
+function fontStack(value: string): string {
+  return THEME_FONTS[value] ?? `'${value}', ui-sans-serif, system-ui, sans-serif`;
+}
+
+/**
+ * CSS de la apariencia de theme.json: variables del CSS base y unos pocos ajustes. Va antes del
+ * CSS propio, que puede sobrescribirlo. Vacío si no hay nada que cambiar.
+ */
+export function appearanceCss(theme: Pick<ThemeConfig, 'colores' | 'tipografia' | 'formas' | 'fondo_decorado' | 'movil'>): string {
+  const vars: string[] = [];
+  for (const [key, variable] of Object.entries(COLOR_VARIABLES)) {
+    const value = theme.colores?.[key as keyof typeof COLOR_VARIABLES];
+    if (value) vars.push(`  ${variable}: ${value};`);
+  }
+  if (theme.colores?.principal) vars.push(`  --ring: color-mix(in srgb, ${theme.colores.principal} 28%, transparent);`);
+  if (theme.tipografia?.texto) vars.push(`  --font: ${fontStack(theme.tipografia.texto)};`);
+  if (theme.tipografia?.titulos) vars.push(`  --font-head: ${fontStack(theme.tipografia.titulos)};`);
+  if (theme.formas?.radio !== undefined) vars.push(`  --radius: ${theme.formas.radio}px;`);
+  if (theme.formas?.radio_pequeno !== undefined) vars.push(`  --radius-sm: ${theme.formas.radio_pequeno}px;`);
+  if (theme.formas?.sombras === false) vars.push('  --shadow: none;');
+  const blocks: string[] = [];
+  if (vars.length) blocks.push(`:root {\n${vars.join('\n')}\n}`);
+  const body: string[] = [];
+  if (theme.tipografia?.tamano) body.push(`  font-size: ${theme.tipografia.tamano}px;`);
+  if (theme.fondo_decorado === false) body.push('  background-image: none;');
+  if (body.length) blocks.push(`body {\n${body.join('\n')}\n}`);
+  if (theme.formas?.sombras === false) blocks.push('.card, .sidebar, .stat-card {\n  box-shadow: none;\n}');
+  const mobile: string[] = [];
+  if (theme.movil?.radio !== undefined) mobile.push(`  :root {\n    --radius: ${theme.movil.radio}px;\n  }`);
+  if (theme.movil?.tamano) mobile.push(`  body {\n    font-size: ${theme.movil.tamano}px;\n  }`);
+  if (mobile.length) blocks.push(`@media (max-width: 900px) {\n${mobile.join('\n')}\n}`);
+  return blocks.length ? `/* config/theme.json (apariencia) */\n${blocks.join('\n\n')}` : '';
+}
 
 export interface CompileProblem {
   file: string;
@@ -115,9 +210,11 @@ function lineOf(text: string, index: number): number {
 interface Theme {
   library: CssLibrary;
   baseCss: boolean;
+  /** CSS de la apariencia (colores, tipografías, formas, móvil). */
+  appearance: string;
 }
 
-const DEFAULT_THEME: Theme = { library: 'ninguna', baseCss: true };
+const DEFAULT_THEME: Theme = { library: 'ninguna', baseCss: true, appearance: '' };
 
 function checkTheme(files: Map<string, string>, problems: CompileProblem[]): Theme {
   const raw = files.get('config/theme.json');
@@ -133,10 +230,13 @@ function checkTheme(files: Map<string, string>, problems: CompileProblem[]): The
   }
   const parsed = themeSchema.safeParse(data);
   if (!parsed.success) {
-    for (const issue of parsed.error.issues) problems.push({ file: 'config/theme.json', message: issue.message });
+    for (const issue of parsed.error.issues) {
+      const where = issue.path.length ? `${issue.path.join('.')}: ` : '';
+      problems.push({ file: 'config/theme.json', message: issue.code === 'unrecognized_keys' ? `${where}clave desconocida (${issue.keys.join(', ')})` : `${where}${issue.message}` });
+    }
     return DEFAULT_THEME;
   }
-  return { library: parsed.data.library, baseCss: parsed.data.cssBase };
+  return { library: parsed.data.library, baseCss: parsed.data.cssBase, appearance: appearanceCss(parsed.data) };
 }
 
 function checkOtherJson(files: SourceFile[], problems: CompileProblem[]): void {
@@ -453,7 +553,7 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   const problems: CompileProblem[] = [];
   const files = new Map(sources.map((file) => [file.path, file.content]));
 
-  const { library, baseCss } = checkTheme(files, problems);
+  const { library, baseCss, appearance } = checkTheme(files, problems);
   checkOtherJson(sources, problems);
   const scssCss = await compileScss(files, problems);
   const plainCss = ordered(
@@ -462,7 +562,7 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   )
     .map((file) => `/* ${file.path} */\n${file.content}`)
     .join('\n\n');
-  const css = [scssCss && `/* styles/main.scss */\n${scssCss}`, plainCss].filter(Boolean).join('\n\n');
+  const css = [appearance, scssCss && `/* styles/main.scss */\n${scssCss}`, plainCss].filter(Boolean).join('\n\n');
   const scripts = checkScripts(sources, problems);
   const zones = collectZones(files, problems);
   const pageFiles = new Map<string, string>();

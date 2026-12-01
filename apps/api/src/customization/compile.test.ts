@@ -193,3 +193,33 @@ test('compilar: "cssBase" en theme.json quita o deja el CSS base de Goblins', as
   const bad = await compileCustomization([{ path: 'config/theme.json', content: '{ "cssBase": "no" }' }]);
   assert.ok(!bad.ok && /cssBase/.test(bad.problems[0]!.message));
 });
+
+test('compilar: la apariencia de theme.json se convierte en variables del CSS base', async () => {
+  const result = await compileCustomization([
+    {
+      path: 'config/theme.json',
+      content: JSON.stringify({
+        colores: { principal: '#8a2be2', fondo: 'rgb(20, 20, 30)', texto: 'white' },
+        tipografia: { texto: 'sistema', titulos: 'Cinzel', tamano: 17 },
+        formas: { radio: 8, sombras: false },
+        fondo_decorado: false,
+        movil: { tamano: 15 },
+      }),
+    },
+    { path: 'styles/custom.css', content: '.mio{}' },
+  ]);
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.problems));
+  assert.match(result.css, /--moss: #8a2be2;/);
+  assert.match(result.css, /--bg: rgb\(20, 20, 30\);/);
+  assert.match(result.css, /--font-head: 'Cinzel'/);
+  assert.match(result.css, /background-image: none;/);
+  assert.match(result.css, /@media \(max-width: 900px\)/);
+  assert.ok(result.css.indexOf('--moss') < result.css.indexOf('.mio{}'), 'tu CSS va después y gana');
+
+  for (const bad of [{ colores: { principal: 'red; } body { x' } }, { tipografia: { texto: 'a{b}' } }, { colores: { inventado: '#fff' } }, { formas: { radio: 500 } }]) {
+    const r = await compileCustomization([{ path: 'config/theme.json', content: JSON.stringify(bad) }]);
+    assert.ok(!r.ok && r.problems[0]!.file === 'config/theme.json', JSON.stringify(bad));
+  }
+  const nothing = await compileCustomization([{ path: 'config/theme.json', content: '{ "library": "ninguna" }' }]);
+  assert.ok(nothing.ok && !nothing.css.includes('apariencia'));
+});

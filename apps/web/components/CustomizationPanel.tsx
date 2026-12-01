@@ -20,6 +20,7 @@ const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
   loading: () => <p className="notice">Cargando el editor…</p>,
 });
 import { VariablesPanel } from './customization/VariablesPanel';
+import { AppearanceEditor } from './customization/AppearanceEditor';
 import { useAdminTools } from './CommunityShell';
 
 const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
@@ -142,6 +143,8 @@ export function CustomizationPanel() {
   const [showHistory, setShowHistory] = useState(false);
   const [autosave, setAutosave] = useState(false);
   const [showVariables, setShowVariables] = useState(false);
+  /** config/theme.json se abre en el editor visual (se puede pasar a código). */
+  const [themeVisual, setThemeVisual] = useState(true);
   /** En pantallas estrechas el explorador se pliega; se abre solo mientras no hay archivo abierto. */
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [explorerTab, setExplorerTab] = useState<ExplorerFolder>('templates');
@@ -190,7 +193,7 @@ export function CustomizationPanel() {
 
   /** Cambia de entorno: cierra las pestañas (avisando si hay cambios sin guardar) y carga sus archivos. */
   async function switchEnvironment(id: string) {
-    if (tabs.some(isDirty) && !window.confirm('Hay archivos con cambios sin guardar; se perderán al cambiar de entorno. ¿Seguir?')) return;
+    if (tabs.some(isDirty) && !window.confirm('Hay archivos con cambios sin guardar; se perderán al cambiar de tema. ¿Seguir?')) return;
     storeEnvironment(id);
     setTabs([]);
     setActiveId(undefined);
@@ -199,7 +202,7 @@ export function CustomizationPanel() {
 
   async function createEnvironment() {
     if (!listing) return;
-    const name = window.prompt(`Nombre del entorno nuevo (será una copia de «${listing.environment.name}»), por ejemplo «Navidad»:`);
+    const name = window.prompt(`Nombre del tema nuevo (será una copia de «${listing.environment.name}»), por ejemplo «Navidad» u «Oscuro»:`);
     if (!name?.trim()) return;
     const result = await api<{ environment: CustomizationEnvironment }>('/customization/environments', {
       method: 'POST',
@@ -208,12 +211,12 @@ export function CustomizationPanel() {
     if (!result.ok) return setError(result.message);
     await loadEnvironments();
     await switchEnvironment(result.data.environment.id);
-    flash(`Entorno «${result.data.environment.name}» creado: lo que cambies aquí no toca a los demás.`);
+    flash(`Tema «${result.data.environment.name}» creado: lo que cambies aquí no toca a los demás.`);
   }
 
   async function renameEnvironment() {
     if (!listing) return;
-    const name = window.prompt('Nuevo nombre del entorno:', listing.environment.name);
+    const name = window.prompt('Nuevo nombre del tema:', listing.environment.name);
     if (!name?.trim() || name.trim() === listing.environment.name) return;
     const result = await api(`/customization/environments/${listing.environment.id}`, { method: 'PATCH', body: { name: name.trim() } });
     if (!result.ok) return setError(result.message);
@@ -223,7 +226,7 @@ export function CustomizationPanel() {
 
   async function deleteEnvironment() {
     if (!listing || listing.environment.isMain) return;
-    if (!window.confirm(`¿Borrar el entorno «${listing.environment.name}» con todos sus archivos e historial? Lo que ya esté publicado no cambia. No se puede deshacer.`)) return;
+    if (!window.confirm(`¿Borrar el tema «${listing.environment.name}» con todos sus archivos e historial? Lo que ya esté publicado no cambia. No se puede deshacer.`)) return;
     const result = await api(`/customization/environments/${listing.environment.id}`, { method: 'DELETE' });
     if (!result.ok) return setError(result.message);
     storeEnvironment(null);
@@ -405,7 +408,8 @@ export function CustomizationPanel() {
     const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `personalizacion-${window.location.hostname.split('.')[0]}-${new Date().toISOString().slice(0, 10)}.json`;
+    const theme = (listing?.environment.name ?? 'tema').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tema';
+    link.download = `tema-${theme}-${window.location.hostname.split('.')[0]}-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
   }
@@ -455,7 +459,7 @@ export function CustomizationPanel() {
       </p>
       <div className="environment-bar">
         <label>
-          Entorno{' '}
+          Tema{' '}
           <select value={listing.environment.id} onChange={(e) => void switchEnvironment(e.target.value)}>
             {(environments.length ? environments : [listing.environment]).map((environment) => (
               <option key={environment.id} value={environment.id}>
@@ -466,18 +470,18 @@ export function CustomizationPanel() {
           </select>
         </label>
         <button type="button" className="secondary small" onClick={() => void createEnvironment()}>
-          Copiar a un entorno nuevo…
+          Duplicar como tema nuevo…
         </button>
         <button type="button" className="link-button small-text" onClick={() => void renameEnvironment()}>
           Renombrar
         </button>
         {!listing.environment.isMain && (
           <button type="button" className="link-button small-text" onClick={() => void deleteEnvironment()}>
-            Borrar entorno
+            Borrar tema
           </button>
         )}
         <span className="muted small-text">
-          Cada entorno es una copia completa: prueba cosas sin tocar el foro y publica el que quieras.
+          Cada tema es una copia completa (plantillas, estilos, scripts y apariencia): prueba sin tocar el foro y publica el que quieras.
         </span>
       </div>
       <PublishBar
@@ -491,10 +495,10 @@ export function CustomizationPanel() {
           <>
             <div className="row-actions">
               <button type="button" className="secondary small" onClick={() => void exportAll()}>
-                Exportar todo
+                Exportar este tema
               </button>
               <button type="button" className="secondary small" onClick={() => importInput.current?.click()}>
-                Importar…
+                Importar a este tema…
               </button>
               <label className="inline-check">
                 <input type="checkbox" checked={autosave} onChange={(e) => toggleAutosave(e.target.checked)} /> Guardar automáticamente
@@ -569,8 +573,10 @@ export function CustomizationPanel() {
                   El botón «Variables» del editor las explica y las inserta; ahí también creas tus variables propias.
                 </li>
                 <li>
-                  <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
-                  bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna). Con{' '}
+                  <code>config/theme.json</code> es la <strong>apariencia del tema</strong>: se abre en un editor visual
+                  (colores, tipografías, redondeos, sombras, fondo y ajustes para móvil) y con «Código» ves el JSON. También
+                  elige la librería CSS (tailwind, bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre
+                  o ninguna). Con{' '}
                   <code>{'"cssBase": false'}</code> las páginas del foro dejan de llevar el CSS de Goblins y todo el aspecto es
                   tuyo (Administración lo conserva). Con <code>true</code> (lo normal) sigue puesto y tu CSS cambia solo lo que
                   quieras; «Más» › «Ver el CSS base» enseña qué clases usa.
@@ -693,6 +699,11 @@ export function CustomizationPanel() {
                   {active.file.updatedByName ? ` · ${active.file.updatedByName}` : ''}
                 </span>
                 <span className="toolbar-actions">
+                  {active.file.path === 'config/theme.json' && !showHistory && (
+                    <button type="button" className="secondary small" onClick={() => setThemeVisual(!themeVisual)}>
+                      {themeVisual ? 'Código' : 'Editor visual'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={showVariables ? 'small' : 'secondary small'}
@@ -735,6 +746,13 @@ export function CustomizationPanel() {
                     void reload();
                   }}
                   onError={setError}
+                />
+              ) : active.file.path === 'config/theme.json' && themeVisual ? (
+                <AppearanceEditor
+                  value={active.draft}
+                  onChange={(content) =>
+                    setTabs((current) => current.map((t) => (t.file.id === active.file.id ? { ...t, draft: content } : t)))
+                  }
                 />
               ) : (
                 <div className={showVariables ? 'editor-with-variables' : undefined}>
@@ -909,7 +927,7 @@ function PublishBar({
     const replaces = current
       ? `\n\nSustituye a lo que hay publicado ahora${current.environmentName ? ` (desde «${current.environmentName}»` : ' ('}, ${formatDate(current.createdAt)}). Podrás volver a ello desde «Publicaciones».`
       : '';
-    if (!window.confirm(`¿Publicar el entorno «${environment.name}»? Todas las páginas del foro pasarán a usarlo.${replaces}`)) return;
+    if (!window.confirm(`¿Publicar el tema «${environment.name}»? Todas las páginas del foro pasarán a usarlo.${replaces}`)) return;
     setBusy('publish');
     setStatus(undefined);
     const result = await api<BuildResponse>(`/customization/publish?entorno=${environment.id}`, { method: 'POST' });

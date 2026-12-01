@@ -2674,3 +2674,101 @@ button.usercard-button:active:not(:disabled) {
   padding: 0 6px;
   font-weight: 600;
 }
+
+/* ---------- Personalización: editor visual del tema ---------- */
+
+.appearance-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.appearance-group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+}
+
+.appearance-group legend {
+  padding: 0 6px;
+  font-weight: 700;
+  color: var(--moss-d);
+}
+
+.appearance-group label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.appearance-group input[type='number'] {
+  width: 90px;
+}
+
+.appearance-colors {
+  display: grid;
+  gap: 8px;
+}
+
+.appearance-color {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.appearance-color input[type='color'] {
+  width: 40px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--sage-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.appearance-color > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.appearance-color-text {
+  padding: 3px 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+
+.appearance-sample {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 16px;
+  border: 2px solid;
+}
+
+.appearance-sample p {
+  margin: 0;
+}
+
+.appearance-sample-button {
+  padding: 6px 14px;
+  font-weight: 600;
+}
+
+.appearance-group label.inline-check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.appearance-group input[type='checkbox'] {
+  flex: none;
+  width: auto;
+  margin-top: 4px;
+}

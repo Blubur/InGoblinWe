@@ -512,7 +512,7 @@ export function CommunityCustomization({
   return (
     <div className="preview-banner" role="status">
       <strong>Vista previa</strong>
-      {environmentName ? <> de «{environmentName}»</> : ' de la personalización'} sin publicar
+      {environmentName ? <> del tema «{environmentName}»</> : ' de la personalización'} sin publicar
       {asMember ? (
         <span title="Las plantillas ven usuario.es_admin = falso y el menú no lleva Administración. Los foros y temas que ves siguen siendo los tuyos.">
           {' '}
