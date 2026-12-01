@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
@@ -48,6 +48,12 @@ export class ExtensionsController {
   async update(@Req() req: AuthRequest, @Param('key') key: string, @Body() body: unknown) {
     const viewer = requireViewer(req);
     return { extension: await this.service.update(viewer, parse(keySchema, key), parse(updateSchema, body)) };
+  }
+
+  /** Guarda los archivos editados en el panel (el paquete completo; el id no cambia). */
+  @Put(':key')
+  async saveFiles(@Req() req: AuthRequest, @Param('key') key: string, @Body() body: unknown) {
+    return this.service.saveFiles(requireViewer(req), parse(keySchema, key), body);
   }
 
   @Delete(':key')

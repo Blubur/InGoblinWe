@@ -206,6 +206,33 @@ export class ExtensionsService {
     return { extension: view(result.extension), updated: false, disabledForReview: [] };
   }
 
+  /**
+   * Guarda los archivos editados en el panel (el paquete completo) de una extensión instalada. El
+   * id del manifiesto no puede cambiar. Como al actualizar: se conservan los ajustes que sigan
+   * valiendo, y si ahora pide permisos nuevos se desactiva hasta que alguien la revise.
+   */
+  async saveFiles(viewer: Viewer, key: string, input: unknown): Promise<{ extension: ExtensionView; disabledForReview: string[] }> {
+    await this.requireManager(viewer);
+    const current = await this.requireExtension(viewer, key);
+    const { manifest, files } = this.parse(input);
+    if (manifest.id !== key) {
+      packageProblems([`manifest.json id: debe seguir siendo «${key}» (para otro id, exporta e instala como extensión nueva)`]);
+    }
+    const added = newPermissions(manifestOf(current).permisos, manifest.permisos);
+    const replaced = await replaceCommunityExtension(this.pool, viewer.communityId, {
+      key,
+      name: manifest.nombre,
+      version: manifest.version,
+      manifest: manifest as unknown as Record<string, unknown>,
+      files,
+      userId: viewer.userId,
+      settings: mergeSettings(manifest.ajustes, current.settings),
+      enabled: current.enabled && added.length === 0,
+    });
+    if (!replaced) throw new NotFoundException('Esa extensión no está instalada');
+    return { extension: view(replaced), disabledForReview: current.enabled ? added : [] };
+  }
+
   /** Activar o desactivar y cambiar ajustes (cada valor validado contra el manifiesto). */
   async update(viewer: Viewer, key: string, changes: { enabled?: boolean; settings?: Record<string, unknown> }): Promise<ExtensionView> {
     await this.requireManager(viewer);

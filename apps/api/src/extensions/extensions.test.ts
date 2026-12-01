@@ -172,6 +172,18 @@ test('extensiones: instalar, activar, configurar, actualizar y desinstalar', asy
   await service.update(admin, 'saludo', { enabled: true });
   assert.match((await service.active(member))[0]!.css, /\.x\{\}/);
 
+  // Editar en el panel: el id no puede cambiar; se conservan los ajustes.
+  await assert.rejects(service.saveFiles(admin, 'saludo', pkg(manifest({ id: 'otro', zonas: [{ nombre: 'otro' }] }))), BadRequestException);
+  const edited = await service.saveFiles(
+    admin,
+    'saludo',
+    pkg(manifest({ version: '1.1.1', permisos: ['pagina.zonas', 'pagina.estilos'] }), [{ path: 'styles/a.css', content: '.y{}' }]),
+  );
+  assert.equal(edited.extension.version, '1.1.1');
+  assert.equal(edited.extension.enabled, true);
+  assert.deepEqual(edited.disabledForReview, []);
+  assert.deepEqual(edited.extension.settings, { mensaje: 'Buenas' });
+
   // Exportar devuelve el paquete tal cual.
   const exported = await service.exportPackage(admin, 'saludo');
   assert.equal(exported.format, 'goblins-extension');

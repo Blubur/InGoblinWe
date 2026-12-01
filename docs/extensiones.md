@@ -7,6 +7,16 @@ botón que hace algo, estilos para una sección… Se instala desde **Administra
 Sus scripts corren en un **iframe aislado** (sin acceso a la página, a las cookies ni a la API con tu
 sesión) y solo pueden hacer lo que piden sus **permisos**. Nunca hay código de servidor.
 
+## Escribirlas desde el panel
+
+- **Nueva extensión** crea una vacía (con un script que pinta «¡La extensión funciona!» en su zona)
+  y la abre en el editor.
+- **Editar archivos** en cualquier extensión instalada abre sus archivos con el mismo editor de código
+  que la personalización: crear, renombrar y quitar archivos, y **Guardar** (o Ctrl+S).
+- Al guardar se comprueba el paquete entero. El `id` no se puede cambiar. Como al actualizar: se
+  conservan los ajustes y, si ahora pide permisos nuevos, se desactiva hasta que la vuelvas a activar.
+- Si está activa, los cambios se ven al recargar una página del foro.
+
 ## El paquete
 
 Un archivo `.json` como este (es lo que descarga «Exportar»):

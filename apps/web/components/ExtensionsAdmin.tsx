@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { lucideName } from '../lib/icons';
+import { ExtensionEditor } from './ExtensionEditor';
 import { Icon } from './Icon';
 
 interface Listing {
@@ -103,6 +104,32 @@ styles/ (CSS, con el permiso pagina.estilos) y html/ (trozos de HTML en goblins.
       { path: 'html/tarjeta.html', content: card },
       { path: 'styles/saludo.css', content: css },
       { path: 'README.md', content: readme },
+    ],
+  };
+}
+
+/** Extensión vacía para empezar a escribir una desde el panel. */
+function blankPackage(key: string, name: string): ExtensionPackage {
+  const manifest = {
+    id: key,
+    nombre: name,
+    version: '0.1.0',
+    descripcion: '',
+    autor: '',
+    permisos: ['pagina.zonas'],
+    ajustes: [],
+    zonas: [{ nombre: key, descripcion: 'Donde se pinta' }],
+  };
+  const script = `// Corre aislado: la API está en window.goblins (mira docs/extensiones.md).
+// Pon <div data-goblins-zona="${key}"></div> en una plantilla y publica para ver esto.
+goblins.zona('${key}', '<p>¡La extensión funciona!</p>');
+`;
+  return {
+    format: 'goblins-extension',
+    version: 1,
+    files: [
+      { path: 'manifest.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
+      { path: 'scripts/main.js', content: script },
     ],
   };
 }
@@ -217,11 +244,13 @@ function ExtensionCard({
   catalog,
   onChanged,
   onError,
+  onEdit,
 }: {
   extension: InstalledExtension;
   catalog: Record<string, string>;
   onChanged: () => Promise<void>;
   onError: (message: string | undefined) => void;
+  onEdit: () => void;
 }) {
   const { manifest } = extension;
   const [draft, setDraft] = useState(extension.settings);
@@ -353,6 +382,9 @@ function ExtensionCard({
             ` · cambiada ${formatDate(extension.updatedAt)}${extension.updatedByName ? ` por ${extension.updatedByName}` : ''}`}
         </span>
         <span>
+          <button type="button" className="secondary small" onClick={onEdit}>
+            Editar archivos
+          </button>{' '}
           <button type="button" className="secondary small" onClick={() => void exportIt()}>
             Exportar
           </button>{' '}
@@ -377,6 +409,7 @@ export function ExtensionsAdmin() {
   const [pending, setPending] = useState<{ pkg: unknown; check: ExtensionPackageCheck; fileName: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState<string | undefined>();
 
   async function load() {
     const result = await api<Listing>('/extensions');
@@ -432,7 +465,31 @@ export function ExtensionsAdmin() {
     await load();
   }
 
+  /** Nueva extensión vacía: se instala (desactivada) y se abre en el editor. */
+  async function createBlank() {
+    const name = window.prompt('Nombre de la extensión nueva', 'Mi extensión')?.trim();
+    if (!name) return;
+    const suggested =
+      name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^[^a-z]+|_+$/g, '')
+        .slice(0, 40) || 'mi_extension';
+    const key = window.prompt('Identificador (minúsculas, números y _; no se puede cambiar después)', suggested)?.trim();
+    if (!key) return;
+    if (!/^[a-z][a-z0-9_]{1,39}$/.test(key)) return setError('Identificador no válido: minúsculas, números y _, de 2 a 40, empezando por letra');
+    setError(undefined);
+    setNotice(undefined);
+    const result = await api<{ extension: InstalledExtension }>('/extensions', { method: 'POST', body: blankPackage(key, name.slice(0, 80)) });
+    if (!result.ok) return setError(result.message);
+    await load();
+    setEditing(key);
+  }
+
   const catalog = listing?.permissions ?? {};
+  const editingExtension = listing?.extensions.find((extension) => extension.key === editing);
   const check = pending?.check;
 
   return (
@@ -450,6 +507,9 @@ export function ExtensionsAdmin() {
           Instalar desde archivo…
         </button>
         <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => void chooseFile(e)} />
+        <button type="button" className="secondary" onClick={() => void createBlank()}>
+          Nueva extensión
+        </button>
         <button type="button" className="secondary" onClick={() => download('extension-saludo-1.0.0.json', examplePackage())}>
           Descargar una extensión de ejemplo
         </button>
@@ -502,12 +562,34 @@ export function ExtensionsAdmin() {
         </section>
       )}
 
+      {editingExtension && (
+        <ExtensionEditor
+          key={editingExtension.key}
+          extension={editingExtension}
+          onClose={() => setEditing(undefined)}
+          onSaved={async (message) => {
+            setNotice(message);
+            await load();
+          }}
+        />
+      )}
+
       {!listing && !error && <p className="notice">Cargando…</p>}
       {listing?.extensions.length === 0 && !check && (
         <p className="notice">Todavía no hay extensiones. Prueba con la de ejemplo para ver cómo funcionan.</p>
       )}
       {listing?.extensions.map((extension) => (
-        <ExtensionCard key={extension.key} extension={extension} catalog={catalog} onChanged={load} onError={setError} />
+        <ExtensionCard
+          key={extension.key}
+          extension={extension}
+          catalog={catalog}
+          onChanged={load}
+          onError={setError}
+          onEdit={() => {
+            setEditing(extension.key);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
       ))}
     </>
   );
