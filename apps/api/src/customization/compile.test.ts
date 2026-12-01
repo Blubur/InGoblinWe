@@ -184,3 +184,12 @@ test('compilar: componentes y layouts viajan con las zonas y se comprueban', asy
   const badName = await compileCustomization([{ path: 'templates/componentes/Mayus.html', content: 'x' }]);
   assert.ok(!badName.ok && /minúsculas/.test(badName.problems[0]!.message));
 });
+
+test('compilar: "cssBase" en theme.json quita o deja el CSS base de Goblins', async () => {
+  const normal = await compileCustomization([]);
+  assert.ok(normal.ok && normal.baseCss === true);
+  const off = await compileCustomization([{ path: 'config/theme.json', content: '{ "library": "ninguna", "cssBase": false }' }]);
+  assert.ok(off.ok && off.baseCss === false);
+  const bad = await compileCustomization([{ path: 'config/theme.json', content: '{ "cssBase": "no" }' }]);
+  assert.ok(!bad.ok && /cssBase/.test(bad.problems[0]!.message));
+});

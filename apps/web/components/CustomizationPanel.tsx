@@ -184,6 +184,22 @@ export function CustomizationPanel() {
     setActiveId(result.data.file.id);
   }
 
+  /** Copia el CSS base de Goblins a styles/base.css, para partir de él (sobre todo con "cssBase": false). */
+  async function copyBaseCss() {
+    if (listing?.files.some((file) => file.path === 'styles/base.css')) {
+      return setError('Ya existe styles/base.css: bórralo o cámbiale el nombre antes de copiar el CSS base otra vez.');
+    }
+    const response = await fetch('/goblins-base.css').catch(() => null);
+    if (!response?.ok) return setError('No se pudo leer el CSS base de Goblins.');
+    const content = `/* Copia del CSS base de Goblins (${new Date().toLocaleDateString('es-ES')}). Edítalo a tu gusto; para que no se\n   apliquen los dos, pon "cssBase": false en config/theme.json. */\n\n${await response.text()}`;
+    const result = await api<{ file: CustomizationFile }>('/customization/files', { method: 'POST', body: { path: 'styles/base.css', content } });
+    if (!result.ok) return setError(result.message);
+    await reload();
+    setTabs((current) => [...current, { file: result.data.file, draft: result.data.file.content }]);
+    setActiveId(result.data.file.id);
+    flash('CSS base copiado en styles/base.css');
+  }
+
   async function moveFile(summary: CustomizationFileSummary) {
     const path = window.prompt('Nueva ruta (puedes cambiar el nombre o la carpeta):', summary.path);
     if (!path || path === summary.path) return;
@@ -295,6 +311,14 @@ export function CustomizationPanel() {
                 <input type="checkbox" checked={autosave} onChange={(e) => toggleAutosave(e.target.checked)} /> Guardar automáticamente
               </label>
             </div>
+            <div className="row-actions">
+              <a href="/goblins-base.css" target="_blank" rel="noopener" className="button-link secondary small">
+                Ver el CSS base
+              </a>
+              <button type="button" className="secondary small" onClick={() => void copyBaseCss()}>
+                Copiar el CSS base a styles/base.css
+              </button>
+            </div>
             <p className="muted small-text">
               {listing.usage.files}/{listing.limits.maxFiles} archivos · {Math.round(listing.usage.chars / 1000)} de{' '}
               {listing.limits.maxTotalChars / 1000} mil caracteres
@@ -346,7 +370,10 @@ export function CustomizationPanel() {
                 </li>
                 <li>
                   <code>config/theme.json</code>: <code>{'{ "library": "bulma" }'}</code> carga una librería CSS (tailwind,
-                  bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna).
+                  bootstrap, bulma, foundation, uikit, pure, milligram, skeleton, pico, spectre o ninguna). Con{' '}
+                  <code>{'"cssBase": false'}</code> las páginas del foro dejan de llevar el CSS de Goblins y todo el aspecto es
+                  tuyo (Administración lo conserva). Con <code>true</code> (lo normal) sigue puesto y tu CSS cambia solo lo que
+                  quieras; «Más» › «Ver el CSS base» enseña qué clases usa.
                 </li>
               </ul>
             </details>

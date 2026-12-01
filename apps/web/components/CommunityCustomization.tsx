@@ -22,6 +22,14 @@ export function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
+const BASE_ID = 'goblins-css-base';
+
+/** Activa o desactiva el CSS base de Goblins (el <link> del layout). */
+function setBaseCss(on: boolean) {
+  const link = document.getElementById(BASE_ID) as HTMLLinkElement | null;
+  if (link && link.disabled === on) link.disabled = !on;
+}
+
 function removeNode(id: string) {
   document.getElementById(id)?.remove();
 }
@@ -381,6 +389,7 @@ export function TemplatePage({
 interface PublicSite {
   css: string;
   library: string;
+  baseCss: boolean;
   zones: Record<string, string>;
   variables: Record<string, string | number | boolean>;
 }
@@ -409,6 +418,7 @@ export function PublicTemplates({ communityName, children }: { communityName: st
     if (!site) return;
     applyLibrary(site.library);
     applyCss(site.css);
+    setBaseCss(site.baseCss !== false);
     // Tailwind es un archivo de Goblins (no de la comunidad): se puede cargar.
     if (site.library === 'tailwind' && !document.getElementById('goblins-tailwind')) {
       const tailwind = document.createElement('script');
@@ -416,6 +426,7 @@ export function PublicTemplates({ communityName, children }: { communityName: st
       tailwind.src = '/vendor/tailwind.js';
       document.head.append(tailwind);
     }
+    return () => setBaseCss(true);
   }, [site]);
 
   const data = useMemo(() => {
@@ -451,10 +462,12 @@ export function CommunityCustomization({ site, preview, problems }: SiteState) {
     if (inAdmin || !site) {
       removeNode(LIB_ID);
       removeNode(CSS_ID);
+      setBaseCss(true);
       return;
     }
     applyLibrary(site.library);
     applyCss(site.css);
+    setBaseCss(site.baseCss !== false);
   }, [site, inAdmin]);
 
   // JavaScript: una vez, fuera de /admin. Si ya se ejecutó y se entra en /admin, recarga limpia.

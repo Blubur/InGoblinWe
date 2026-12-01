@@ -268,6 +268,8 @@ export interface SiteCustomization {
   css: string;
   scripts: { path: string; code: string }[];
   library: string;
+  /** Si las páginas del foro llevan el CSS base de Goblins (config/theme.json → cssBase). */
+  baseCss: boolean;
   /** HTML de las zonas: header, footer, home, sidebar. */
   zones: Record<string, string>;
   /** Páginas propias: nombre → título. */

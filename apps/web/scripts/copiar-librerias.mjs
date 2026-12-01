@@ -41,5 +41,10 @@ for (const [name, library] of Object.entries(LIBRARIES)) {
   else writeFileSync(join(out, library.out), parts.map((path) => readFileSync(path, 'utf8')).join('\n'));
 }
 
+// El CSS base de Goblins (app/globals.css) se sirve como archivo aparte, /goblins-base.css, para que
+// una comunidad pueda quitarlo de sus páginas (config/theme.json → "cssBase": false). En `next dev`,
+// los cambios en globals.css se ven al reiniciar.
+copyFileSync(join(web, 'app', 'globals.css'), join(web, 'public', 'goblins-base.css'));
+
 if (missing.length) console.warn(`[librerías] No se encontraron: ${missing.join(', ')}`);
 else console.log(`[librerías] ${Object.keys(LIBRARIES).length} copiadas en public/vendor/`);

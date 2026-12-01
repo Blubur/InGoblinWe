@@ -6,7 +6,8 @@ import { PAGE_TEMPLATES } from './page-templates';
 /**
  * Compilación de la personalización de una comunidad (Fase 5, tanda 2). Trabaja solo con los
  * archivos que se le pasan (nunca con el disco del servidor) y no ejecuta nada:
- * - config/theme.json: se valida (librería CSS elegida).
+ * - config/theme.json: se valida (librería CSS elegida y "cssBase": false para quitar el CSS de
+ *   Goblins de las páginas del foro).
  * - styles/main.scss: se compila a CSS con Dart Sass; @use/@import solo encuentran archivos de
  *   styles/ de la propia comunidad.
  * - styles/**.css: se añaden detrás, por orden alfabético y custom.css al final.
@@ -63,6 +64,7 @@ const themeSchema = z
     library: z
       .enum(CSS_LIBRARIES, { message: `«library» debe ser una de: ${CSS_LIBRARIES.join(', ')}` })
       .default('ninguna'),
+    cssBase: z.boolean({ message: '«cssBase» debe ser true (con el CSS de Goblins) o false (sin él)' }).default(true),
   })
   .passthrough();
 
@@ -83,6 +85,8 @@ export type CompileResult =
       css: string;
       scripts: CompiledScript[];
       library: CssLibrary;
+      /** Si las páginas del foro llevan el CSS base de Goblins. */
+      baseCss: boolean;
       /** Zonas (header, footer, home, sidebar) y plantillas de página (portada, foro…). */
       zones: Record<string, string>;
       pages: Record<string, CompiledPage>;
@@ -108,9 +112,16 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, index).split('\n').length;
 }
 
-function checkTheme(files: Map<string, string>, problems: CompileProblem[]): CssLibrary {
+interface Theme {
+  library: CssLibrary;
+  baseCss: boolean;
+}
+
+const DEFAULT_THEME: Theme = { library: 'ninguna', baseCss: true };
+
+function checkTheme(files: Map<string, string>, problems: CompileProblem[]): Theme {
   const raw = files.get('config/theme.json');
-  if (raw === undefined || raw.trim() === '') return 'ninguna';
+  if (raw === undefined || raw.trim() === '') return DEFAULT_THEME;
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -118,14 +129,14 @@ function checkTheme(files: Map<string, string>, problems: CompileProblem[]): Css
     const message = error instanceof Error ? error.message : String(error);
     const position = /position (\d+)/.exec(message);
     problems.push({ file: 'config/theme.json', line: position ? lineOf(raw, Number(position[1])) : undefined, message: `JSON no válido: ${message}` });
-    return 'ninguna';
+    return DEFAULT_THEME;
   }
   const parsed = themeSchema.safeParse(data);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) problems.push({ file: 'config/theme.json', message: issue.message });
-    return 'ninguna';
+    return DEFAULT_THEME;
   }
-  return parsed.data.library;
+  return { library: parsed.data.library, baseCss: parsed.data.cssBase };
 }
 
 function checkOtherJson(files: SourceFile[], problems: CompileProblem[]): void {
@@ -442,7 +453,7 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   const problems: CompileProblem[] = [];
   const files = new Map(sources.map((file) => [file.path, file.content]));
 
-  const library = checkTheme(files, problems);
+  const { library, baseCss } = checkTheme(files, problems);
   checkOtherJson(sources, problems);
   const scssCss = await compileScss(files, problems);
   const plainCss = ordered(
@@ -470,5 +481,5 @@ export async function compileCustomization(sources: SourceFile[]): Promise<Compi
   if (pageChars > MAX_PAGES_CHARS) problems.push({ file: 'pages/', message: `Las páginas pasan de ${MAX_PAGES_CHARS} caracteres` });
 
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, css, scripts, library, zones, pages, variables };
+  return { ok: true, css, scripts, library, baseCss, zones, pages, variables };
 }

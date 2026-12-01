@@ -46,6 +46,7 @@ const PUBLIC_TEMPLATES: readonly string[] = ['login', 'registro'];
 export interface PublicSiteCustomization {
   css: string;
   library: string;
+  baseCss: boolean;
   zones: Record<string, string>;
   variables: Record<string, string | number | boolean>;
 }
@@ -56,6 +57,8 @@ export interface SiteCustomization {
   css: string;
   scripts: CompiledScript[];
   library: CssLibrary | string;
+  /** Si las páginas del foro llevan el CSS base de Goblins (config/theme.json → cssBase). */
+  baseCss: boolean;
   /** HTML de las zonas (header, footer, home, sidebar). */
   zones: Record<string, string>;
   /** Páginas propias: nombre → título (el contenido, con GET /customization/page). */
@@ -367,6 +370,7 @@ export class CustomizationService {
         css: result.css,
         scripts: result.scripts,
         library: result.library,
+        baseCss: result.baseCss,
         zones: result.zones,
         pages: titlesOf(result.pages),
         variables: result.variables,
@@ -384,6 +388,7 @@ export class CustomizationService {
       css: result.css,
       js: JSON.stringify(result.scripts),
       library: result.library,
+      baseCss: result.baseCss,
       zones: result.zones,
       pages: result.pages,
       variables: result.variables,
@@ -396,6 +401,7 @@ export class CustomizationService {
         css: publication.css,
         scripts: result.scripts,
         library: publication.library,
+        baseCss: publication.baseCss,
         zones: publication.zones,
         pages: publication.pageTitles,
         variables: publication.variables,
@@ -413,6 +419,7 @@ export class CustomizationService {
       css: publication.css,
       scripts: parseScripts(publication.js),
       library: publication.library,
+      baseCss: publication.baseCss,
       zones: publication.zones,
       pages: publication.pageTitles,
       variables: publication.variables,
@@ -431,7 +438,7 @@ export class CustomizationService {
     const zones = Object.fromEntries(
       Object.entries(publication.zones).filter(([name]) => PUBLIC_TEMPLATES.includes(name) || /^(componentes|layouts)\//.test(name)),
     );
-    return { css: publication.css, library: publication.library, zones, variables: publication.variables };
+    return { css: publication.css, library: publication.library, baseCss: publication.baseCss, zones, variables: publication.variables };
   }
 
   /**

@@ -18,3 +18,4 @@ Thumbs.db
 !.vscode/settings.json
 !.vscode/extensions.json
 apps/web/public/vendor/
+apps/web/public/goblins-base.css

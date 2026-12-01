@@ -37,7 +37,8 @@ $radio: 12px;
   {
     path: 'config/theme.json',
     content: `{
-  "library": "ninguna"
+  "library": "ninguna",
+  "cssBase": true
 }
 `,
   },
