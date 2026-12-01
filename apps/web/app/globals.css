@@ -864,17 +864,20 @@ main.auth {
 }
 
 .forum-row > div:first-child > a:first-child,
-.forum-row > div:first-child > span:first-child {
+.forum-row > div:first-child > span:first-child,
+.forum-row .topic-title {
   font-family: var(--font-head);
   font-size: 1.15rem;
   font-weight: 700;
 }
 
-.forum-row > div:first-child > a:first-child {
+.forum-row > div:first-child > a:first-child,
+.forum-row .topic-title {
   text-decoration: none;
 }
 
-.forum-row > div:first-child > a:first-child:hover {
+.forum-row > div:first-child > a:first-child:hover,
+.forum-row .topic-title:hover {
   text-decoration: underline;
 }
 
