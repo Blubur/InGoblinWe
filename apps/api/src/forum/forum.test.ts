@@ -453,12 +453,12 @@ test('grupos: un administrador gestiona grupos y miembros; los errores son 404 o
   const admin = s.as('admin');
   const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
   await assert.rejects(s.access.createGroup(admin, { name: 'moderadores' }), (e) => e instanceof ConflictException);
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   const { members } = (await s.access.listMembers(admin, group.id)) as { members: { userId: string }[] };
   assert.deepEqual(members.map((m) => m.userId), [s.memberId]);
   // Una persona que no es de la comunidad, o un grupo inexistente, dan 404.
-  await assert.rejects(s.access.addMember(admin, group.id, randomUUID()), NOT_FOUND);
-  await assert.rejects(s.access.addMember(admin, randomUUID(), s.memberId), NOT_FOUND);
+  await assert.rejects(s.access.addMember(admin, group.id, randomUUID(), {}), NOT_FOUND);
+  await assert.rejects(s.access.addMember(admin, randomUUID(), s.memberId, {}), NOT_FOUND);
   await assert.rejects(s.access.removeMember(admin, group.id, s.otherId), NOT_FOUND);
   await s.access.removeMember(admin, group.id, s.memberId);
   await s.access.deleteGroup(admin, group.id);
@@ -472,7 +472,7 @@ test('delegar: una regla de comunidad da a un grupo permisos de gestión y de mo
   const admin = s.as('admin');
   const member = s.as('member');
   const { group } = (await s.access.createGroup(admin, { name: 'Staff' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
 
   await assert.rejects(s.controller.updateForum(member, forumId, { isLocked: true }), FORBIDDEN);
   await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
@@ -520,7 +520,7 @@ test('fijar y cerrar temas: administradores y moderadores (forum.lock); cerrar c
 
   // Un moderador (grupo con forum.lock) cierra: nadie responde y el autor ya no edita ni borra.
   const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
   assert.equal((await s.controller.getTopic(member, topic.id)).topic.canLock, true);
   const locked = await s.controller.updateTopic(member, topic.id, { isLocked: true });
@@ -569,7 +569,7 @@ test('título del tema: su autor mientras esté abierto; moderadores y administr
 
   // Un moderador (forum.lock) también, aunque esté cerrado.
   const { group } = (await s.access.createGroup(admin, { name: 'Moderadores' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   await s.access.setRule(admin, { groupId: group.id, permission: 'forum.lock', allowed: true });
   assert.equal((await s.controller.updateTopic(member, topic.id, { title: 'Del moderador' })).topic.title, 'Del moderador');
 
@@ -604,7 +604,7 @@ test('HTML en mensajes: se limpia al guardar; los scripts solo con post.scripts 
 
   // Con la clave post.scripts, un grupo de confianza también.
   const { group } = (await s.access.createGroup(admin, { name: 'Confianza' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   await s.access.setRule(admin, { groupId: group.id, permission: 'post.scripts', allowed: true });
   const edited = await s.controller.editPost(member, post.id, { body: `<p>ahora sí</p>${widget}` });
   assert.equal(edited.post.hasScripts, true);
@@ -789,7 +789,7 @@ test('moderación: mover, dividir y unir temas (forum.delete o administrador)', 
 
   // Con forum.delete un grupo de moderadores también puede.
   const { group } = (await s.access.createGroup(admin, { name: 'Mods' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   await s.access.setRule(admin, { groupId: group.id, permission: 'forum.delete', allowed: true });
   assert.equal((await s.controller.moveTopic(member, topic.id, { forumId })).topic.forumId, forumId);
 });
@@ -1021,7 +1021,7 @@ test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se ab
 
   // Un grupo con permiso de lectura lo abre; los demás siguen fuera.
   const { group } = (await s.access.createGroup(admin, { name: 'Confianza' })) as { group: { id: string } };
-  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.addMember(admin, group.id, s.memberId, {});
   await s.access.setRule(admin, { groupId: group.id, forumId, permission: 'forum.read', allowed: true });
   assert.equal((await s.controller.listForums(s.as('member'))).forums.length, 1);
   assert.equal((await s.controller.getTopic(s.as('member'), topic.id)).topic.title, 'Reunión');
