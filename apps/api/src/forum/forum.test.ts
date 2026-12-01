@@ -13,6 +13,7 @@ import { addMembership, createCommunity, createTempDatabase, type TempDatabase }
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import type { Tenant } from '../tenant/tenant';
 import { ForumController } from './forum.controller';
+import { DiceService } from './dice.service';
 import { ForumService } from './forum.service';
 import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
@@ -1189,7 +1190,6 @@ test('dados: se tiran en el servidor al publicar y quedan en el mensaje y en el 
   if (skipIfNoDb(t)) return;
   const s = await site();
   const { forumId } = await structure(s);
-  const { DiceService } = await import('./dice.service');
   const dice = new DiceService(temp!.pool);
   const member = { communityId: s.communityId, userId: s.memberId, isAdmin: false };
   const admin = { communityId: s.communityId, userId: s.adminId, isAdmin: true };
