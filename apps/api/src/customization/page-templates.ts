@@ -8,8 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-/** Plantillas completas: las páginas (portada, foro, tema y cada mensaje) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -231,12 +231,74 @@ const BARRA_LATERAL = `{% comentario %}
 </div>
 `;
 
+const PERFIL = `{% comentario %}
+  Perfil de una persona (/users/…).
+  Variables: perfil (id, nombre, avatar_url, biografia, firma, es_admin, rol, miembro_desde, es_yo,
+  temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
+  comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
+  Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">) y campos (los campos de
+  perfil de esta comunidad, con el formulario para editarlos en el tuyo).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Perfil</p>
+<div class="profile-head">
+  {{ componentes.avatar }}
+  <h2 class="page-title">{{ perfil.nombre }}{% si perfil.es_admin %}<span class="badge active">administrador</span>{% finsi %}</h2>
+</div>
+<p class="muted">Miembro desde {{ perfil.miembro_desde | fecha }}</p>
+{% si perfil.mensaje_privado_url != "" %}
+<p><a href="{{ perfil.mensaje_privado_url }}" class="button-link">Enviar mensaje privado</a></p>
+{% finsi %}
+
+<section class="card profile">
+  <h2>Biografía</h2>
+  {% si perfil.biografia != "" %}<p class="post-body">{{ perfil.biografia }}</p>{% sino %}<p class="muted">Sin biografía.</p>{% finsi %}
+  {% si perfil.firma != "" %}
+  <h2>Firma</h2>
+  <p class="post-body">{{ perfil.firma }}</p>
+  {% finsi %}
+</section>
+
+{{ componentes.campos }}
+
+<section class="stats">
+  <p>
+    <a href="{{ perfil.temas_url }}"><strong>{{ perfil.temas }}</strong> {% si perfil.temas == 1 %}tema{% sino %}temas{% finsi %}</a>
+    ·
+    <a href="{{ perfil.mensajes_url }}"><strong>{{ perfil.mensajes }}</strong> {% si perfil.mensajes == 1 %}mensaje{% sino %}mensajes{% finsi %}</a>
+  </p>
+  {% si perfil.es_yo %}<p><a href="{{ perfil.editar_url }}">Editar mi perfil</a></p>{% finsi %}
+</section>
+
+<section>
+  <h2>Comunidades que ha creado</h2>
+  {% si perfil.comunidades_creadas.size == 0 %}
+    <p class="notice">Todavía no ha creado ninguna.</p>
+  {% sino %}
+  <ul class="plain-list">
+    {% para c en perfil.comunidades_creadas %}<li>{{ c.nombre }} {% si c.host != "" %}<span class="muted">· {{ c.host }}</span>{% finsi %}</li>{% finpara %}
+  </ul>
+  {% finsi %}
+</section>
+
+<section>
+  <h2>Comunidades a las que pertenece</h2>
+  {% si perfil.comunidades_miembro.size == 0 %}
+    <p class="notice">No pertenece a ninguna.</p>
+  {% sino %}
+  <ul class="plain-list">
+    {% para c en perfil.comunidades_miembro %}<li>{{ c.nombre }} {% si c.host != "" %}<span class="muted">· {{ c.host }}</span>{% finsi %}</li>{% finpara %}
+  </ul>
+  {% finsi %}
+</section>
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
   tema: TEMA,
   mensaje: MENSAJE,
   barra_lateral: BARRA_LATERAL,
+  perfil: PERFIL,
 };
 
 /** Ruta del archivo de una plantilla de página. */

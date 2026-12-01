@@ -89,6 +89,25 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: perfil',
+    onlyFor: 'templates/perfil.html',
+    items: [
+      { code: '{{ perfil.nombre }}', description: 'Nombre público (rol: administrador o miembro; es_admin)' },
+      { code: '<img src="{{ perfil.avatar_url }}" alt="">', description: 'Enlace del avatar (puede estar vacío; o usa {{ componentes.avatar }})' },
+      { code: '{% si perfil.biografia != "" %}{{ perfil.biografia }}{% finsi %}', description: 'Biografía (firma: la firma)' },
+      { code: '{{ perfil.miembro_desde | fecha }}', description: 'Desde cuándo es miembro de esta comunidad' },
+      { code: '<a href="{{ perfil.temas_url }}">{{ perfil.temas | plural: "tema", "temas" }}</a>', description: 'Sus temas (mensajes, mensajes_url: sus mensajes)' },
+      {
+        code: '{% si perfil.mensaje_privado_url != "" %}\n  <a href="{{ perfil.mensaje_privado_url }}">Mensaje privado</a>\n{% finsi %}',
+        description: 'Enviarle un mensaje privado (vacío en tu propio perfil)',
+      },
+      { code: '{% si perfil.es_yo %}<a href="{{ perfil.editar_url }}">Editar</a>{% finsi %}', description: 'Solo en tu propio perfil' },
+      { code: '{% para c en perfil.comunidades_miembro %}{{ c.nombre }}{% finpara %}', description: 'Comunidades a las que pertenece (comunidades_creadas: las que ha creado; cada una: nombre, host)' },
+      { code: '{{ componentes.avatar }}', description: 'Avatar grande (con la inicial si no tiene)' },
+      { code: '{{ componentes.campos }}', description: 'Campos de perfil de esta comunidad (y el formulario en el tuyo)' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
 import { CommunityShell } from '../../../components/CommunityShell';
+import { TemplatePage } from '../../../components/CommunityCustomization';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -50,6 +51,33 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
     };
   }, [userId]);
 
+  // Datos de la plantilla templates/perfil.html (los mismos que pinta el diseño original).
+  const templateData = useMemo(() => {
+    if (!profile) return {};
+    const communities = (items: ProfileCommunity[]) => items.map((c) => ({ nombre: c.name, host: c.host ?? '' }));
+    return {
+      perfil: {
+        id: profile.id,
+        nombre: profile.displayName,
+        avatar_url: profile.avatarUrl,
+        biografia: profile.bio,
+        firma: profile.signature,
+        es_admin: profile.role === 'admin',
+        rol: profile.role === 'admin' ? 'administrador' : 'miembro',
+        miembro_desde: profile.joinedAt,
+        es_yo: profile.isSelf,
+        temas: profile.stats.topics,
+        mensajes: profile.stats.posts,
+        temas_url: `/users/${profile.id}/topics`,
+        mensajes_url: `/users/${profile.id}/posts`,
+        mensaje_privado_url: userId !== myId ? `/mensajes/nueva?para=${userId}` : '',
+        editar_url: '/account',
+        comunidades_creadas: communities(profile.communities.created),
+        comunidades_miembro: communities(profile.communities.memberOf),
+      },
+    };
+  }, [profile, userId, myId]);
+
   if (error) {
     return (
       <>
@@ -62,14 +90,18 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
   }
   if (!profile) return <p className="notice">Cargando…</p>;
 
-  return (
+  // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
+  const avatar = <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />;
+  const fields = <ProfileFieldsSection target="account" ownerId={profile.id} canEdit={profile.isSelf} />;
+
+  const fallback = (
     <>
       <p className="crumbs">
         <Link href="/">Inicio</Link>
         {' › Perfil'}
       </p>
       <div className="profile-head">
-        <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+        {avatar}
         <h2 className="page-title">
           {profile.displayName}
           {profile.role === 'admin' && <span className="badge active">administrador</span>}
@@ -95,7 +127,7 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
         )}
       </section>
 
-      <ProfileFieldsSection target="account" ownerId={profile.id} canEdit={profile.isSelf} />
+      {fields}
 
       <section className="stats">
         <p>
@@ -126,4 +158,6 @@ function Profile({ userId, myId }: { userId: string; myId: string }) {
       />
     </>
   );
+
+  return <TemplatePage name="perfil" data={templateData} components={{ avatar: () => avatar, campos: () => fields }} fallback={fallback} />;
 }
