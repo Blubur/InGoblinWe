@@ -186,7 +186,7 @@ a:focus-visible {
 
 .app {
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 28px;
   max-width: 1280px;
   min-height: 100vh;
@@ -2512,7 +2512,7 @@ button.usercard-button:active:not(:disabled) {
 /* ---------- Administración a todo lo ancho: el editor, con el máximo sitio ---------- */
 
 .app.app-wide {
-  grid-template-columns: 228px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   max-width: none;
   gap: 20px;
 }
@@ -2549,4 +2549,47 @@ button.usercard-button:active:not(:disabled) {
   .app-wide .file-editor .cm-editor {
     min-height: 320px;
   }
+}
+
+/* ---------- Barra lateral: nada se sale a lo ancho ---------- */
+
+.sidebar {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.sidebar-body,
+.userbox,
+.usercard-row,
+.sidenav {
+  min-width: 0;
+}
+
+/* El nombre de la cuenta se parte en varias líneas en vez de ensanchar la tarjeta. */
+.usercard > div,
+.usercard-button > div {
+  min-width: 0;
+  text-align: left;
+}
+
+.usercard strong {
+  overflow-wrap: anywhere;
+}
+
+.sidenav a {
+  overflow-wrap: anywhere;
+}
+
+/* Lo que la comunidad pone en la barra (sidebar.html o su plantilla) se ajusta al ancho. */
+.sidebar .goblins-zone,
+.sidebar .goblins-plantilla {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sidebar img,
+.sidebar video,
+.sidebar iframe,
+.sidebar table {
+  max-width: 100%;
 }
