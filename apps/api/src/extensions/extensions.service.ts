@@ -1,5 +1,15 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
+  clearExtensionData,
+  countExtensionData,
+  deleteExtensionData,
+  EXTENSION_DATA_LIMITS,
+  getExtensionData,
+  listExtensionData,
+  listMembersExtensionData,
+  setExtensionData,
+  type ExtensionDataEntry,
+  type MemberDataEntry,
   deleteCommunityExtension,
   EXTENSION_LIMITS,
   findCommunityExtension,
@@ -38,6 +48,8 @@ export interface ExtensionView {
   files: { path: string; size: number }[];
   settings: ExtensionSettings;
   enabled: boolean;
+  /** Datos guardados: entradas de la comunidad, de miembros y caracteres. */
+  data: { community: number; members: number; chars: number };
   installedAt: Date;
   installedByName: string | null;
   updatedAt: Date;
@@ -56,6 +68,8 @@ export interface ActiveExtension {
   css: string;
   /** html/<nombre>.html → contenido. */
   html: Record<string, string>;
+  /** Con datos.comunidad: si quien mira puede escribirlos. */
+  canWriteData: boolean;
 }
 
 /** Resultado de revisar un paquete antes de instalarlo. */
@@ -86,7 +100,9 @@ function manifestOf(extension: CommunityExtension): ExtensionManifest {
   };
 }
 
-function view(extension: CommunityExtension): ExtensionView {
+const NO_DATA = { community: 0, members: 0, chars: 0 };
+
+function view(extension: CommunityExtension, data = NO_DATA): ExtensionView {
   return {
     id: extension.id,
     key: extension.key,
@@ -96,6 +112,7 @@ function view(extension: CommunityExtension): ExtensionView {
     files: extension.files.map((file) => ({ path: file.path, size: file.content.length })),
     settings: extension.settings,
     enabled: extension.enabled,
+    data,
     installedAt: extension.installedAt,
     installedByName: extension.installedByName,
     updatedAt: extension.updatedAt,
@@ -135,8 +152,15 @@ export class ExtensionsService {
 
   async list(viewer: Viewer): Promise<{ extensions: ExtensionView[]; limits: typeof EXTENSION_LIMITS; permissions: Record<string, string> }> {
     await this.requireManager(viewer);
-    const extensions = await listCommunityExtensions(this.pool, viewer.communityId);
-    return { extensions: extensions.map(view), limits: EXTENSION_LIMITS, permissions: this.permissionCatalog() };
+    const [extensions, data] = await Promise.all([
+      listCommunityExtensions(this.pool, viewer.communityId),
+      countExtensionData(this.pool, viewer.communityId),
+    ]);
+    return {
+      extensions: extensions.map((extension) => view(extension, data.get(extension.key))),
+      limits: EXTENSION_LIMITS,
+      permissions: this.permissionCatalog(),
+    };
   }
 
   private parse(input: unknown): ParsedExtension {
@@ -264,9 +288,92 @@ export class ExtensionsService {
     return { format: 'goblins-extension', version: 1, files: extension.files };
   }
 
+  /** Borra todos los datos guardados por una extensión (sin desinstalarla). */
+  async clearData(viewer: Viewer, key: string): Promise<{ deleted: number }> {
+    await this.requireManager(viewer);
+    await this.requireExtension(viewer, key);
+    return { deleted: await clearExtensionData(this.pool, viewer.communityId, key) };
+  }
+
+  // ---------- Datos (los usan los scripts de la extensión, a través de la página) ----------
+
+  /** La extensión debe estar instalada, activa y pedir el permiso de datos. */
+  private async requireDataAccess(viewer: Viewer, key: string, permission: 'datos.comunidad' | 'datos.miembros'): Promise<void> {
+    const extension = await findCommunityExtension(this.pool, viewer.communityId, key);
+    if (!extension || !extension.enabled) throw new NotFoundException('Esa extensión no está activa');
+    if (!manifestOf(extension).permisos.includes(permission)) {
+      throw new ForbiddenException(`La extensión no tiene el permiso ${permission}`);
+    }
+  }
+
+  private dataFail(result: Awaited<ReturnType<typeof setExtensionData>>, member: boolean): void {
+    if (result.ok) return;
+    switch (result.reason) {
+      case 'too_large':
+        throw new BadRequestException(`El valor es demasiado grande (como mucho ${EXTENSION_DATA_LIMITS.maxValueChars.toLocaleString('es-ES')} caracteres en JSON)`);
+      case 'too_many':
+        throw new BadRequestException(
+          `No caben más datos: como mucho ${member ? EXTENSION_DATA_LIMITS.maxMemberEntries : EXTENSION_DATA_LIMITS.maxCommunityEntries} claves`,
+        );
+      case 'not_installed':
+        throw new NotFoundException('Esa extensión no está instalada');
+    }
+  }
+
+  /** Datos de la comunidad: una clave, o la lista de las que empiezan por prefix. */
+  async communityData(viewer: Viewer, key: string, query: { clave?: string; prefijo?: string }): Promise<ExtensionDataEntry | null | ExtensionDataEntry[]> {
+    await this.requireDataAccess(viewer, key, 'datos.comunidad');
+    if (query.clave !== undefined) return getExtensionData(this.pool, viewer.communityId, key, null, query.clave);
+    return listExtensionData(this.pool, viewer.communityId, key, null, query.prefijo ?? '');
+  }
+
+  /** Escribir datos de la comunidad: solo quien gestiona las extensiones. */
+  async setCommunityData(viewer: Viewer, key: string, dataKey: string, value: unknown): Promise<void> {
+    await this.requireDataAccess(viewer, key, 'datos.comunidad');
+    await this.requireManager(viewer);
+    this.dataFail(await setExtensionData(this.pool, viewer.communityId, key, null, dataKey, value, viewer.userId), false);
+  }
+
+  async deleteCommunityData(viewer: Viewer, key: string, dataKey: string): Promise<void> {
+    await this.requireDataAccess(viewer, key, 'datos.comunidad');
+    await this.requireManager(viewer);
+    await deleteExtensionData(this.pool, viewer.communityId, key, null, dataKey);
+  }
+
+  /** Si quien mira puede escribir los datos de la comunidad (para goblins.datos.puedeEscribir). */
+  async canWriteCommunityData(viewer: Viewer): Promise<boolean> {
+    return hasCommunityPermission(this.pool, viewer, 'extensions.manage');
+  }
+
+  /** Mis datos: una clave o la lista por prefijo; con todos, esa clave de todos los miembros. */
+  async memberData(
+    viewer: Viewer,
+    key: string,
+    query: { clave?: string; prefijo?: string; todos?: boolean },
+  ): Promise<ExtensionDataEntry | null | ExtensionDataEntry[] | MemberDataEntry[]> {
+    await this.requireDataAccess(viewer, key, 'datos.miembros');
+    if (query.todos) {
+      if (query.clave === undefined) throw new BadRequestException('Falta la clave');
+      return listMembersExtensionData(this.pool, viewer.communityId, key, query.clave);
+    }
+    if (query.clave !== undefined) return getExtensionData(this.pool, viewer.communityId, key, viewer.userId, query.clave);
+    return listExtensionData(this.pool, viewer.communityId, key, viewer.userId, query.prefijo ?? '');
+  }
+
+  async setMemberData(viewer: Viewer, key: string, dataKey: string, value: unknown): Promise<void> {
+    await this.requireDataAccess(viewer, key, 'datos.miembros');
+    this.dataFail(await setExtensionData(this.pool, viewer.communityId, key, viewer.userId, dataKey, value, viewer.userId), true);
+  }
+
+  async deleteMemberData(viewer: Viewer, key: string, dataKey: string): Promise<void> {
+    await this.requireDataAccess(viewer, key, 'datos.miembros');
+    await deleteExtensionData(this.pool, viewer.communityId, key, viewer.userId, dataKey);
+  }
+
   /** Las extensiones activas, para las páginas del foro (cualquier miembro). */
   async active(viewer: Viewer): Promise<ActiveExtension[]> {
     const extensions = await listEnabledExtensions(this.pool, viewer.communityId);
+    const canWrite = extensions.length > 0 ? await this.canWriteCommunityData(viewer) : false;
     return extensions.map((extension) => {
       const manifest = manifestOf(extension);
       const permissions = manifest.permisos;
@@ -280,6 +387,7 @@ export class ExtensionsService {
         scripts: of('scripts/').map((file) => ({ path: file.path, code: file.content })),
         css: permissions.includes('pagina.estilos') ? of('styles/').map((file) => `/* ${extension.key}/${file.path} */\n${file.content}`).join('\n') : '',
         html: Object.fromEntries(of('html/').map((file) => [file.path.slice('html/'.length, -'.html'.length), file.content])),
+        canWriteData: canWrite && permissions.includes('datos.comunidad'),
       };
     });
   }

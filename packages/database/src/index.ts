@@ -244,5 +244,22 @@ export {
   replaceCommunityExtension,
   updateCommunityExtension,
   deleteCommunityExtension,
+  EXTENSION_DATA_LIMITS,
+  getExtensionData,
+  listExtensionData,
+  listMembersExtensionData,
+  setExtensionData,
+  deleteExtensionData,
+  countExtensionData,
+  clearExtensionData,
 } from './extensions';
-export type { CommunityExtension, ExtensionFile, ExtensionInput, ExtensionSettings, InstallExtensionResult } from './extensions';
+export type {
+  CommunityExtension,
+  ExtensionFile,
+  ExtensionInput,
+  ExtensionSettings,
+  InstallExtensionResult,
+  ExtensionDataEntry,
+  MemberDataEntry,
+  SetExtensionDataResult,
+} from './extensions';

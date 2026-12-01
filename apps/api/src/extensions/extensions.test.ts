@@ -201,3 +201,47 @@ test('extensiones: con el permiso extensions.manage se gestionan sin ser adminis
   assert.ok(rule.ok);
   assert.deepEqual((await service.list(member)).extensions, []);
 });
+
+test('extensiones: datos de la comunidad y de cada miembro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member } = await world();
+  const withData = pkg(manifest({ id: 'votos', zonas: [], permisos: ['datos.comunidad', 'datos.miembros'] }));
+  await service.install(admin, withData, false);
+
+  // Desactivada: no hay datos.
+  await assert.rejects(service.memberData(member, 'votos', { clave: 'voto' }), (e) => e instanceof Error && /activa/.test(e.message));
+  await service.update(admin, 'votos', { enabled: true });
+  assert.equal((await service.active(member))[0]!.canWriteData, false);
+  assert.equal((await service.active(admin))[0]!.canWriteData, true);
+
+  // Comunidad: todos leen, solo quien gestiona escribe.
+  await assert.rejects(service.setCommunityData(member, 'votos', 'pregunta', '¿Pizza?'), ForbiddenException);
+  await service.setCommunityData(admin, 'votos', 'pregunta', { texto: '¿Pizza?', opciones: ['sí', 'no'] });
+  const question = (await service.communityData(member, 'votos', { clave: 'pregunta' })) as { value: unknown };
+  assert.deepEqual(question.value, { texto: '¿Pizza?', opciones: ['sí', 'no'] });
+  assert.equal(await service.communityData(member, 'votos', { clave: 'nada' }), null);
+
+  // Miembros: cada uno escribe lo suyo; con todos, se ve el de todos.
+  await service.setMemberData(member, 'votos', 'voto', 'sí');
+  await service.setMemberData(admin, 'votos', 'voto', 'no');
+  await service.setMemberData(member, 'votos', 'voto', 'no'); // sustituye
+  const mine = (await service.memberData(member, 'votos', { clave: 'voto' })) as { value: unknown };
+  assert.equal(mine.value, 'no');
+  const all = (await service.memberData(member, 'votos', { clave: 'voto', todos: true })) as { userId: string; value: unknown }[];
+  assert.equal(all.length, 2);
+  assert.ok(all.every((entry) => entry.value === 'no'));
+  await assert.rejects(service.setMemberData(member, 'votos', 'grande', 'x'.repeat(20_000)), BadRequestException);
+
+  // Sin el permiso, no hay datos.
+  await assert.rejects(service.memberData(member, 'saludo', { clave: 'x' }));
+
+  // Contador en el panel, borrar todo y desinstalar borra los datos.
+  const listed = (await service.list(admin)).extensions.find((e) => e.key === 'votos')!;
+  assert.deepEqual([listed.data.community, listed.data.members], [1, 2]);
+  assert.equal((await service.clearData(admin, 'votos')).deleted, 3);
+  await service.setMemberData(member, 'votos', 'voto', 'sí');
+  await service.remove(admin, 'votos');
+  await service.install(admin, withData, false);
+  await service.update(admin, 'votos', { enabled: true });
+  assert.equal(await service.memberData(member, 'votos', { clave: 'voto' }), null);
+});

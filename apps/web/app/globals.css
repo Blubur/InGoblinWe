@@ -2988,3 +2988,7 @@ svg.icono:not([width]) {
     grid-template-columns: 1fr;
   }
 }
+
+.extension-data {
+  margin: 0;
+}

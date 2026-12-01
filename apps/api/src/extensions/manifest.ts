@@ -24,11 +24,15 @@ export const EXTENSION_PERMISSIONS = {
   'pagina.acciones': 'Enterarse de los clics en elementos con data-goblins-accion="identificador:…"',
   'pagina.navegacion': 'Saber en qué página está quien mira',
   'usuario.basico': 'Ver el id y el nombre de quien mira, y si es administrador',
+  'datos.comunidad': 'Guardar datos de la comunidad: los leen todos los miembros y solo los escribe quien gestiona las extensiones',
+  'datos.miembros': 'Guardar datos de cada miembro (los escribe cada uno; los demás miembros los pueden ver)',
 } as const;
 
 export type ExtensionPermission = keyof typeof EXTENSION_PERMISSIONS;
 
 export const EXTENSION_KEY = /^[a-z][a-z0-9_]{1,39}$/;
+/** Clave de un dato guardado por una extensión. */
+export const DATA_KEY = /^[A-Za-z0-9_.:-]{1,100}$/;
 const SETTING_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,30})?$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;

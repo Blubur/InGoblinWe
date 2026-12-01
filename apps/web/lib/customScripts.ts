@@ -16,13 +16,15 @@
  *   permisos de su manifiesto (pagina.zonas, pagina.estilos, pagina.clases, pagina.acciones,
  *   pagina.navegacion, usuario.basico). Solo rellenan sus zonas (su id o «id-…») y solo reciben
  *   sus acciones (data-goblins-accion="id:…"). Además tienen goblins.extension, goblins.ajustes
- *   y goblins.html (sus archivos html/).
+ *   y goblins.html (sus archivos html/), y con datos.comunidad / datos.miembros, goblins.datos y
+ *   goblins.misDatos (promesas; la página hace la petición a la API por ellas).
  *
  * - De confianza (scripts/confianza/*.js): se ejecutan en la página, como antes, para lo que
  *   necesite tocarla. Nunca en Administración ni en las secciones privadas (mensajes, avisos,
  *   perfiles, cuenta, personajes); si ya se ejecutaron y se entra en una, la página se recarga.
  */
 import { stripActiveContent } from './activeContent';
+import { api } from './api';
 
 export interface CustomScript {
   path: string;
@@ -94,10 +96,46 @@ const BOOT = `(function () {
   Object.freeze(api.usuario);
   Object.freeze(api.ajustes);
   Object.freeze(api.html);
+  var pendientes = {};
+  var siguiente = 0;
+  function pedir(op, args) {
+    return new Promise(function (ok, mal) {
+      var id = ++siguiente;
+      pendientes[id] = { ok: ok, mal: mal };
+      enviar('datos', { id: id, op: op, args: args });
+    });
+  }
+  var permisos = inicial.extension ? inicial.extension.permisos : [];
+  function clave(c) { return String(c); }
+  if (permisos.indexOf('datos.comunidad') !== -1) {
+    api.datos = {
+      puedeEscribir: inicial.puedeEscribir === true,
+      leer: function (c) { return pedir('comunidad.leer', { clave: clave(c) }); },
+      lista: function (p) { return pedir('comunidad.lista', { prefijo: p == null ? '' : String(p) }); },
+      guardar: function (c, v) { return pedir('comunidad.guardar', { clave: clave(c), valor: v === undefined ? null : v }); },
+      borrar: function (c) { return pedir('comunidad.borrar', { clave: clave(c) }); }
+    };
+  }
+  if (permisos.indexOf('datos.miembros') !== -1) {
+    api.misDatos = {
+      leer: function (c) { return pedir('miembros.leer', { clave: clave(c) }); },
+      lista: function (p) { return pedir('miembros.lista', { prefijo: p == null ? '' : String(p) }); },
+      guardar: function (c, v) { return pedir('miembros.guardar', { clave: clave(c), valor: v === undefined ? null : v }); },
+      borrar: function (c) { return pedir('miembros.borrar', { clave: clave(c) }); },
+      deTodos: function (c) { return pedir('miembros.todos', { clave: clave(c) }); }
+    };
+  }
   window.goblins = api;
   window.addEventListener('message', function (evento) {
     var m = evento.data;
     if (evento.source !== padre || !m || m.goblins !== true) return;
+    if (m.tipo === 'respuesta') {
+      var p = m.datos && pendientes[m.datos.id];
+      if (!p) return;
+      delete pendientes[m.datos.id];
+      if (m.datos.ok) p.ok(m.datos.valor); else p.mal(new Error(m.datos.error));
+      return;
+    }
     if (m.tipo === 'navegacion') api.pagina = { ruta: m.datos.ruta };
     (manejadores[m.tipo] || []).forEach(function (fn) {
       try { fn(m.datos); } catch (error) { console.error('[goblins]', error); }
@@ -133,6 +171,63 @@ export interface SandboxExtension {
   permissions: string[];
   settings: Record<string, string | number | boolean>;
   html: Record<string, string>;
+  /** Con datos.comunidad: si quien mira puede escribirlos. */
+  canWriteData?: boolean;
+}
+
+const DATA_KEY = /^[A-Za-z0-9_.:-]{1,100}$/;
+const DATA_PREFIX = /^[A-Za-z0-9_.:-]{0,100}$/;
+/** Peticiones de datos por extensión: como mucho tantas por minuto. */
+const MAX_DATA_REQUESTS_PER_MINUTE = 60;
+
+type DataEntry = { key: string; value: unknown; updatedAt: string };
+type MemberEntry = DataEntry & { userId: string; userName: string };
+
+const entry = (item: DataEntry) => ({ clave: item.key, valor: item.value, actualizado: item.updatedAt });
+
+/**
+ * Una operación de datos pedida por una extensión desde su iframe. Comprueba el permiso y la
+ * clave, y hace la petición a la API con la sesión de quien mira (la API lo vuelve a comprobar).
+ */
+async function dataRequest(extension: SandboxExtension, op: string, args: Record<string, unknown>): Promise<unknown> {
+  const [space, action] = op.split('.') as [string, string];
+  const permission = space === 'comunidad' ? 'datos.comunidad' : space === 'miembros' ? 'datos.miembros' : '';
+  if (!permission || !extension.permissions.includes(permission)) throw new Error(`La extensión no tiene el permiso ${permission || op}`);
+  const base = `/extensions/${extension.key}/${space === 'comunidad' ? 'data' : 'member-data'}`;
+  const key = typeof args.clave === 'string' ? args.clave : '';
+  const needKey = () => {
+    if (!DATA_KEY.test(key)) throw new Error('Clave no válida: letras, números y _ . : - (hasta 100)');
+    return encodeURIComponent(key);
+  };
+  const check = <T>(result: { ok: true; data: T } | { ok: false; message: string }): T => {
+    if (!result.ok) throw new Error(result.message);
+    return result.data;
+  };
+  switch (action) {
+    case 'leer': {
+      const data = check(await api<{ data: DataEntry | null }>(`${base}?clave=${needKey()}`)).data;
+      return data ? data.value : null;
+    }
+    case 'lista': {
+      const prefix = typeof args.prefijo === 'string' ? args.prefijo : '';
+      if (!DATA_PREFIX.test(prefix)) throw new Error('Prefijo no válido');
+      return check(await api<{ data: DataEntry[] }>(`${base}?prefijo=${encodeURIComponent(prefix)}`)).data.map(entry);
+    }
+    case 'guardar': {
+      needKey();
+      check(await api(base, { method: 'PUT', body: { clave: key, valor: args.valor } }));
+      return true;
+    }
+    case 'borrar':
+      check(await api(`${base}?clave=${needKey()}`, { method: 'DELETE' }));
+      return true;
+    case 'todos': {
+      if (space !== 'miembros') break;
+      const data = check(await api<{ data: MemberEntry[] }>(`${base}?clave=${needKey()}&todos=1`)).data;
+      return data.map((item) => ({ ...entry(item), usuario: { id: item.userId, nombre: item.userName } }));
+    }
+  }
+  throw new Error(`Operación desconocida: ${op}`);
 }
 
 /** Si una zona pertenece a la extensión: su id, o su id seguido de - o _ y más (igual que la API). */
@@ -164,6 +259,7 @@ export function startSandbox(
     extension: extension ? { id: extension.key, nombre: extension.name, version: extension.version, permisos: extension.permissions } : null,
     ajustes: extension?.settings ?? {},
     html: extension?.html ?? {},
+    puedeEscribir: extension?.canWriteData === true,
   };
   // Con función: un $ en los ajustes no debe interpretarse como patrón de replace.
   const startJson = JSON.stringify(start).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
@@ -204,6 +300,10 @@ export function startSandbox(
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
+  // Límite de peticiones de datos (ventana de un minuto).
+  let dataWindowStart = 0;
+  let dataCount = 0;
+
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
     const message = event.data as { goblins?: boolean; tipo?: string; datos?: unknown } | null;
@@ -214,6 +314,25 @@ export function startSandbox(
         ready = true;
         for (const item of queue.splice(0)) post(item.tipo, item.datos);
         break;
+      case 'datos': {
+        const { id, op, args } = (datos ?? {}) as { id?: unknown; op?: unknown; args?: unknown };
+        if (!extension || typeof id !== 'number' || typeof op !== 'string') return;
+        const now = Date.now();
+        if (now - dataWindowStart > 60_000) {
+          dataWindowStart = now;
+          dataCount = 0;
+        }
+        if (++dataCount > MAX_DATA_REQUESTS_PER_MINUTE) {
+          post('respuesta', { id, ok: false, error: `Demasiadas peticiones de datos (como mucho ${MAX_DATA_REQUESTS_PER_MINUTE} por minuto)` });
+          return;
+        }
+        const safeArgs = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+        dataRequest(extension, op, safeArgs).then(
+          (valor) => post('respuesta', { id, ok: true, valor }),
+          (failure: unknown) => post('respuesta', { id, ok: false, error: failure instanceof Error ? failure.message : String(failure) }),
+        );
+        break;
+      }
       case 'zona': {
         const { nombre, html } = (datos ?? {}) as { nombre?: unknown; html?: unknown };
         if (typeof nombre !== 'string' || !ZONE_NAME.test(nombre) || typeof html !== 'string' || html.length > MAX_ZONE_HTML) return;

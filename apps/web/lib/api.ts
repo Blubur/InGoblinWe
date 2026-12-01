@@ -486,6 +486,8 @@ export interface InstalledExtension {
   files: { path: string; size: number }[];
   settings: Record<string, ExtensionSettingValue>;
   enabled: boolean;
+  /** Datos guardados: entradas de la comunidad, de miembros y caracteres. */
+  data: { community: number; members: number; chars: number };
   installedAt: string;
   installedByName: string | null;
   updatedAt: string;
@@ -517,6 +519,8 @@ export interface ActiveExtension {
   scripts: { path: string; code: string }[];
   css: string;
   html: Record<string, string>;
+  /** Con datos.comunidad: si quien mira puede escribirlos. */
+  canWriteData: boolean;
 }
 
 export function permissionLabel(key: string): string {

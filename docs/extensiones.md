@@ -83,6 +83,8 @@ Límites: 50 archivos, 200.000 caracteres por archivo, 1.000.000 en total y 30 e
 | `pagina.acciones` | `goblins.on('accion', …)` con los clics en elementos `data-goblins-accion="id:algo"` (solo los suyos). |
 | `pagina.navegacion` | `goblins.pagina.ruta` y `goblins.on('navegacion', …)`. |
 | `usuario.basico` | `goblins.usuario` (`id`, `nombre`, `es_admin`); sin él, `null`. |
+| `datos.comunidad` | `goblins.datos`: datos de la comunidad. Los leen todos los miembros; solo los escribe quien gestiona las extensiones. |
+| `datos.miembros` | `goblins.misDatos`: datos de cada miembro. Cada uno escribe los suyos; todos pueden leer los de todos (`deTodos`). |
 
 Al **actualizar**, los ajustes que sigan valiendo se conservan. Si la versión nueva pide permisos que
 la anterior no pedía, se desactiva hasta que alguien la revise y la vuelva a activar.
@@ -100,6 +102,29 @@ goblins.zona('saludo', '<p>Hola</p>');
 goblins.on('accion', function (a) { if (a.nombre === 'saludo:hola') { /* a.valor */ } });
 goblins.on('navegacion', function (n) { /* n.ruta */ });
 ```
+
+## Guardar datos
+
+Con `datos.comunidad` o `datos.miembros`, la extensión guarda valores JSON por clave (letras, números
+y `_ . : -`, hasta 100). Todo devuelve promesas: la página hace la petición a la API con la sesión de
+quien mira, y la API comprueba los permisos.
+
+```js
+// De la comunidad (p. ej. la pregunta de una encuesta, los eventos de un calendario).
+goblins.datos.leer('pregunta').then(function (valor) { /* valor o null */ });
+goblins.datos.lista('evento:').then(function (lista) { /* [{ clave, valor, actualizado }] */ });
+if (goblins.datos.puedeEscribir) goblins.datos.guardar('pregunta', { texto: '¿Pizza?', opciones: ['sí', 'no'] });
+goblins.datos.borrar('pregunta');
+
+// De cada miembro (p. ej. su voto); deTodos da esa clave de todos los miembros.
+goblins.misDatos.guardar('voto', 'sí');
+goblins.misDatos.leer('voto');
+goblins.misDatos.deTodos('voto').then(function (votos) { /* [{ usuario: { id, nombre }, valor, actualizado }] */ });
+```
+
+Límites: 10.000 caracteres por valor, 2.000 claves de la comunidad y 200 por miembro en cada
+extensión, listas de hasta 500 y 60 peticiones por minuto en cada página. Actualizar la extensión
+conserva sus datos; desinstalarla los borra (también se pueden borrar desde su tarjeta).
 
 Escapa siempre lo que metas en el HTML (nombres, ajustes): la zona se limpia de código, pero no de
 etiquetas. La extensión de ejemplo del panel muestra cómo.

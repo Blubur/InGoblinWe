@@ -29,7 +29,7 @@ function examplePackage(): ExtensionPackage {
     descripcion: 'Ejemplo: una tarjeta con un saludo configurable donde pongas su zona.',
     autor: 'Goblins',
     icono: 'mensaje',
-    permisos: ['pagina.zonas', 'pagina.estilos', 'pagina.acciones', 'usuario.basico'],
+    permisos: ['pagina.zonas', 'pagina.estilos', 'pagina.acciones', 'usuario.basico', 'datos.miembros'],
     ajustes: [
       { clave: 'mensaje', etiqueta: 'Mensaje', tipo: 'texto', defecto: '¡Bienvenido al foro!' },
       { clave: 'mostrar_nombre', etiqueta: 'Saludar por el nombre', tipo: 'si_no', defecto: true },
@@ -42,12 +42,15 @@ function escapar(texto) {
   return String(texto).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; });
 }
 
-var veces = 0;
+// Con el permiso datos.miembros, cada miembro guarda sus saludos (goblins.misDatos) y se
+// pueden sumar los de todos (deTodos). Son promesas: la página hace la petición por la extensión.
+var mios = 0;
+var total = 0;
 
 function pintar() {
   var ajustes = goblins.ajustes;
   var nombre = ajustes.mostrar_nombre && goblins.usuario ? ', ' + goblins.usuario.nombre : '';
-  var datos = { mensaje: ajustes.mensaje, nombre: nombre, color: ajustes.color, veces: veces };
+  var datos = { mensaje: ajustes.mensaje, nombre: nombre, color: ajustes.color, mios: mios, total: total };
   // html/tarjeta.html con {clave} sustituido por cada dato (escapado).
   var html = goblins.html.tarjeta.replace(/\\{(\\w+)\\}/g, function (todo, clave) {
     return clave in datos ? escapar(datos[clave]) : todo;
@@ -55,20 +58,30 @@ function pintar() {
   goblins.zona('saludo', html);
 }
 
+function cargar() {
+  return Promise.all([goblins.misDatos.leer('saludos'), goblins.misDatos.deTodos('saludos')]).then(function (r) {
+    mios = Number(r[0]) || 0;
+    total = r[1].reduce(function (suma, dato) { return suma + (Number(dato.valor) || 0); }, 0);
+    pintar();
+  });
+}
+
 // Los botones con data-goblins-accion="saludo:…" llegan aquí.
 goblins.on('accion', function (accion) {
-  if (accion.nombre === 'saludo:hola') {
-    veces++;
-    pintar();
-  }
+  if (accion.nombre !== 'saludo:hola') return;
+  mios++;
+  total++;
+  pintar();
+  goblins.misDatos.guardar('saludos', mios).catch(function (error) { console.error(error); });
 });
 
 pintar();
+cargar().catch(function (error) { console.error(error); });
 `;
   const card = `<div class="saludo-tarjeta" style="border-color: {color}">
   <p><strong>{mensaje}</strong>{nombre}</p>
   <button type="button" data-goblins-accion="saludo:hola">Saludar</button>
-  <small>Saludos: {veces}</small>
+  <small>Tus saludos: {mios} · de todos: {total}</small>
 </div>
 `;
   const css = `.saludo-tarjeta {
@@ -275,8 +288,16 @@ function ExtensionCard({
     download(`extension-${extension.key}-${extension.version}.json`, result.data);
   }
 
+  async function clearData() {
+    const total = extension.data.community + extension.data.members;
+    if (!window.confirm(`¿Borrar los ${total} datos que ha guardado «${extension.name}»? No se puede deshacer.`)) return;
+    const result = await api(`/extensions/${extension.key}/data/all`, { method: 'DELETE' });
+    if (!result.ok) return onError(result.message);
+    await onChanged();
+  }
+
   async function remove() {
-    if (!window.confirm(`¿Desinstalar «${extension.name}»? Se pierden sus ajustes; sus zonas en las plantillas quedarán vacías.`)) return;
+    if (!window.confirm(`¿Desinstalar «${extension.name}»? Se pierden sus ajustes y los datos que haya guardado; sus zonas en las plantillas quedarán vacías.`)) return;
     const result = await api(`/extensions/${extension.key}`, { method: 'DELETE' });
     if (!result.ok) return onError(result.message);
     await onChanged();
@@ -361,6 +382,21 @@ function ExtensionCard({
             </p>
           </form>
         </details>
+      )}
+
+      {(manifest.permisos.some((permission) => permission.startsWith('datos.')) || extension.data.community + extension.data.members > 0) && (
+        <p className="muted extension-data">
+          Datos guardados: {extension.data.community} de la comunidad · {extension.data.members} de miembros
+          {extension.data.chars > 0 && ` (${extension.data.chars.toLocaleString('es-ES')} caracteres)`}
+          {extension.data.community + extension.data.members > 0 && (
+            <>
+              {' '}
+              <button type="button" className="secondary small" onClick={() => void clearData()}>
+                Borrar los datos
+              </button>
+            </>
+          )}
+        </p>
       )}
 
       <details>
