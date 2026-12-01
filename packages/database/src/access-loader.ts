@@ -35,7 +35,8 @@ export async function loadResolver(
          FROM permission_rules
         WHERE community_id = $1
           AND (user_id = $2
-               OR group_id IN (SELECT group_id FROM group_members WHERE community_id = $1 AND user_id = $2))`,
+               -- Sus grupos: añadidos sin caducar y automáticos que cumple (migración 0025).
+               OR (group_id IS NOT NULL AND goblins_in_group($1, group_id, $2)))`,
       [communityId, userId],
     ),
   ]);

@@ -74,8 +74,7 @@ export async function listMemberDirectory(
         WHERE m.community_id = $1 AND u.status = 'active'
           AND ($3::text IS NULL OR u.display_name ILIKE $3)
           AND ($4::text IS NULL OR m.role::text = $4)
-          AND ($5::uuid IS NULL OR EXISTS (
-                SELECT 1 FROM group_members g WHERE g.community_id = $1 AND g.group_id = $5 AND g.user_id = u.id))
+          AND ($5::uuid IS NULL OR goblins_in_group($1, $5, u.id))
      )
      SELECT id, display_name AS "displayName", avatar_url AS "avatarUrl", role, joined_at AS "joinedAt",
             topics, posts, last_post_at AS "lastPostAt", count(*) OVER ()::int AS total
@@ -105,8 +104,7 @@ async function countDirectory(db: Queryable, communityId: string, options: Direc
       WHERE m.community_id = $1 AND u.status = 'active'
         AND ($2::text IS NULL OR u.display_name ILIKE $2)
         AND ($3::text IS NULL OR m.role::text = $3)
-        AND ($4::uuid IS NULL OR EXISTS (
-              SELECT 1 FROM group_members g WHERE g.community_id = $1 AND g.group_id = $4 AND g.user_id = m.user_id))`,
+        AND ($4::uuid IS NULL OR goblins_in_group($1, $4, m.user_id))`,
     [communityId, search ? likePattern(search) : null, options.role ?? null, options.groupId ?? null],
   );
   return result.rows[0]?.total ?? 0;
@@ -142,10 +140,10 @@ export async function listDirectoryGroups(
 ): Promise<{ userId: string; groupId: string; name: string }[]> {
   if (userIds.length === 0) return [];
   const result = await db.query<{ userId: string; groupId: string; name: string }>(
-    `SELECT gm.user_id AS "userId", g.id AS "groupId", g.name
-       FROM group_members gm
-       JOIN groups g ON g.community_id = gm.community_id AND g.id = gm.group_id
-      WHERE gm.community_id = $1 AND gm.user_id = ANY($2::uuid[])
+    `SELECT ms.user_id AS "userId", g.id AS "groupId", g.name
+       FROM groups g
+       JOIN memberships ms ON ms.community_id = g.community_id
+      WHERE g.community_id = $1 AND ms.user_id = ANY($2::uuid[]) AND goblins_in_group($1, g.id, ms.user_id)
       ORDER BY lower(g.name)`,
     [communityId, userIds],
   );

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { AccessService } from './access.service';
-import { accessSchema, createGroupSchema, idSchema, ruleSchema, updateGroupSchema } from './schemas';
+import { accessSchema, addGroupMemberSchema, createGroupSchema, idSchema, ruleSchema, updateGroupSchema } from './schemas';
 import { requireViewer } from './forum.controller';
 
 /**
@@ -59,9 +59,10 @@ export class AccessController {
 
   @Put('groups/:id/members/:userId')
   @HttpCode(204)
-  async addMember(@Req() req: AuthRequest, @Param('id') id: string, @Param('userId') userId: string): Promise<void> {
+  async addMember(@Req() req: AuthRequest, @Param('id') id: string, @Param('userId') userId: string, @Body() body: unknown): Promise<void> {
     const viewer = requireViewer(req);
-    await this.access.addMember(viewer, parse(idSchema, id), parse(idSchema, userId));
+    const { expiresAt } = parse(addGroupMemberSchema, body ?? undefined);
+    await this.access.addMember(viewer, parse(idSchema, id), parse(idSchema, userId), expiresAt ? new Date(expiresAt) : null);
   }
 
   @Delete('groups/:id/members/:userId')

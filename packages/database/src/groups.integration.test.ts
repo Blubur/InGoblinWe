@@ -290,3 +290,33 @@ test('miembros de la comunidad: solo activos, por nombre y sin email', async (t)
   assert.ok(other.ok);
   assert.deepEqual(await listCommunityMembers(pool, other.community.id), []);
 });
+
+test('grupos temporales y automáticos: la caducidad saca del grupo y las condiciones meten', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const pool = temp!.pool;
+  const w = await world();
+  const evento = await createGroup(pool, w.communityId, { name: 'Evento' });
+  assert.ok(evento.ok);
+  await setRule(pool, w.communityId, { groupId: evento.group.id, permission: 'forum.lock', allowed: true });
+
+  // Temporal: con caducidad futura cuenta; pasada la fecha, ya no (ni en los permisos ni en la lista).
+  assert.equal(await addGroupMember(pool, w.communityId, evento.group.id, w.memberId, new Date(Date.now() + 86_400_000)), 'added');
+  assert.equal((await loadResolver(pool, w.communityId, w.memberId, false)).can('forum.lock', { forumId: w.forumId }), true);
+  assert.equal(await addGroupMember(pool, w.communityId, evento.group.id, w.memberId, new Date(Date.now() - 1000)), 'already_member');
+  assert.equal((await loadResolver(pool, w.communityId, w.memberId, false)).can('forum.lock', { forumId: w.forumId }), false);
+  assert.deepEqual(await listGroupMembers(pool, w.communityId, evento.group.id), []);
+
+  // Automático: entra quien tiene al menos un mensaje.
+  const veteranos = await createGroup(pool, w.communityId, { name: 'Veteranos', autoMinPosts: 1 });
+  assert.ok(veteranos.ok && veteranos.group.autoMinPosts === 1 && veteranos.group.memberCount === 0);
+  await setRule(pool, w.communityId, { groupId: veteranos.group.id, permission: 'forum.delete', allowed: true });
+  assert.equal((await loadResolver(pool, w.communityId, w.otherId, false)).can('forum.delete', { forumId: w.forumId }), false);
+  const topic = await createTopic(pool, w.communityId, { forumId: w.forumId, authorId: w.otherId, title: 'Hola', body: 'hola' });
+  assert.ok(topic.ok);
+  assert.equal((await loadResolver(pool, w.communityId, w.otherId, false)).can('forum.delete', { forumId: w.forumId }), true);
+  assert.equal((await listGroups(pool, w.communityId)).find((g) => g.id === veteranos.group.id)?.memberCount, 1);
+
+  // Quitar las condiciones lo deja como un grupo normal.
+  const normal = await updateGroup(pool, w.communityId, veteranos.group.id, { autoMinPosts: null });
+  assert.ok(normal.ok && normal.group.autoMinPosts === null && normal.group.memberCount === 0);
+});

@@ -202,17 +202,47 @@ export const pageSchema = z.object({
 
 // ---------- Grupos, reglas de permiso y acceso ----------
 
+/** Condiciones de un grupo automático: null las quita (deja de ser automático). */
+const autoMinPosts = z
+  .number({ message: 'Los mensajes mínimos deben ser un número' })
+  .int('Los mensajes mínimos deben ser un número entero')
+  .min(0, 'Los mensajes mínimos no pueden ser negativos')
+  .max(1_000_000, 'Como mucho 1.000.000 de mensajes')
+  .nullable();
+const autoMinDays = z
+  .number({ message: 'Los días mínimos deben ser un número' })
+  .int('Los días mínimos deben ser un número entero')
+  .min(0, 'Los días mínimos no pueden ser negativos')
+  .max(36_500, 'Como mucho 36.500 días')
+  .nullable();
+
 export const createGroupSchema = z.object({
   name,
   description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+  autoMinPosts: autoMinPosts.optional(),
+  autoMinDays: autoMinDays.optional(),
 });
 
 export const updateGroupSchema = z
   .object({
     name: name.optional(),
     description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+    autoMinPosts: autoMinPosts.optional(),
+    autoMinDays: autoMinDays.optional(),
   })
   .refine(atLeastOne, NOTHING_TO_CHANGE);
+
+/** Añadir a un grupo: expiresAt (fecha ISO futura) lo hace temporal; null o nada, sin caducidad. */
+export const addGroupMemberSchema = z
+  .object({
+    expiresAt: z.iso
+      .datetime({ offset: true, message: 'La fecha de caducidad no es válida' })
+      .nullable()
+      .optional()
+      .refine((value) => !value || new Date(value).getTime() > Date.now(), 'La fecha de caducidad tiene que ser futura'),
+  })
+  .optional()
+  .default({});
 
 /** Un secreto tiene que ser privado: lo público lo puede entrar cualquier miembro. */
 export const accessSchema = z

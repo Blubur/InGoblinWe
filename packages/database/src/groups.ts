@@ -14,26 +14,32 @@ export interface Group {
   communityId: string;
   name: string;
   description: string;
+  /** Miembros que cuentan ahora: los añadidos sin caducar y, si es automático, quienes cumplen. */
   memberCount: number;
+  /** Grupo automático: entra quien tenga al menos estos mensajes y/o días en la comunidad. */
+  autoMinPosts: number | null;
+  autoMinDays: number | null;
   createdAt: Date;
 }
 
 const GROUP_COLUMNS = `g.id, g.community_id AS "communityId", g.name, g.description, g.created_at AS "createdAt",
-  (SELECT count(*)::int FROM group_members m WHERE m.community_id = g.community_id AND m.group_id = g.id) AS "memberCount"`;
+  g.auto_min_posts AS "autoMinPosts", g.auto_min_days AS "autoMinDays",
+  (SELECT count(*)::int FROM memberships ms
+    WHERE ms.community_id = g.community_id AND goblins_in_group(g.community_id, g.id, ms.user_id)) AS "memberCount"`;
 
 export type CreateGroupResult = { ok: true; group: Group } | { ok: false; reason: 'name_taken' };
 
 export async function createGroup(
   db: Queryable,
   communityId: string,
-  input: { name: string; description?: string },
+  input: { name: string; description?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
 ): Promise<CreateGroupResult> {
   try {
     const result = await db.query<Group>(
       `WITH inserted AS (
-         INSERT INTO groups (community_id, name, description) VALUES ($1, $2, $3) RETURNING *
+         INSERT INTO groups (community_id, name, description, auto_min_posts, auto_min_days) VALUES ($1, $2, $3, $4, $5) RETURNING *
        ) SELECT ${GROUP_COLUMNS} FROM inserted g`,
-      [communityId, input.name, input.description ?? ''],
+      [communityId, input.name, input.description ?? '', input.autoMinPosts ?? null, input.autoMinDays ?? null],
     );
     return { ok: true, group: result.rows[0]! };
   } catch (error) {
@@ -56,15 +62,27 @@ export async function updateGroup(
   db: Queryable,
   communityId: string,
   groupId: string,
-  changes: { name?: string; description?: string },
+  changes: { name?: string; description?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
 ): Promise<UpdateGroupResult> {
   try {
+    // En las condiciones automáticas, undefined deja el valor y null lo quita.
     const result = await db.query<Group>(
       `WITH updated AS (
-         UPDATE groups SET name = COALESCE($3, name), description = COALESCE($4, description)
+         UPDATE groups SET name = COALESCE($3, name), description = COALESCE($4, description),
+                auto_min_posts = CASE WHEN $5::boolean THEN $6::integer ELSE auto_min_posts END,
+                auto_min_days = CASE WHEN $7::boolean THEN $8::integer ELSE auto_min_days END
           WHERE community_id = $1 AND id = $2 RETURNING *
        ) SELECT ${GROUP_COLUMNS} FROM updated g`,
-      [communityId, groupId, changes.name ?? null, changes.description ?? null],
+      [
+        communityId,
+        groupId,
+        changes.name ?? null,
+        changes.description ?? null,
+        changes.autoMinPosts !== undefined,
+        changes.autoMinPosts ?? null,
+        changes.autoMinDays !== undefined,
+        changes.autoMinDays ?? null,
+      ],
     );
     const group = result.rows[0];
     return group ? { ok: true, group } : { ok: false, reason: 'not_found' };
@@ -80,10 +98,13 @@ export async function deleteGroup(db: Queryable, communityId: string, groupId: s
   return (result.rowCount ?? 0) > 0;
 }
 
+/** Un miembro añadido a mano (los automáticos no se listan uno a uno: se cuentan). */
 export interface GroupMember {
   userId: string;
   displayName: string;
   createdAt: Date;
+  /** Hasta cuándo cuenta (null: sin caducidad). */
+  expiresAt: Date | null;
 }
 
 export async function listGroupMembers(
@@ -93,8 +114,13 @@ export async function listGroupMembers(
 ): Promise<GroupMember[] | null> {
   const group = await db.query(`SELECT 1 FROM groups WHERE community_id = $1 AND id = $2`, [communityId, groupId]);
   if (group.rowCount === 0) return null;
+  // Las membresías caducadas ya no cuentan: se limpian al mirar.
+  await db.query(`DELETE FROM group_members WHERE community_id = $1 AND group_id = $2 AND expires_at <= now()`, [
+    communityId,
+    groupId,
+  ]);
   const result = await db.query<GroupMember>(
-    `SELECT m.user_id AS "userId", u.display_name AS "displayName", m.created_at AS "createdAt"
+    `SELECT m.user_id AS "userId", u.display_name AS "displayName", m.created_at AS "createdAt", m.expires_at AS "expiresAt"
        FROM group_members m JOIN users u ON u.id = m.user_id
       WHERE m.community_id = $1 AND m.group_id = $2
       ORDER BY lower(u.display_name), m.user_id`,
@@ -105,20 +131,25 @@ export async function listGroupMembers(
 
 export type AddGroupMemberResult = 'added' | 'already_member' | 'invalid_reference';
 
-/** El usuario debe ser miembro de la comunidad y el grupo de esa comunidad. */
+/**
+ * El usuario debe ser miembro de la comunidad y el grupo de esa comunidad. expiresAt: hasta cuándo
+ * cuenta (grupo temporal); si ya estaba, se le cambia la caducidad.
+ */
 export async function addGroupMember(
   db: Queryable,
   communityId: string,
   groupId: string,
   userId: string,
+  expiresAt: Date | null = null,
 ): Promise<AddGroupMemberResult> {
   try {
-    const result = await db.query(
-      `INSERT INTO group_members (community_id, group_id, user_id) VALUES ($1, $2, $3)
-       ON CONFLICT DO NOTHING`,
-      [communityId, groupId, userId],
+    const result = await db.query<{ inserted: boolean }>(
+      `INSERT INTO group_members (community_id, group_id, user_id, expires_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (community_id, group_id, user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at
+       RETURNING (xmax = 0) AS inserted`,
+      [communityId, groupId, userId, expiresAt],
     );
-    return (result.rowCount ?? 0) > 0 ? 'added' : 'already_member';
+    return result.rows[0]?.inserted ? 'added' : 'already_member';
   } catch (error) {
     if (pgCode(error) === FOREIGN_KEY_VIOLATION) return 'invalid_reference';
     throw error;

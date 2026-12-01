@@ -92,9 +92,10 @@ export class AccessService {
     return members;
   }
 
-  async addMember(viewer: Viewer, groupId: string, userId: string): Promise<void> {
+  /** Añade a alguien a un grupo; con expiresAt, solo hasta esa fecha (grupo temporal). */
+  async addMember(viewer: Viewer, groupId: string, userId: string, expiresAt: Date | null = null): Promise<void> {
     await this.need(viewer, 'groups.manage', 'No tienes permiso para gestionar grupos');
-    const result = await addGroupMember(this.pool, viewer.communityId, groupId, userId);
+    const result = await addGroupMember(this.pool, viewer.communityId, groupId, userId, expiresAt);
     if (result === 'invalid_reference') {
       throw new NotFoundException('El grupo no existe o la persona no es miembro de la comunidad');
     }

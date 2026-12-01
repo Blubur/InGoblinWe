@@ -387,7 +387,11 @@ export interface Group {
   id: string;
   name: string;
   description: string;
+  /** Los que cuentan ahora: añadidos sin caducar y, si es automático, quienes cumplen. */
   memberCount: number;
+  /** Grupo automático: entra quien tenga al menos estos mensajes y/o días en la comunidad. */
+  autoMinPosts: number | null;
+  autoMinDays: number | null;
   createdAt: string;
 }
 
@@ -395,6 +399,8 @@ export interface GroupMember {
   userId: string;
   displayName: string;
   createdAt: string;
+  /** Hasta cuándo cuenta (grupo temporal); null: sin caducidad. */
+  expiresAt: string | null;
 }
 
 /** Miembro de la comunidad, para elegirlo en grupos y reglas (nunca incluye el email). */

@@ -2659,3 +2659,18 @@ button.usercard-button:active:not(:disabled) {
 .environment-bar select {
   min-width: 180px;
 }
+
+/* ---------- Grupos automáticos ---------- */
+
+.auto-group {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+}
+
+.auto-group legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
