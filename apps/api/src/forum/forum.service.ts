@@ -84,6 +84,8 @@ import {
   type Post,
   type Topic,
 } from '@goblins/database';
+import { getDiceSettings, insertDiceRolls, listDiceRollsForPosts, type DiceRoll, type NewDiceRoll } from '@goblins/database';
+import { describeRoll, parseNotation, rollTerms, type RollResult } from './dice';
 import type {
   CreateCategoryInput,
   CreateForumInput,
@@ -99,7 +101,32 @@ import { FIELD_ICONS, validateFieldValues } from './profile-values';
 import { hasCommunityPermission, requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
-export type PostView = Post & { canEdit: boolean; canDelete: boolean };
+/** Una tirada de dados de un mensaje, tal como la ve la web. */
+export interface PostRoll {
+  id: string;
+  notation: string;
+  reason: string;
+  result: RollResult;
+  total: number | null;
+  /** Texto legible: «[4, 2] + 3 = 9». */
+  detail: string;
+  createdAt: Date;
+}
+
+export function rollView(roll: DiceRoll): PostRoll {
+  const result = roll.result as RollResult;
+  return {
+    id: roll.id,
+    notation: roll.notation,
+    reason: roll.reason,
+    result,
+    total: roll.total,
+    detail: describeRoll(result),
+    createdAt: roll.createdAt,
+  };
+}
+
+export type PostView = Post & { canEdit: boolean; canDelete: boolean; rolls?: PostRoll[] };
 
 /** Tema tal como lo ve quien pregunta: si puede responder, fijarlo y cerrarlo, y cambiar su título. */
 export type TopicView = Topic & { canReply: boolean; canLock: boolean; canEditTitle: boolean };
@@ -728,14 +755,50 @@ export class ForumService {
     return listPostRevisions(this.pool, viewer.communityId, postId);
   }
 
+  /**
+   * Valida y tira (en el servidor) los dados pedidos al publicar. Se hace antes de crear el
+   * mensaje: si una tirada no vale, no se publica nada. Pide dice.roll en ese foro o tema.
+   */
+  private async prepareRolls(
+    viewer: Viewer,
+    allowed: boolean,
+    rolls: { notation: string; reason: string }[] | undefined,
+  ): Promise<NewDiceRoll[]> {
+    if (!rolls || rolls.length === 0) return [];
+    const settings = await getDiceSettings(this.pool, viewer.communityId);
+    if (!settings.enabled) throw new ForbiddenException('Los dados están desactivados en esta comunidad');
+    requirePermission(allowed, 'No tienes permiso para tirar dados aquí');
+    if (rolls.length > settings.maxRollsPerPost) {
+      throw new BadRequestException(`Como mucho ${settings.maxRollsPerPost} tiradas por mensaje`);
+    }
+    return rolls.map((roll, index) => {
+      const parsed = parseNotation(roll.notation, settings.customDice, { maxDice: settings.maxDicePerRoll });
+      if (!parsed.ok) throw new BadRequestException(rolls.length > 1 ? `Tirada ${index + 1}: ${parsed.error}` : parsed.error);
+      const result = rollTerms(parsed.terms);
+      return { notation: parsed.notation, reason: roll.reason, result, total: result.total };
+    });
+  }
+
+  private async saveRolls(viewer: Viewer, post: Post, rolls: NewDiceRoll[]): Promise<PostRoll[]> {
+    if (rolls.length === 0) return [];
+    const saved = await insertDiceRolls(
+      this.pool,
+      viewer.communityId,
+      { postId: post.id, topicId: post.topicId, userId: viewer.userId, characterId: post.characterId },
+      rolls,
+    );
+    return saved.map(rollView);
+  }
+
   async createTopic(
     viewer: Viewer,
     forumId: string,
     input: CreateTopicInput,
-  ): Promise<{ topic: Topic; post: Post }> {
+  ): Promise<{ topic: Topic; post: Post & { rolls?: PostRoll[] } }> {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
+    const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { forumId }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
     if (input.prefixId) await this.requirePrefix(viewer, input.prefixId);
     if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
@@ -756,9 +819,10 @@ export class ForumService {
         : undefined,
     });
     if (result.ok) {
+      const savedRolls = await this.saveRolls(viewer, result.post, rolls);
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, result.topic.id, result.post.id);
       await this.afterNewPost(viewer, result.topic, result.post.id, clean.body);
-      return { topic: result.topic, post: result.post };
+      return { topic: result.topic, post: { ...result.post, rolls: savedRolls } };
     }
     if (result.reason === 'forum_not_found') throw new NotFoundException('El foro no existe');
     if (result.reason === 'forum_locked') throw new ForbiddenException('El foro está bloqueado');
@@ -828,10 +892,16 @@ export class ForumService {
       listPosts(this.pool, viewer.communityId, topicId, page),
       findForum(this.pool, viewer.communityId, topic.forumId),
     ]);
+    const rolls = await listDiceRollsForPosts(
+      this.pool,
+      viewer.communityId,
+      posts.filter((post) => post.deletedAt === null).map((post) => post.id),
+    );
     const moderator = isModerator(viewer, resolver, topic);
     const locked = topic.isLocked || (forum?.isLocked ?? false);
     return posts.map((post) => ({
       ...post,
+      rolls: (rolls.get(post.id) ?? []).map(rollView),
       ...postRights(viewer, moderator, {
         authorId: post.authorId,
         isFirst: post.isFirst,
@@ -884,7 +954,9 @@ export class ForumService {
       input.characterId,
     );
     if (!post) throw new ConflictException('El mensaje ya está borrado');
-    return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }) };
+    // Las tiradas no cambian al editar: se devuelven las que ya tenía.
+    const rolls = (await listDiceRollsForPosts(this.pool, viewer.communityId, [postId])).get(postId) ?? [];
+    return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }), rolls: rolls.map(rollView) };
   }
 
   async deletePost(viewer: Viewer, postId: string): Promise<DeletePostResult> {
@@ -911,6 +983,7 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
+    const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { topic }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
     if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
     const result = await createPost(this.pool, viewer.communityId, {
@@ -920,6 +993,7 @@ export class ForumService {
       characterId: input.characterId ?? null,
     });
     if (result.ok) {
+      const savedRolls = await this.saveRolls(viewer, result.post, rolls);
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, result.post.id);
       await this.afterNewPost(viewer, topic, result.post.id, clean.body);
       const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
@@ -929,7 +1003,7 @@ export class ForumService {
         locked: false,
         replyCount: topic.replyCount + 1,
       });
-      return { ...result.post, ...rights };
+      return { ...result.post, ...rights, rolls: savedRolls };
     }
     if (result.reason === 'topic_not_found') throw new NotFoundException('El tema no existe');
     if (result.reason === 'topic_locked') throw new ForbiddenException('El tema está cerrado');

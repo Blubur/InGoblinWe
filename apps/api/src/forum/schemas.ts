@@ -66,6 +66,16 @@ export const pollSchema = z.object({
     .optional(),
 });
 
+/** Tiradas de dados al publicar: la notación (2d6+3…) y para qué. Se tiran en el servidor. */
+export const rollsSchema = z
+  .array(
+    z.object({
+      notation: z.string().trim().min(1, 'Escribe la tirada').max(100, 'Máximo 100 caracteres'),
+      reason: z.string().trim().max(200, 'Máximo 200 caracteres').default(''),
+    }),
+  )
+  .max(20, 'Como mucho 20 tiradas');
+
 export const createTopicSchema = z.object({
   title: topicTitle,
   body: postBody,
@@ -73,6 +83,7 @@ export const createTopicSchema = z.object({
   poll: pollSchema.optional(),
   /** Escribir como uno de tus personajes. */
   characterId: idSchema.optional(),
+  rolls: rollsSchema.optional(),
 });
 
 export const voteSchema = z.object({
@@ -103,6 +114,7 @@ export const topicListSchema = z.object({
 export const createPostSchema = z.object({
   body: postBody,
   characterId: idSchema.optional(),
+  rolls: rollsSchema.optional(),
 });
 
 /**

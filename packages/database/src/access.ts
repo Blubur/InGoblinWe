@@ -28,12 +28,14 @@ export const PERMISSIONS = [
   'groups.manage',
   'access.manage',
   'post.scripts',
+  'dice.roll',
   // Herramientas de administración (paso 5: permisos por herramienta).
   'customization.edit',
   'customization.publish',
   'profile_fields.manage',
   'prefixes.manage',
   'extensions.manage',
+  'dice.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -43,7 +45,7 @@ export function isPermission(value: string): value is Permission {
 }
 
 /** Permisos que un miembro tiene por defecto cuando ninguna regla decide. */
-const MEMBER_DEFAULTS: ReadonlySet<Permission> = new Set(['forum.read', 'forum.create_topic', 'forum.reply']);
+const MEMBER_DEFAULTS: ReadonlySet<Permission> = new Set(['forum.read', 'forum.create_topic', 'forum.reply', 'dice.roll']);
 
 /** Permisos que solo tienen sentido para toda la comunidad. */
 export const COMMUNITY_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
@@ -55,6 +57,7 @@ export const COMMUNITY_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set([
   'profile_fields.manage',
   'prefixes.manage',
   'extensions.manage',
+  'dice.manage',
 ]);
 
 /**
@@ -73,6 +76,7 @@ export const ADMIN_TOOL_PERMISSIONS: readonly Permission[] = [
   'customization.edit',
   'customization.publish',
   'extensions.manage',
+  'dice.manage',
 ];
 
 export type AccessMode = 'public' | 'private';

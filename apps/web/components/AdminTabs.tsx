@@ -13,6 +13,7 @@ export const ADMIN_SECTIONS = [
   { href: '/admin/campos', label: 'Campos de perfil', tool: 'profile_fields.manage' },
   { href: '/admin/personalizacion', label: 'Personalización', tool: 'customization.edit' },
   { href: '/admin/extensiones', label: 'Extensiones', tool: 'extensions.manage' },
+  { href: '/admin/dados', label: 'Dados', tool: 'dice.manage' },
 ] as const;
 
 /** Migas y pestañas comunes de las páginas de administración: solo las secciones que puede abrir quien mira. */

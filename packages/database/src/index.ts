@@ -263,3 +263,12 @@ export type {
   MemberDataEntry,
   SetExtensionDataResult,
 } from './extensions';
+export {
+  DEFAULT_DICE_SETTINGS,
+  getDiceSettings,
+  saveDiceSettings,
+  insertDiceRolls,
+  listDiceRollsForPosts,
+  listDiceLog,
+} from './dice';
+export type { DiceSettings, DiceRoll, DiceLogEntry, NewDiceRoll } from './dice';

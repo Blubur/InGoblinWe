@@ -151,6 +151,63 @@ export interface Post {
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+  /** Tiradas de dados hechas al publicarlo (no cambian al editar). */
+  rolls?: PostRoll[];
+}
+
+// ---------- Dados ----------
+
+export interface RolledDie {
+  valor: number | null;
+  cara: string;
+  descartado: boolean;
+}
+
+export interface RolledTerm {
+  expresion: string;
+  signo: 1 | -1;
+  /** d6, d20… el nombre de un dado propio, o «numero». */
+  tipo: string;
+  valores: RolledDie[];
+  subtotal: number | null;
+}
+
+/** Una tirada de un mensaje. */
+export interface PostRoll {
+  id: string;
+  notation: string;
+  reason: string;
+  result: { terminos: RolledTerm[]; total: number | null };
+  total: number | null;
+  /** «[4, 2] + 3 = 9» */
+  detail: string;
+  createdAt: string;
+}
+
+export interface CustomDie {
+  nombre: string;
+  etiqueta: string;
+  caras: string[];
+}
+
+/** Ajustes de los dados (GET /dice). */
+export interface DiceInfo {
+  enabled: boolean;
+  maxRollsPerPost: number;
+  maxDicePerRoll: number;
+  customDice: CustomDie[];
+  canManage: boolean;
+}
+
+/** Una tirada del registro (GET /dice/log). */
+export interface DiceLogEntry extends Omit<PostRoll, 'result'> {
+  result: PostRoll['result'];
+  postId: string | null;
+  topicId: string | null;
+  topicTitle: string | null;
+  userId: string | null;
+  userName: string | null;
+  characterId: string | null;
 }
 
 /** Personaje (GET /characters). */
@@ -433,6 +490,7 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
   { key: 'category.delete', label: 'Borrar categorías', communityOnly: false },
   { key: 'groups.manage', label: 'Gestionar grupos', communityOnly: true },
   { key: 'post.scripts', label: 'Scripts en mensajes (aislados)', communityOnly: false },
+  { key: 'dice.roll', label: 'Tirar dados al publicar', communityOnly: false },
   { key: 'access.manage', label: 'Gestionar permisos y acceso', communityOnly: true },
   { key: 'prefixes.manage', label: 'Gestionar prefijos de tema', communityOnly: true },
   { key: 'profile_fields.manage', label: 'Gestionar campos de perfil', communityOnly: true },
@@ -447,6 +505,7 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
     label: 'Gestionar las extensiones (instalar y activar: sus scripts aislados y su CSS los ven todos)',
     communityOnly: true,
   },
+  { key: 'dice.manage', label: 'Gestionar los dados (ajustes, dados propios y registro de tiradas)', communityOnly: true },
 ];
 
 // ---------- Extensiones ----------

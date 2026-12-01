@@ -17,6 +17,8 @@ import { PrefixBadge, prefixBadgeHtml } from '../../../components/PrefixBadge';
 import { componentSlot, TemplatePage, type TemplateComponents } from '../../../components/CommunityCustomization';
 import { TrustedHtml } from '../../../lib/templates';
 import { PollView } from '../../../components/PollView';
+import { DiceRolls } from '../../../components/DiceRolls';
+import { DiceRollInput, rollsPayload, type RollRequest } from '../../../components/DiceRollInput';
 import { CharacterPicker } from '../../../components/CharacterPicker';
 import { Miniprofile } from '../../../components/Miniprofile';
 import type { Miniprofiles, ProfileField } from '../../../lib/api';
@@ -50,6 +52,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 
   const [body, setBody] = useState('');
   const [characterId, setCharacterId] = useState('');
+  const [rolls, setRolls] = useState<RollRequest[]>([]);
   const replyForm = useRef<HTMLFormElement>(null);
   const [formError, setFormError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -124,12 +127,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     setFormError(undefined);
     const result = await api<{ post: Post }>(`/topics/${topicId}/posts`, {
       method: 'POST',
-      body: { body, characterId: characterId || undefined },
+      body: { body, characterId: characterId || undefined, rolls: rollsPayload(rolls) },
     });
     setBusy(false);
     if (!result.ok) return setFormError(result.message);
     draft.clear();
     setBody('');
+    setRolls([]);
     const newCount = postCount + 1;
     setTopic((current) =>
       current ? { ...current, replyCount: current.replyCount + 1, postCount: newCount } : current,
@@ -242,6 +246,14 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           autor_url: post.characterId ? `/personajes/${post.characterId}` : post.authorId ? `/users/${post.authorId}` : '',
           cuenta_url: post.authorId ? `/users/${post.authorId}` : '',
           avatar_url: post.characterId ? post.characterAvatarUrl : post.authorAvatarUrl,
+          tiradas: (post.rolls ?? []).map((roll) => ({
+            notacion: roll.notation,
+            motivo: roll.reason,
+            total: roll.total,
+            detalle: roll.detail,
+            terminos: roll.result.terminos,
+            fecha: roll.createdAt,
+          })),
           mensajes_autor: account?.posts ?? 0,
           temas_autor: account?.topics ?? 0,
           miniperfil: componentSlot('miniperfil', { id: post.id }),
@@ -410,6 +422,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
         </div>
         <DraftNotice draft={draft} />
         <CharacterPicker accountName={session.displayName} value={characterId} onChange={setCharacterId} />
+        <DiceRollInput value={rolls} onChange={setRolls} disabled={busy} />
         {formError && <p className="error">{formError}</p>}
         <button type="submit" disabled={busy}>
           {busy ? 'Publicando…' : 'Responder'}
@@ -653,9 +666,22 @@ function PostContentPart({
   accountName: string;
   onChanged: (post: Post) => void;
 }) {
-  if (ui.editing) return <PostEditForm post={post} isMine={isMine} accountName={accountName} patchUi={patchUi} onChanged={onChanged} />;
+  // Las tiradas van con el cuerpo (también al editar: no cambian), en todas las plantillas.
+  if (ui.editing) {
+    return (
+      <>
+        <PostEditForm post={post} isMine={isMine} accountName={accountName} patchUi={patchUi} onChanged={onChanged} />
+        <DiceRolls rolls={post.rolls} />
+      </>
+    );
+  }
   // HTML ya limpio por la API; con scripts va en una caja aislada (ver PostBody).
-  return <PostBody html={post.body} hasScripts={post.hasScripts} />;
+  return (
+    <>
+      <PostBody html={post.body} hasScripts={post.hasScripts} />
+      <DiceRolls rolls={post.rolls} />
+    </>
+  );
 }
 
 /** Citar, editar y borrar (no se muestran mientras se edita). */

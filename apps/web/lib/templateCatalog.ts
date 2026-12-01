@@ -78,7 +78,12 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       { code: '{{ mensaje.mensajes_autor | plural: "mensaje", "mensajes" }}', description: 'Mensajes de la cuenta (temas_autor: sus temas)' },
       { code: '{% si mensaje.firma != "" %}{{ mensaje.firma }}{% finsi %}', description: 'Firma (del personaje o de la cuenta)' },
       { code: '{% si mensaje.borrado %}…{% finsi %}', description: 'Mensaje borrado (es_primero: el que abre el tema)' },
-      { code: '{{ mensaje.cuerpo }}', description: 'El texto del mensaje (o el editor al editarlo)' },
+      { code: '{{ mensaje.cuerpo }}', description: 'El texto del mensaje (o el editor al editarlo), con sus tiradas de dados debajo' },
+      {
+        code: '{% para tirada en mensaje.tiradas %}\n  <p>{{ tirada.motivo }} {{ tirada.notacion }}: {{ tirada.detalle }}</p>\n{% finpara %}',
+        description:
+          'Tiradas de dados del mensaje (notacion, motivo, total, detalle, terminos, fecha). Ya salen dentro de cuerpo; para pintarlas a tu manera, esconde .dice-rolls con CSS',
+      },
       { code: '{{ mensaje.acciones }}', description: 'Botones Citar, Editar y Borrar' },
       { code: '{{ mensaje.miniperfil }}', description: 'Miniperfil completo (avatar, nombre, cifras, campos, mensaje privado)' },
       { code: '{{ mensaje.editado }}', description: '«editado» con el enlace al historial (dentro de un párrafo)' },

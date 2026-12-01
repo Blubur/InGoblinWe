@@ -1184,3 +1184,65 @@ test('editar y borrar mensajes: autor, moderador y administrador; el primer mens
   // Mensajes de temas que no se pueden ver: 404, igual que si no existieran.
   await assert.rejects(s.controller.deletePost(member, '00000000-0000-4000-8000-000000000000'), NOT_FOUND);
 });
+
+test('dados: se tiran en el servidor al publicar y quedan en el mensaje y en el registro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const { DiceService } = await import('./dice.service');
+  const dice = new DiceService(temp!.pool);
+  const member = { communityId: s.communityId, userId: s.memberId, isAdmin: false };
+  const admin = { communityId: s.communityId, userId: s.adminId, isAdmin: true };
+
+  const created = await s.service.createTopic(member, forumId, {
+    title: 'Aventura',
+    body: 'Ataco al goblin',
+    rolls: [{ notation: '1d20+5', reason: 'Ataque' }, { notation: '2d6', reason: '' }],
+  });
+  assert.equal(created.post.rolls?.length, 2);
+  const [attack] = created.post.rolls!;
+  assert.equal(attack!.notation, '1d20+5');
+  assert.equal(attack!.reason, 'Ataque');
+  assert.ok(attack!.total! >= 6 && attack!.total! <= 25);
+
+  // Al listar y al editar, el mensaje conserva sus tiradas (no se pueden cambiar).
+  const posts = await s.service.listPosts(member, created.topic.id, {});
+  assert.deepEqual(posts[0]!.rolls!.map((r) => r.total), created.post.rolls!.map((r) => r.total));
+  const edited = await s.service.editPost(member, created.post.id, { body: 'Ataco al goblin (editado)' });
+  assert.equal(edited.rolls?.length, 2);
+
+  // Una tirada mal escrita: no se publica nada.
+  await assert.rejects(s.service.createPost(member, created.topic.id, { body: 'x', rolls: [{ notation: '1d1', reason: '' }] }), BadRequestException);
+
+  // Ajustes: solo quien gestiona; límites y dados propios.
+  await assert.rejects(dice.save(member, { enabled: true, maxRollsPerPost: 1, maxDicePerRoll: 5, customDice: [] }), ForbiddenException);
+  await dice.save(admin, {
+    enabled: true,
+    maxRollsPerPost: 1,
+    maxDicePerRoll: 5,
+    customDice: [{ nombre: 'destino', etiqueta: 'Destino', caras: ['Éxito', 'Fallo'] }],
+  });
+  await assert.rejects(
+    s.service.createPost(member, created.topic.id, { body: 'x', rolls: [{ notation: '1d6', reason: '' }, { notation: '1d6', reason: '' }] }),
+    BadRequestException,
+  );
+  await assert.rejects(s.service.createPost(member, created.topic.id, { body: 'x', rolls: [{ notation: '6d6', reason: '' }] }), BadRequestException);
+  const reply = await s.service.createPost(member, created.topic.id, { body: 'Destino', rolls: [{ notation: '1d[destino]', reason: '' }] });
+  assert.ok(['Éxito', 'Fallo'].includes(reply.rolls![0]!.result.terminos[0]!.valores[0]!.cara));
+  assert.equal(reply.rolls![0]!.total, null);
+
+  // Sin el permiso dice.roll en ese foro, o con los dados apagados, no se tira.
+  await s.access.setRule(s.as('admin'), { userId: s.memberId, forumId, permission: 'dice.roll', allowed: false });
+  await assert.rejects(s.service.createPost(member, created.topic.id, { body: 'x', rolls: [{ notation: '1d6', reason: '' }] }), ForbiddenException);
+  await dice.save(admin, { enabled: false, maxRollsPerPost: 1, maxDicePerRoll: 5, customDice: [] });
+  await assert.rejects(s.service.createPost(admin, created.topic.id, { body: 'x', rolls: [{ notation: '1d6', reason: '' }] }), ForbiddenException);
+
+  // Registro: solo quien gestiona; las tiradas siguen ahí aunque se borre el tema.
+  await assert.rejects(dice.log(member, { limit: 50, offset: 0 }), ForbiddenException);
+  assert.equal((await dice.log(admin, { limit: 50, offset: 0 })).length, 3);
+  await s.service.deletePost(admin, created.post.id);
+  const log = await dice.log(admin, { limit: 50, offset: 0 });
+  assert.equal(log.length, 3);
+  assert.ok(log.every((roll) => roll.topicId === null));
+  assert.equal((await dice.log(admin, { userId: s.adminId, limit: 50, offset: 0 })).length, 0);
+});

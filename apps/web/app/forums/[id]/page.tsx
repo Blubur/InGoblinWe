@@ -1,5 +1,6 @@
 'use client';
 
+import { DiceRollInput, rollsPayload, type RollRequest } from '../../../components/DiceRollInput';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
@@ -37,6 +38,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
   const [filter, setFilter] = useState<string | undefined>();
   const [prefixId, setPrefixId] = useState('');
   const [characterId, setCharacterId] = useState('');
+  const [rolls, setRolls] = useState<RollRequest[]>([]);
   const [poll, setPoll] = useState<PollDraft | undefined>();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -97,6 +99,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         prefixId: prefixId || undefined,
         poll: poll ? pollPayload(poll) : undefined,
         characterId: characterId || undefined,
+        rolls: rollsPayload(rolls),
       },
     });
     if (!result.ok) {
@@ -249,6 +252,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         }}
       />
       <CharacterPicker accountName={session.displayName} value={characterId} onChange={setCharacterId} />
+      <DiceRollInput value={rolls} onChange={setRolls} disabled={busy} />
       <label className="split-pick">
         <input type="checkbox" checked={Boolean(poll)} onChange={(e) => setPoll(e.target.checked ? EMPTY_POLL : undefined)} />{' '}
         Añadir una encuesta

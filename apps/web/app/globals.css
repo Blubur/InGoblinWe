@@ -2992,3 +2992,122 @@ svg.icono:not([width]) {
 .extension-data {
   margin: 0;
 }
+
+/* ---------- Dados ---------- */
+
+.dice-rolls {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dice-roll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 2px solid var(--sage-line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--moss) 7%, #ffffff);
+}
+
+.dice-roll-head {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dice-roll-values,
+.dice-term {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.dice-die {
+  min-width: 1.9em;
+  padding: 1px 7px;
+  border: 2px solid var(--moss);
+  border-radius: 8px;
+  background: #ffffff;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dice-die.discarded {
+  border-color: var(--sage-line);
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.dice-sign {
+  color: var(--ink-soft);
+}
+
+.dice-constant {
+  font-weight: 700;
+}
+
+.dice-total strong {
+  font-size: 1.1rem;
+}
+
+.dice-input {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 2px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+}
+
+.dice-input legend {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.dice-input-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.dice-input-toggle {
+  margin: 0;
+}
+
+.dice-input-toggle button,
+.dice-quick button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dice-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.dice-custom {
+  display: grid;
+  gap: 10px;
+}
+
+.dice-log td {
+  vertical-align: top;
+}
+
+@media (max-width: 640px) {
+  .dice-input-row {
+    grid-template-columns: 1fr;
+  }
+}

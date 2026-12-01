@@ -103,7 +103,7 @@ cargar().catch(function (error) { console.error(error); });
   border-radius: 12px;
   padding: 12px 16px;
   margin: 12px 0;
-  background: var(--card);
+  background: #ffffff;
 }
 .saludo-tarjeta small {
   margin-left: 8px;

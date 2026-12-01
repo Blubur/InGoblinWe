@@ -167,10 +167,12 @@ const TEMA = `{% comentario %}
 const MENSAJE = `{% comentario %}
   Cada mensaje de un tema (se repite por cada uno; tema.html los coloca con {{ mensaje.tarjeta }}).
   Variables: mensaje (id, fecha, fecha_edicion, firma, borrado, es_primero, autor, cuenta, personaje,
-  autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url).
+  autor_url, cuenta_url, avatar_url, mensajes_autor, temas_autor, url, tiradas).
   Componentes del mensaje: miniperfil, seleccionar (al dividir el tema), editado (enlace al
-  historial), enlace (copiar el enlace), historial, cuerpo (el texto, o el editor al editar),
-  acciones (citar, editar, borrar) y avatar.
+  historial), enlace (copiar el enlace), historial, cuerpo (el texto, o el editor al editar, con
+  las tiradas de dados debajo), acciones (citar, editar, borrar) y avatar.
+  Tiradas de dados: ya salen en el cuerpo. Para pintarlas a tu manera, esconde .dice-rolls con
+  CSS y recorre mensaje.tiradas (cada una: notacion, motivo, total, detalle, terminos, fecha).
 {% fincomentario %}
 {% si mensaje.borrado %}
 <article class="card post post-deleted" id="post-{{ mensaje.id }}">
