@@ -21,7 +21,8 @@ import {
 } from '@goblins/database';
 import { cleanPostHtml } from './post-html';
 import type { CreateConversationInput } from './schemas';
-import type { Viewer } from './viewer';
+import { requireVerifiedEmail, type Viewer } from './viewer';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
 
 /** Conversación abierta: además, si quien mira puede añadir participantes. */
 export type ConversationDetail = Conversation & { canAddParticipants: boolean; messageCount: number };
@@ -42,7 +43,10 @@ const NOT_FOUND = 'La conversación no existe';
  * siempre como la propia cuenta. Quien la empieza puede añadir participantes (hasta 20 en total).
  */
 export class MessagesService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly limiter: RateLimiter = new RateLimiter(null),
+  ) {}
 
   async list(viewer: Viewer, page: PageOptions): Promise<{ conversations: Conversation[]; total: number; unread: number }> {
     const [conversations, total, unread] = await Promise.all([
@@ -78,6 +82,8 @@ export class MessagesService {
   }
 
   async create(viewer: Viewer, input: CreateConversationInput): Promise<ConversationDetail> {
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`privados:${viewer.communityId}:${viewer.userId}`, LIMITS.privateMessages);
     const body = cleanBody(input.body);
     const result = await createConversation(this.pool, viewer.communityId, {
       createdBy: viewer.userId,
@@ -106,6 +112,8 @@ export class MessagesService {
 
   async reply(viewer: Viewer, id: string, rawBody: string): Promise<PrivateMessage> {
     await this.requireConversation(viewer, id);
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`privados:${viewer.communityId}:${viewer.userId}`, LIMITS.privateMessages);
     const message = await addPrivateMessage(this.pool, viewer.communityId, id, viewer.userId, cleanBody(rawBody));
     if (!message) throw new NotFoundException(NOT_FOUND);
     await this.notify(viewer, id, message.id);

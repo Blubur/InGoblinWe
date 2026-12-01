@@ -3212,3 +3212,18 @@ svg.icono:not([width]) {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* ---------- Verificación del correo ---------- */
+
+.verify-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 2px solid var(--ok);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ok) 8%, #ffffff);
+  font-size: 0.9rem;
+}

@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
@@ -20,7 +21,9 @@ import { hashToken } from '../auth/tokens';
 import { parse } from '../common/parse';
 import { requireViewer } from '../forum/forum.controller';
 import { idSchema, pageSchema } from '../forum/schemas';
-import { APP_CONFIG } from '../infra/tokens';
+import { APP_CONFIG, RATE_LIMITER } from '../infra/tokens';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
+import { AuthService } from '../auth/auth.service';
 import { AccountService } from './account.service';
 import { changeEmailSchema, changePasswordSchema, directorySchema, snippetSchema, updateProfileSchema, updateSnippetSchema } from './schemas';
 
@@ -41,6 +44,8 @@ export class AccountController {
   constructor(
     @Inject(AccountService) private readonly account: AccountService,
     @Inject(APP_CONFIG) config: AppConfig,
+    @Optional() @Inject(RATE_LIMITER) private readonly limiter: RateLimiter = new RateLimiter(null),
+    @Optional() @Inject(AuthService) private readonly auth?: AuthService,
   ) {
     this.cookieName = sessionCookieName(config.NODE_ENV === 'production');
   }
@@ -62,13 +67,24 @@ export class AccountController {
     const auth = requireSession(req);
     const token = readCookie(req.headers.cookie, this.cookieName);
     if (!token) throw new UnauthorizedException('No has iniciado sesión');
+    await this.limiter.hit(`cuenta:${auth.userId}`, LIMITS.accountChanges);
     await this.account.changePassword(auth.userId, hashToken(token), parse(changePasswordSchema, body));
   }
 
   @Put('email')
   async changeEmail(@Req() req: AuthRequest, @Body() body: unknown) {
     const auth = requireSession(req);
-    return { account: await this.account.changeEmail(auth.userId, parse(changeEmailSchema, body)) };
+    const input = parse(changeEmailSchema, body);
+    await this.limiter.hit(`cuenta:${auth.userId}`, LIMITS.accountChanges);
+    const account = await this.account.changeEmail(auth.userId, input);
+    // El correo nuevo queda sin confirmar: se envía el enlace (si la plataforma lo pide).
+    if (this.auth?.verificationRequired && input.email !== auth.email) {
+      await this.auth.sendVerification(auth.userId, {
+        host: req.effectiveHost ?? req.headers.host,
+        communityName: req.tenant?.kind === 'community' ? req.tenant.community.name : undefined,
+      });
+    }
+    return { account };
   }
 
   // Biblioteca personal de códigos: la misma en todas las comunidades.

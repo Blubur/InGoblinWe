@@ -12,6 +12,15 @@ export interface Viewer {
   communityId: string;
   userId: string;
   isAdmin: boolean;
+  /** Tiene que confirmar su correo antes de participar. */
+  mustVerifyEmail?: boolean;
+}
+
+/** Publicar, escribir mensajes, comprar…: hace falta haber confirmado el correo (si se pide). */
+export function requireVerifiedEmail(viewer: Viewer): void {
+  if (viewer.mustVerifyEmail) {
+    throw new ForbiddenException('Confirma tu correo para participar: te hemos enviado un enlace (puedes pedir otro desde el aviso de arriba)');
+  }
 }
 
 export function resolverFor(pool: Pool, viewer: Viewer): Promise<AccessResolver> {

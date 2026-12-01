@@ -3,7 +3,9 @@ import type { Redis } from 'ioredis';
 import { parseConfig, describeError, type AppConfig } from '@goblins/core';
 import { createPool, type Pool } from '@goblins/database';
 import { createRedis } from './redis';
-import { APP_CONFIG, DB_POOL, REDIS } from './tokens';
+import { APP_CONFIG, DB_POOL, MAILER, RATE_LIMITER, REDIS } from './tokens';
+import { createMailer, type Mailer } from '../mail/mailer';
+import { RateLimiter } from '../common/rate-limit';
 
 @Global()
 @Module({
@@ -24,8 +26,10 @@ import { APP_CONFIG, DB_POOL, REDIS } from './tokens';
       inject: [APP_CONFIG],
       useFactory: (config: AppConfig): Redis => createRedis(config.REDIS_URL),
     },
+    { provide: MAILER, inject: [APP_CONFIG], useFactory: (config: AppConfig): Mailer => createMailer(config) },
+    { provide: RATE_LIMITER, inject: [REDIS], useFactory: (redis: Redis): RateLimiter => new RateLimiter(redis) },
   ],
-  exports: [APP_CONFIG, DB_POOL, REDIS],
+  exports: [APP_CONFIG, DB_POOL, REDIS, MAILER, RATE_LIMITER],
 })
 export class InfraModule implements OnApplicationShutdown {
   constructor(

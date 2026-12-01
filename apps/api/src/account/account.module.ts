@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import type { Pool } from '@goblins/database';
 import { PasswordHasher } from '../auth/password';
 import { DB_POOL } from '../infra/tokens';
@@ -6,6 +7,7 @@ import { AccountController, DirectoryController, UsersController } from './accou
 import { AccountService } from './account.service';
 
 @Module({
+  imports: [AuthModule],
   controllers: [AccountController, UsersController, DirectoryController],
   providers: [
     {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import type { Pool } from '@goblins/database';
-import { DB_POOL } from '../infra/tokens';
+import { DB_POOL, RATE_LIMITER } from '../infra/tokens';
+import type { RateLimiter } from '../common/rate-limit';
 import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
 import { DiceController } from './dice.controller';
@@ -15,13 +16,13 @@ import { MessagesService } from './messages.service';
   providers: [
     {
       provide: ForumService,
-      inject: [DB_POOL],
-      useFactory: (pool: Pool) => new ForumService(pool),
+      inject: [DB_POOL, RATE_LIMITER],
+      useFactory: (pool: Pool, limiter: RateLimiter) => new ForumService(pool, limiter),
     },
     {
       provide: MessagesService,
-      inject: [DB_POOL],
-      useFactory: (pool: Pool) => new MessagesService(pool),
+      inject: [DB_POOL, RATE_LIMITER],
+      useFactory: (pool: Pool, limiter: RateLimiter) => new MessagesService(pool, limiter),
     },
     {
       provide: DiceService,

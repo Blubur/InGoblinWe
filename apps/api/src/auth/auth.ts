@@ -21,6 +21,13 @@ export interface AuthContext {
   canCreateCommunities: boolean;
   /** Token que el cliente debe devolver en X-CSRF-Token al modificar datos. */
   csrfToken: string;
+  /** Si confirmó su correo. */
+  emailVerified?: boolean;
+  /**
+   * Debe confirmar su correo antes de participar (publicar, escribir mensajes, comprar…): la
+   * plataforma pide verificación y aún no lo ha hecho.
+   */
+  mustVerifyEmail?: boolean;
 }
 
 export type AuthRequest = TenantRequest & { auth?: AuthContext };

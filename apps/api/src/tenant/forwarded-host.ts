@@ -5,6 +5,8 @@ import { safeEqual } from '../auth/tokens';
 export const FORWARDED_HOST_HEADER = 'x-goblins-host';
 /** Prueba de que quien reenvía es el proxy de la web y no un cliente cualquiera. */
 export const PROXY_SECRET_HEADER = 'x-goblins-proxy-secret';
+/** IP del navegador, reenviada por el proxy de la web (para los límites de intentos). */
+export const CLIENT_IP_HEADER = 'x-goblins-client-ip';
 
 export type EffectiveHost =
   | { ok: true; host: string | undefined }

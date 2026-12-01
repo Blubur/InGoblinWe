@@ -307,3 +307,5 @@ export type {
   InventoryChangeResult,
   InventoryMovement,
 } from './economy';
+export { createEmailVerification, consumeEmailVerification } from './users';
+export type { VerifyEmailResult } from './users';

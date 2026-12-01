@@ -62,7 +62,13 @@ export function requireViewer(req: AuthRequest): Viewer {
   if (req.auth.role !== 'admin' && req.auth.role !== 'member') {
     throw new ForbiddenException('No perteneces a esta comunidad');
   }
-  return { communityId: req.tenant.community.id, userId: req.auth.userId, isAdmin: req.auth.role === 'admin' };
+  return {
+    communityId: req.tenant.community.id,
+    userId: req.auth.userId,
+    isAdmin: req.auth.role === 'admin',
+    // Solo si hace falta (así el objeto queda igual para quien ya está verificado).
+    ...(req.auth.mustVerifyEmail ? { mustVerifyEmail: true } : {}),
+  };
 }
 
 @Controller()

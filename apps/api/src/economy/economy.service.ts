@@ -22,7 +22,8 @@ import {
   type Pool,
   type ShopItemInput,
 } from '@goblins/database';
-import { hasCommunityPermission, type Viewer } from '../forum/viewer';
+import { hasCommunityPermission, requireVerifiedEmail, type Viewer } from '../forum/viewer';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
 
 const INVENTORY_ERRORS: Record<Exclude<InventoryChangeResult, { ok: true }>['reason'], string> = {
   not_found: 'Ese artículo no existe',
@@ -46,7 +47,10 @@ function inventoryFail(result: InventoryChangeResult): number {
  * (ajustes, artículos, ajustes de saldo y entregas) pide economy.manage.
  */
 export class EconomyService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly limiter: RateLimiter = new RateLimiter(null),
+  ) {}
 
   private canManage(viewer: Viewer): Promise<boolean> {
     return hasCommunityPermission(this.pool, viewer, 'economy.manage');
@@ -141,6 +145,8 @@ export class EconomyService {
 
   async buy(viewer: Viewer, itemId: string, quantity: number) {
     const settings = await this.requireEnabled(viewer);
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`compras:${viewer.communityId}:${viewer.userId}`, LIMITS.purchases);
     const result = await buyShopItem(this.pool, viewer.communityId, { userId: viewer.userId, itemId, quantity });
     if (result.ok) return { balance: result.balance, owned: result.owned, item: result.item };
     switch (result.reason) {
@@ -179,12 +185,16 @@ export class EconomyService {
 
   async transfer(viewer: Viewer, input: { itemId: string; toUserId: string; quantity: number; note: string }): Promise<{ quantity: number }> {
     await this.requireEnabled(viewer);
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`inventario:${viewer.communityId}:${viewer.userId}`, LIMITS.inventory);
     const result = await transferInventoryItem(this.pool, viewer.communityId, { ...input, fromUserId: viewer.userId });
     return { quantity: inventoryFail(result) };
   }
 
   async use(viewer: Viewer, input: { itemId: string; note: string }): Promise<{ quantity: number }> {
     await this.requireEnabled(viewer);
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`inventario:${viewer.communityId}:${viewer.userId}`, LIMITS.inventory);
     const result = await useInventoryItem(this.pool, viewer.communityId, { ...input, userId: viewer.userId });
     return { quantity: inventoryFail(result) };
   }

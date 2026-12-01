@@ -74,10 +74,18 @@ export async function updateProfile(
   return findAccount(db, userId);
 }
 
-/** Cambia el email (ya en minúsculas). Devuelve false si otra cuenta ya lo usa. */
+/**
+ * Cambia el email (ya en minúsculas). Devuelve false si otra cuenta ya lo usa. Si cambia de verdad,
+ * el nuevo queda sin verificar.
+ */
 export async function changeEmail(db: Queryable, userId: string, email: string): Promise<boolean> {
   try {
-    await db.query(`UPDATE users SET email = $2, updated_at = now() WHERE id = $1`, [userId, email]);
+    await db.query(
+      `UPDATE users SET email = $2, updated_at = now(),
+              email_verified_at = CASE WHEN email = $2 THEN email_verified_at ELSE NULL END
+        WHERE id = $1`,
+      [userId, email],
+    );
     return true;
   } catch (error) {
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === UNIQUE_VIOLATION) {

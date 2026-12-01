@@ -14,6 +14,10 @@ export interface Me {
     canCreateCommunities: boolean;
   };
   csrfToken: string;
+  /** Si confirmó su correo. */
+  emailVerified?: boolean;
+  /** Debe confirmarlo antes de participar (publicar, escribir mensajes, comprar…). */
+  mustVerifyEmail?: boolean;
 }
 
 export interface CommunitySummary {

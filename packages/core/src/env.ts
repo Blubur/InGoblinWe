@@ -14,6 +14,13 @@ export const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().min(32, 'debe tener al menos 32 caracteres').optional(),
   ),
+  // Correo saliente con Resend (https://resend.com, tiene plan gratuito): la clave y el remitente,
+  // p. ej. «Goblins <no-responder@tudominio.com>» (el dominio debe estar verificado en Resend).
+  // Sin clave, en desarrollo los correos se escriben en el log; en producción no se envían.
+  RESEND_API_KEY: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional()),
+  MAIL_FROM: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(3).optional()),
+  // Verificación del correo de las cuentas nuevas: auto (si se pueden enviar correos), required o off.
+  EMAIL_VERIFICATION: z.enum(['auto', 'required', 'off']).default('auto'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

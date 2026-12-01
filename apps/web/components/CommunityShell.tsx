@@ -46,6 +46,40 @@ export function useEconomy(): { info: EconomyInfo | undefined; refresh: () => vo
   return useContext(EconomyContext);
 }
 
+/**
+ * Aviso para quien aún no ha confirmado su correo (si la plataforma lo pide): hasta entonces puede
+ * leer, pero no publicar, escribir mensajes ni comprar. Permite pedir otro enlace.
+ */
+function VerifyEmailNotice({ email }: { email: string }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [message, setMessage] = useState<string | undefined>();
+  async function resend() {
+    setState('sending');
+    const result = await api<{ status: 'sent' | 'already' | 'unavailable' }>('/auth/resend-verification', { method: 'POST' });
+    if (!result.ok) {
+      setState('error');
+      return setMessage(result.message);
+    }
+    if (result.data.status === 'already') return window.location.reload();
+    setState(result.data.status === 'sent' ? 'sent' : 'error');
+    setMessage(result.data.status === 'sent' ? undefined : 'No se pudo enviar el correo ahora mismo. Prueba más tarde.');
+  }
+  return (
+    <div className="verify-banner" role="status">
+      <strong>Confirma tu correo.</strong> Te hemos enviado un enlace a <strong>{email}</strong>: hasta que lo abras puedes leer, pero no
+      publicar, escribir mensajes ni comprar.{' '}
+      {state === 'sent' ? (
+        <span>Enlace enviado: mira tu correo (y la carpeta de spam).</span>
+      ) : (
+        <button type="button" className="secondary small" disabled={state === 'sending'} onClick={() => void resend()}>
+          {state === 'sending' ? 'Enviando…' : 'Enviar otro enlace'}
+        </button>
+      )}
+      {message && <span className="error"> {message}</span>}
+    </div>
+  );
+}
+
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
 export function refreshNotificationCount(): void {
   window.dispatchEvent(new Event('goblins:avisos'));
@@ -149,6 +183,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
   const [tools, setTools] = useState<string[] | undefined>();
   const [extensions, setExtensions] = useState<ActiveExtension[] | undefined>();
+  const [mustVerifyEmail, setMustVerifyEmail] = useState(false);
   const [economy, setEconomy] = useState<EconomyInfo | undefined>();
   const refreshEconomy = useMemo(
     () => () => void api<EconomyInfo>('/economy').then((result) => result.ok && setEconomy(result.data)),
@@ -195,6 +230,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       }
       setCsrfToken(me.data.csrfToken);
       setSession(me.data.user);
+      setMustVerifyEmail(me.data.mustVerifyEmail === true);
       const [mine, active, eco] = await Promise.all([
         api<{ tools: string[] }>('/my-tools'),
         api<{ extensions: ActiveExtension[] }>('/extensions/active'),
@@ -305,6 +341,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
         extensions={extensions}
       />
+      {mustVerifyEmail && <VerifyEmailNotice email={session.email} />}
       <HtmlZone html={zones.header} zone="header" />
       {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}
       {children(session)}

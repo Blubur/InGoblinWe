@@ -5,6 +5,7 @@ import {
   HttpCode,
   Inject,
   InternalServerErrorException,
+  Optional,
   Post,
   Req,
   Res,
@@ -13,7 +14,10 @@ import {
 import type { Response } from 'express';
 import type { AppConfig } from '@goblins/core';
 import { parse } from '../common/parse';
-import { APP_CONFIG } from '../infra/tokens';
+import { APP_CONFIG, RATE_LIMITER } from '../infra/tokens';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
+import { clientIp } from './tenant-ip';
+import { verifyEmailSchema } from './schemas';
 import type { Tenant } from '../tenant/tenant';
 import type { AuthContext, AuthRequest } from './auth';
 import { AuthService, type SessionResult } from './auth.service';
@@ -31,6 +35,8 @@ function publicAuth(auth: AuthContext) {
       canCreateCommunities: auth.canCreateCommunities,
     },
     csrfToken: auth.csrfToken,
+    emailVerified: auth.emailVerified ?? true,
+    mustVerifyEmail: auth.mustVerifyEmail ?? false,
   };
 }
 
@@ -42,6 +48,7 @@ export class AuthController {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Optional() @Inject(RATE_LIMITER) private readonly limiter: RateLimiter = new RateLimiter(null),
   ) {
     this.production = config.NODE_ENV === 'production';
     this.cookieName = sessionCookieName(this.production);
@@ -49,7 +56,9 @@ export class AuthController {
 
   @Post('register')
   async register(@Req() req: AuthRequest, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.register(this.tenantOf(req), parse(registerSchema, body));
+    await this.limiter.hit(`registro:ip:${this.ip(req)}`, LIMITS.registerPerIp);
+    const tenant = this.tenantOf(req);
+    const result = await this.auth.register(tenant, parse(registerSchema, body), this.origin(req));
     return this.startSession(res, result, 201);
   }
 
@@ -57,9 +66,12 @@ export class AuthController {
   @HttpCode(200)
   async login(@Req() req: AuthRequest, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     // Una sesión anterior de este navegador se cierra: cada login estrena token.
+    const input = parse(loginSchema, body);
+    await this.limiter.hit(`login:ip:${this.ip(req)}`, LIMITS.loginPerIp);
+    await this.limiter.hit(`login:email:${input.email}`, LIMITS.loginPerEmail);
     const previous = readCookie(req.headers.cookie, this.cookieName);
     if (previous) await this.auth.logout(previous);
-    const result = await this.auth.login(this.tenantOf(req), parse(loginSchema, body));
+    const result = await this.auth.login(this.tenantOf(req), input);
     return this.startSession(res, result, 200);
   }
 
@@ -71,10 +83,40 @@ export class AuthController {
     res.clearCookie(this.cookieName, sessionCookieOptions(this.production, 0));
   }
 
+  /** Confirmar el correo con el enlace recibido (no hace falta tener la sesión abierta). */
+  @Post('verify-email')
+  @HttpCode(200)
+  async verifyEmail(@Req() req: AuthRequest, @Body() body: unknown) {
+    await this.limiter.hit(`verificar:ip:${this.ip(req)}`, LIMITS.verifyPerIp);
+    await this.auth.verifyEmail(parse(verifyEmailSchema, body).token);
+    return { verified: true };
+  }
+
+  /** Otro enlace para confirmar el correo (a la cuenta con la sesión abierta). */
+  @Post('resend-verification')
+  @HttpCode(200)
+  async resendVerification(@Req() req: AuthRequest) {
+    if (!req.auth) throw new UnauthorizedException('No has iniciado sesión');
+    await this.limiter.hit(`verificar:reenvio:${req.auth.userId}`, LIMITS.resendVerification);
+    return { status: await this.auth.sendVerification(req.auth.userId, this.origin(req)) };
+  }
+
   @Get('me')
   me(@Req() req: AuthRequest) {
     if (!req.auth) throw new UnauthorizedException('No has iniciado sesión');
     return publicAuth(req.auth);
+  }
+
+  private ip(req: AuthRequest): string {
+    return clientIp(req.headers, req.socket?.remoteAddress, this.config.PROXY_SHARED_SECRET);
+  }
+
+  /** Host al que llevan los enlaces de los correos: donde se hizo la petición. */
+  private origin(req: AuthRequest) {
+    return {
+      host: req.effectiveHost ?? req.headers.host,
+      communityName: req.tenant?.kind === 'community' ? req.tenant.community.name : undefined,
+    };
   }
 
   private tenantOf(req: AuthRequest): Tenant {

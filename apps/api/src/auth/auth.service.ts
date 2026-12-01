@@ -1,5 +1,7 @@
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import {
+  consumeEmailVerification,
+  createEmailVerification,
   addMembership,
   createSession,
   createUser,
@@ -17,9 +19,25 @@ import type { AuthContext, AuthRole } from './auth';
 import type { PasswordHasher } from './password';
 import type { LoginInput, RegisterInput } from './schemas';
 import { deriveCsrfToken, generateSessionToken, hashToken } from './tokens';
+import { escapeMailHtml, type Mailer } from '../mail/mailer';
 
 export interface AuthServiceOptions {
   sessionTtlSeconds: number;
+  /** Si las cuentas nuevas deben confirmar su correo antes de participar. */
+  requireEmailVerification?: boolean;
+  /** Para enviar el enlace de verificación. */
+  mailer?: Mailer;
+  /** Enlaces con https (producción). */
+  secureLinks?: boolean;
+}
+
+/** Cuánto vale un enlace de verificación. */
+export const VERIFICATION_TTL_SECONDS = 48 * 3600;
+
+/** Dónde se registró o pidió el enlace: el host al que lleva. */
+export interface LinkOrigin {
+  host: string | undefined;
+  communityName?: string;
 }
 
 export interface SessionResult {
@@ -55,7 +73,7 @@ export class AuthService {
    * y únicamente si la contraseña es la de esa cuenta. Quien no la conozca no
    * averigua nada más que "no se pudo".
    */
-  async register(tenant: Tenant, input: RegisterInput): Promise<SessionResult> {
+  async register(tenant: Tenant, input: RegisterInput, origin: LinkOrigin = { host: undefined }): Promise<SessionResult> {
     const communityId = tenant.kind === 'community' ? tenant.community.id : null;
     const unavailable = new ConflictException(
       'No se pudo completar el registro: el email ya está en uso o la contraseña no coincide con esa cuenta',
@@ -90,6 +108,9 @@ export class AuthService {
       });
       if (!created) throw unavailable;
       user = created;
+      // Cuenta nueva: se le envía el enlace para confirmar el correo (si se pide). Si el correo
+      // falla, la cuenta queda creada y puede pedir otro enlace.
+      if (this.options.requireEmailVerification) await this.sendVerificationEmail(user, origin);
     }
 
     return this.openSession(user, communityId, communityId === null ? platformRole(user) : 'member');
@@ -152,7 +173,68 @@ export class AuthService {
       role,
       canCreateCommunities: canCreate(user, role),
       csrfToken: deriveCsrfToken(token),
+      ...this.verificationState(user, role),
     };
+  }
+
+  /** Si confirmó su correo y si debe hacerlo antes de participar (el propietario nunca lo necesita). */
+  private verificationState(user: User, role: AuthRole): { emailVerified: boolean; mustVerifyEmail: boolean } {
+    const emailVerified = user.emailVerifiedAt !== null;
+    return { emailVerified, mustVerifyEmail: Boolean(this.options.requireEmailVerification) && !emailVerified && role !== 'owner' };
+  }
+
+  /** Si la plataforma pide verificar el correo. */
+  get verificationRequired(): boolean {
+    return Boolean(this.options.requireEmailVerification);
+  }
+
+  /**
+   * Envía (otra vez) el enlace para confirmar el correo actual de la cuenta. 'already' si ya está
+   * confirmado; 'unavailable' si no se pueden enviar correos o el envío falló.
+   */
+  async sendVerification(userId: string, origin: LinkOrigin): Promise<'sent' | 'already' | 'unavailable'> {
+    const user = await findActiveUserById(this.pool, userId);
+    if (!user) throw new UnauthorizedException('No has iniciado sesión');
+    if (user.emailVerifiedAt !== null) return 'already';
+    return (await this.sendVerificationEmail(user, origin)) ? 'sent' : 'unavailable';
+  }
+
+  private async sendVerificationEmail(user: User, origin: LinkOrigin): Promise<boolean> {
+    const mailer = this.options.mailer;
+    if (!mailer?.enabled || !origin.host) return false;
+    const token = generateSessionToken();
+    await createEmailVerification(this.pool, {
+      userId: user.id,
+      email: user.email,
+      tokenHash: hashToken(token),
+      ttlSeconds: VERIFICATION_TTL_SECONDS,
+    });
+    const link = `${this.options.secureLinks ? 'https' : 'http'}://${origin.host}/verificar?token=${encodeURIComponent(token)}`;
+    const site = origin.communityName ?? 'Goblins';
+    return mailer.send({
+      to: user.email,
+      subject: `Confirma tu correo en ${site}`,
+      text: `Hola, ${user.displayName}:\n\nPara confirmar tu correo y empezar a participar en ${site}, abre este enlace (vale 48 horas):\n\n${link}\n\nSi no te has registrado tú, ignora este mensaje.`,
+      html:
+        `<p>Hola, ${escapeMailHtml(user.displayName)}:</p>` +
+        `<p>Para confirmar tu correo y empezar a participar en <strong>${escapeMailHtml(site)}</strong>, pulsa el enlace (vale 48 horas):</p>` +
+        `<p><a href="${escapeMailHtml(link)}">Confirmar mi correo</a></p>` +
+        `<p style="color:#666">Si no te has registrado tú, ignora este mensaje.</p>`,
+    });
+  }
+
+  /** Usa un enlace de verificación. */
+  async verifyEmail(token: string): Promise<{ userId: string }> {
+    const result = await consumeEmailVerification(this.pool, hashToken(token));
+    if (result.ok) return { userId: result.userId };
+    switch (result.reason) {
+      case 'expired':
+        throw new BadRequestException('El enlace ha caducado: pide otro desde el aviso del foro');
+      case 'changed':
+        throw new BadRequestException('Ese enlace era para otro correo: la cuenta lo ha cambiado. Pide otro enlace');
+      default:
+        throw new BadRequestException('El enlace no es válido o ya se usó');
+    }
   }
 
   private async openSession(user: User, communityId: string | null, role: AuthRole): Promise<SessionResult> {
@@ -173,6 +255,7 @@ export class AuthService {
         role,
         canCreateCommunities: canCreate(user, role),
         csrfToken: deriveCsrfToken(token),
+        ...this.verificationState(user, role),
       },
     };
   }

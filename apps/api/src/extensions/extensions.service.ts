@@ -23,7 +23,8 @@ import {
   type ExtensionSettings,
   type Pool,
 } from '@goblins/database';
-import { hasCommunityPermission, type Viewer } from '../forum/viewer';
+import { hasCommunityPermission, requireVerifiedEmail, type Viewer } from '../forum/viewer';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
 import {
   applySettings,
   compareVersions,
@@ -134,7 +135,10 @@ function packageProblems(problems: string[]): never {
  * Solo corren en el navegador, aisladas: nunca hay código de servidor de una comunidad.
  */
 export class ExtensionsService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly limiter: RateLimiter = new RateLimiter(null),
+  ) {}
 
   private async requireManager(viewer: Viewer): Promise<void> {
     if (!(await hasCommunityPermission(this.pool, viewer, 'extensions.manage'))) {
@@ -302,6 +306,8 @@ export class ExtensionsService {
 
   /** La extensión debe estar instalada, activa y pedir el permiso de datos. */
   private async requireDataAccess(viewer: Viewer, key: string, permission: 'datos.comunidad' | 'datos.miembros'): Promise<void> {
+    // Límite en el servidor (el de la página no basta: la API se puede llamar directamente).
+    await this.limiter.hit(`extension:${viewer.communityId}:${key}:${viewer.userId}`, LIMITS.extensionData);
     const extension = await findCommunityExtension(this.pool, viewer.communityId, key);
     if (!extension || !extension.enabled) throw new NotFoundException('Esa extensión no está activa');
     if (!manifestOf(extension).permisos.includes(permission)) {
@@ -365,6 +371,7 @@ export class ExtensionsService {
 
   async setMemberData(viewer: Viewer, key: string, dataKey: string, value: unknown): Promise<void> {
     await this.requireDataAccess(viewer, key, 'datos.miembros');
+    requireVerifiedEmail(viewer);
     this.dataFail(await setExtensionData(this.pool, viewer.communityId, key, viewer.userId, dataKey, value, viewer.userId), true);
   }
 

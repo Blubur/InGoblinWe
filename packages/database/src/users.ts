@@ -14,6 +14,8 @@ export interface User {
   isPlatformOwner: boolean;
   canCreateCommunities: boolean;
   status: UserStatus;
+  /** Cuándo confirmó su correo (null: sin confirmar). */
+  emailVerifiedAt: Date | null;
 }
 
 interface UserRow {
@@ -25,9 +27,10 @@ interface UserRow {
   is_platform_owner: boolean;
   can_create_communities: boolean;
   status: UserStatus;
+  email_verified_at: Date | null;
 }
 
-const COLUMNS = 'id, email, display_name, avatar_url, password_hash, is_platform_owner, can_create_communities, status';
+const COLUMNS = 'id, email, display_name, avatar_url, password_hash, is_platform_owner, can_create_communities, status, email_verified_at';
 
 function toUser(row: UserRow): User {
   return {
@@ -39,6 +42,7 @@ function toUser(row: UserRow): User {
     isPlatformOwner: row.is_platform_owner,
     canCreateCommunities: row.can_create_communities,
     status: row.status,
+    emailVerifiedAt: row.email_verified_at,
   };
 }
 
@@ -128,4 +132,46 @@ export async function setCanCreateCommunities(db: Queryable, id: string, enabled
     [id, enabled],
   );
   return (result.rowCount ?? 0) > 0;
+}
+
+// ---------- Verificación del correo ----------
+
+/** Guarda un enlace de verificación (solo su hash) para el correo actual de la cuenta. */
+export async function createEmailVerification(
+  db: Queryable,
+  input: { userId: string; email: string; tokenHash: string; ttlSeconds: number },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO email_verifications (token_hash, user_id, email, expires_at)
+     VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
+    [input.tokenHash, input.userId, input.email, input.ttlSeconds],
+  );
+}
+
+export type VerifyEmailResult = { ok: true; userId: string; email: string } | { ok: false; reason: 'invalid' | 'expired' | 'changed' };
+
+/**
+ * Usa un enlace de verificación: si vale (no usado, no caducado y para el correo que la cuenta
+ * tiene ahora), marca el correo como verificado. Todo en una sentencia: dos clics no cuentan doble.
+ */
+export async function consumeEmailVerification(db: Queryable, tokenHash: string): Promise<VerifyEmailResult> {
+  const found = await db.query<{ userId: string; email: string; expired: boolean; used: boolean; current: string }>(
+    `SELECT v.user_id AS "userId", v.email, v.expires_at < now() AS expired, v.used_at IS NOT NULL AS used, u.email AS current
+       FROM email_verifications v JOIN users u ON u.id = v.user_id WHERE v.token_hash = $1`,
+    [tokenHash],
+  );
+  const row = found.rows[0];
+  if (!row || row.used) return { ok: false, reason: 'invalid' };
+  if (row.expired) return { ok: false, reason: 'expired' };
+  if (row.current !== row.email) return { ok: false, reason: 'changed' };
+  const used = await db.query(
+    `WITH used AS (
+       UPDATE email_verifications SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL RETURNING user_id, email
+     )
+     UPDATE users u SET email_verified_at = COALESCE(u.email_verified_at, now())
+       FROM used WHERE u.id = used.user_id AND u.email = used.email`,
+    [tokenHash],
+  );
+  if ((used.rowCount ?? 0) === 0) return { ok: false, reason: 'invalid' };
+  return { ok: true, userId: row.userId, email: row.email };
 }

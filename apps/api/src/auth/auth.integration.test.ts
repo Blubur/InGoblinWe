@@ -450,3 +450,44 @@ test('middleware: el Origin se compara con el host efectivo (el reenviado por el
   const direct = await callMiddleware(foroA, { method: 'POST', host: 'api.interna', origin: 'http://foro-a.localhost:3000' });
   assert.equal(direct.status, 403);
 });
+
+// ---------- Verificación del correo ----------
+
+test('verificación del correo: las cuentas nuevas la necesitan; el enlace vale una vez', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const sent: { to: string; text: string }[] = [];
+  const mailer = { enabled: true, send: async (message: { to: string; text: string }) => (sent.push(message), true) };
+  const verifying = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), {
+    sessionTtlSeconds: 3600,
+    requireEmailVerification: true,
+    mailer,
+  });
+  const email = newEmail();
+  const { token, auth } = await verifying.register(foroA, { email, displayName: 'Nueva', password: PASSWORD }, { host: 'foro-a.test', communityName: 'Foro A' });
+  assert.equal(auth.emailVerified, false);
+  assert.equal(auth.mustVerifyEmail, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, email);
+  const link = /http:\/\/foro-a\.test\/verificar\?token=(\S+)/.exec(sent[0]!.text);
+  assert.ok(link, 'el correo lleva el enlace');
+
+  // Un enlace inventado no vale; el bueno, una sola vez.
+  await rejectsWith(verifying.verifyEmail('x'.repeat(43)), Error);
+  await verifying.verifyEmail(decodeURIComponent(link[1]!));
+  await rejectsWith(verifying.verifyEmail(decodeURIComponent(link[1]!)), Error);
+  const after = await verifying.resolve(foroA, token);
+  assert.equal(after?.emailVerified, true);
+  assert.equal(after?.mustVerifyEmail, false);
+  assert.equal(await verifying.sendVerification(auth.userId, { host: 'foro-a.test' }), 'already');
+
+  // Un enlace para un correo que la cuenta ya cambió no vale.
+  const other = newEmail();
+  const second = await verifying.register(foroA, { email: other, displayName: 'Otra', password: PASSWORD }, { host: 'foro-a.test' });
+  const oldLink = /token=(\S+)/.exec(sent.at(-1)!.text)![1]!;
+  await pool.query(`UPDATE users SET email = $2 WHERE id = $1`, [second.auth.userId, `cambiado-${other}`]);
+  await rejectsWith(verifying.verifyEmail(decodeURIComponent(oldLink)), Error);
+
+  // Las cuentas de antes (o sin verificación) no lo necesitan.
+  const plain = await register(foroA, newEmail());
+  assert.equal(plain.auth.mustVerifyEmail, false);
+});

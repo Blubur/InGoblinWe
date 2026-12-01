@@ -12,6 +12,9 @@ export const dynamic = 'force-dynamic';
 
 const FORWARDED_HOST_HEADER = 'x-goblins-host';
 const PROXY_SECRET_HEADER = 'x-goblins-proxy-secret';
+// IP del navegador (para los límites de intentos de la API): la primera de x-forwarded-for, que
+// pone la plataforma de alojamiento (Vercel). La API solo la cree si llega con el secreto.
+const CLIENT_IP_HEADER = 'x-goblins-client-ip';
 const PASS_THROUGH = ['cookie', 'content-type', 'accept', 'origin', 'x-csrf-token'];
 const TIMEOUT_MS = 10_000;
 
@@ -74,6 +77,8 @@ async function forwardToApi(req: NextRequest): Promise<Response> {
   const host = req.headers.get('host');
   if (host) headers.set(FORWARDED_HOST_HEADER, host);
   if (secret) headers.set(PROXY_SECRET_HEADER, secret);
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip')?.trim();
+  if (clientIp && /^[0-9a-fA-F:.]{2,64}$/.test(clientIp)) headers.set(CLIENT_IP_HEADER, clientIp);
 
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   let upstream: Response;

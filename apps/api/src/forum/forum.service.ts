@@ -98,7 +98,8 @@ import type {
 } from './schemas';
 import { cleanPostHtml, htmlToText, mentionedUserIds, quotedPostIds, withoutQuotes } from './post-html';
 import { FIELD_ICONS, validateFieldValues } from './profile-values';
-import { hasCommunityPermission, requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
+import { hasCommunityPermission, requireEntry, requirePermission, requireVerifiedEmail, resolverFor, type Viewer } from './viewer';
+import { LIMITS, RateLimiter } from '../common/rate-limit';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
 /** Una tirada de dados de un mensaje, tal como la ve la web. */
@@ -217,7 +218,11 @@ function isModerator(viewer: Viewer, resolver: AccessResolver, topic: Topic): bo
  * que no existe; lo visible pero privado responde 403.
  */
 export class ForumService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    /** Límites de intentos (sin él, no se limita: pruebas). */
+    private readonly limiter: RateLimiter = new RateLimiter(null),
+  ) {}
 
   /** Temas con actividad más reciente que quien mira puede abrir (para las plantillas). */
   async recentTopics(viewer: Viewer, limit = 10): Promise<RecentTopic[]> {
@@ -817,6 +822,8 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.forumAccess(forumId), 'El foro no existe');
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`temas:${viewer.communityId}:${viewer.userId}`, LIMITS.topics);
     const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { forumId }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
     if (input.prefixId) await this.requirePrefix(viewer, input.prefixId);
@@ -1003,6 +1010,8 @@ export class ForumService {
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
+    requireVerifiedEmail(viewer);
+    await this.limiter.hit(`mensajes:${viewer.communityId}:${viewer.userId}`, LIMITS.posts);
     const rolls = await this.prepareRolls(viewer, resolver.can('dice.roll', { topic }), input.rolls);
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
     if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
