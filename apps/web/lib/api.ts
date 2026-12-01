@@ -262,6 +262,31 @@ export interface CustomizationVersion {
   createdByName: string | null;
 }
 
+/** Personalización que cargan las páginas del foro (GET /customization/published o /preview). */
+export interface SiteCustomization {
+  id: string | null;
+  css: string;
+  scripts: { path: string; code: string }[];
+  library: string;
+  publishedAt: string | null;
+}
+
+export interface CustomizationPublication {
+  id: string;
+  library: string;
+  isActive: boolean;
+  cssSize: number;
+  jsSize: number;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface CompileProblem {
+  file: string;
+  line?: number;
+  message: string;
+}
+
 export interface CustomizationListing {
   files: CustomizationFileSummary[];
   usage: { files: number; chars: number };

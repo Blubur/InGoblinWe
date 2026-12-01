@@ -200,12 +200,20 @@ export {
   deleteCustomizationFile,
   listCustomizationVersions,
   findCustomizationVersion,
+  KEEP_PUBLICATIONS,
+  createCustomizationPublication,
+  findActiveCustomizationPublication,
+  listCustomizationPublications,
+  activateCustomizationPublication,
+  deactivateCustomizationPublications,
 } from './customization';
 export type {
   CustomizationFile,
   CustomizationFileSummary,
   CustomizationVersion,
   SaveFileResult,
+  CustomizationPublication,
+  CustomizationPublicationSummary,
 } from './customization';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';

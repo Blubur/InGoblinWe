@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, type NavItem } from './AppShell';
+import { CommunityCustomization } from './CommunityCustomization';
 
 export type Session = Me['user'];
 
@@ -144,6 +145,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       userMenu={userMenu}
       onLogout={logout}
     >
+      <CommunityCustomization isAdmin={session.role === 'admin'} />
       {children(session)}
     </AppShell>
   );

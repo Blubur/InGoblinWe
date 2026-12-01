@@ -33,6 +33,40 @@ export class CustomizationController {
     return this.service.importFiles(viewer, parse(importSchema, body).files);
   }
 
+  /** Lo publicado, para las páginas del foro (cualquier miembro). */
+  @Get('published')
+  async published(@Req() req: AuthRequest) {
+    return { site: await this.service.published(requireViewer(req)) };
+  }
+
+  /** Compilar sin publicar: errores o el resultado para la vista previa. */
+  @Get('preview')
+  async preview(@Req() req: AuthRequest) {
+    return this.service.preview(requireViewer(req));
+  }
+
+  @Post('publish')
+  async publish(@Req() req: AuthRequest) {
+    return this.service.publish(requireViewer(req));
+  }
+
+  @Post('unpublish')
+  @HttpCode(204)
+  async unpublish(@Req() req: AuthRequest): Promise<void> {
+    await this.service.unpublish(requireViewer(req));
+  }
+
+  @Get('publications')
+  async publications(@Req() req: AuthRequest) {
+    return { publications: await this.service.publications(requireViewer(req)) };
+  }
+
+  @Post('publications/:id/activate')
+  @HttpCode(204)
+  async activate(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.service.activate(requireViewer(req), parse(idSchema, id));
+  }
+
   @Get('files/:id')
   async get(@Req() req: AuthRequest, @Param('id') id: string) {
     return { file: await this.service.get(requireViewer(req), parse(idSchema, id)) };

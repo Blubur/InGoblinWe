@@ -62,6 +62,12 @@ test('personalización, controlador: solo dentro de una comunidad, con sesión; 
     (r) => c.versions(r, id),
     (r) => c.version(r, id, '1'),
     (r) => c.restore(r, id, '1'),
+    (r) => c.published(r),
+    (r) => c.preview(r),
+    (r) => c.publish(r),
+    (r) => c.unpublish(r),
+    (r) => c.publications(r),
+    (r) => c.activate(r, id),
   ];
   for (const op of ops) {
     await assert.rejects(op(requestOf({ kind: 'platform' }, auth('owner'))), ForbiddenException);
@@ -171,4 +177,51 @@ test('personalización, servicio: exportar e importar sin borrar nada; aislado p
   const foreign = (await one.service.list(one.admin)).files[0]!;
   await assert.rejects(two.service.get(two.admin, foreign.id), NotFoundException);
   await assert.rejects(two.service.remove(two.admin, foreign.id), NotFoundException);
+});
+
+test('personalización, servicio: vista previa, publicar, lo ve cualquier miembro, volver atrás y quitar', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { service, admin, member } = await world();
+  const files = (await service.list(admin)).files;
+  const byPath = (path: string) => files.find((f) => f.path === path)!;
+  // Sin SCSS (aquí puede no haber Dart Sass): CSS normal, JS y librería.
+  await service.save(admin, byPath('styles/main.scss').id, { content: '' });
+  await service.save(admin, byPath('styles/custom.css').id, { content: '.page-title { color: red; }' });
+  await service.save(admin, byPath('scripts/custom.js').id, { content: 'console.log("hola")' });
+  await service.save(admin, byPath('config/theme.json').id, { content: '{ "library": "pico" }' });
+
+  assert.equal(await service.published(member), null);
+  await assert.rejects(service.preview(member), ForbiddenException);
+  await assert.rejects(service.publish(member), ForbiddenException);
+
+  const preview = await service.preview(admin);
+  assert.ok(preview.ok);
+  assert.equal(preview.site.id, null);
+  assert.equal(await service.published(member), null, 'la vista previa no publica');
+
+  const published = await service.publish(admin);
+  assert.ok(published.ok);
+  const seen = await service.published(member);
+  assert.equal(seen?.library, 'pico');
+  assert.match(seen!.css, /color: red/);
+  assert.deepEqual(seen!.scripts, [{ path: 'scripts/custom.js', code: 'console.log("hola")' }]);
+
+  // Con errores no se publica y sigue lo anterior.
+  await service.save(admin, byPath('config/theme.json').id, { content: '{ "library": "nada" }' });
+  const failed = await service.publish(admin);
+  assert.equal(failed.ok, false);
+  assert.equal((await service.published(member))?.id, seen!.id);
+
+  await service.save(admin, byPath('config/theme.json').id, { content: '{ "library": "bootstrap" }' });
+  const second = await service.publish(admin);
+  assert.ok(second.ok);
+  assert.equal((await service.published(member))?.library, 'bootstrap');
+  const history = await service.publications(admin);
+  assert.equal(history.length, 2);
+  await service.activate(admin, seen!.id!);
+  assert.equal((await service.published(member))?.library, 'pico');
+  await assert.rejects(service.activate(admin, randomUUID()), NotFoundException);
+
+  await service.unpublish(admin);
+  assert.equal(await service.published(member), null);
 });

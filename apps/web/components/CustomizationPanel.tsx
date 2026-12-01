@@ -4,6 +4,9 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   api,
+  type CompileProblem,
+  type CustomizationPublication,
+  type SiteCustomization,
   type CustomizationFile,
   type CustomizationFileSummary,
   type CustomizationListing,
@@ -251,9 +254,16 @@ export function CustomizationPanel() {
       <h2 className="page-title">Personalización</h2>
       <p className="muted">
         Archivos de la comunidad: estilos (CSS y SCSS), JavaScript, plantillas HTML, páginas propias y configuración. Cada
-        guardado queda en el historial. Por ahora solo se guardan: aplicarlos al foro con «Publicar» llega en la siguiente
-        tanda.
+        guardado queda en el historial. Los cambios guardados no se ven en el foro hasta que pulsas «Publicar»; con «Vista
+        previa» los ves antes solo tú. Nada de esto se aplica a Administración.
       </p>
+      <PublishBar
+        unsaved={tabs.filter(isDirty).map((t) => t.file.path)}
+        onOpenFile={(path) => {
+          const file = listing.files.find((f) => f.path === path);
+          if (file) void openFile(file);
+        }}
+      />
       <div className="row-actions">
         <button type="button" className="secondary small" onClick={() => void exportAll()}>
           Exportar todo
@@ -471,6 +481,147 @@ function History({
         <p className="muted">Elige una versión para compararla con lo que hay ahora y, si quieres, restaurarla.</p>
       )}
       <p className="muted small-text">Se guardan las últimas versiones de cada archivo; restaurar crea una versión nueva.</p>
+    </div>
+  );
+}
+
+type BuildResponse = { ok: true; site: SiteCustomization } | { ok: false; problems: CompileProblem[] };
+
+/**
+ * Comprobar, ver la vista previa y publicar. Los errores (SCSS, JS, JSON) salen con su archivo y
+ * línea, y se pueden abrir con un clic. Debajo, las publicaciones anteriores para volver a una.
+ */
+function PublishBar({ unsaved, onOpenFile }: { unsaved: string[]; onOpenFile: (path: string) => void }) {
+  const [problems, setProblems] = useState<CompileProblem[]>([]);
+  const [status, setStatus] = useState<string | undefined>();
+  const [busy, setBusy] = useState<string | undefined>();
+  const [publications, setPublications] = useState<CustomizationPublication[] | undefined>();
+  const [showHistory, setShowHistory] = useState(false);
+
+  const loadPublications = useCallback(async () => {
+    const result = await api<{ publications: CustomizationPublication[] }>('/customization/publications');
+    if (result.ok) setPublications(result.data.publications);
+  }, []);
+
+  useEffect(() => {
+    void loadPublications();
+  }, [loadPublications]);
+
+  function confirmUnsaved(action: string): boolean {
+    if (unsaved.length === 0) return true;
+    return window.confirm(`Hay cambios sin guardar en ${unsaved.join(', ')}; no entrarán en ${action}. ¿Seguir?`);
+  }
+
+  async function check(openPreview: boolean) {
+    if (!confirmUnsaved(openPreview ? 'la vista previa' : 'la comprobación')) return;
+    setBusy(openPreview ? 'preview' : 'check');
+    setStatus(undefined);
+    const result = await api<BuildResponse>('/customization/preview');
+    setBusy(undefined);
+    if (!result.ok) return setStatus(result.message);
+    if (!result.data.ok) return setProblems(result.data.problems);
+    setProblems([]);
+    if (openPreview) window.open('/?vista-previa=1', '_blank', 'noopener');
+    else setStatus('Todo correcto: se puede publicar.');
+  }
+
+  async function publish() {
+    if (!confirmUnsaved('la publicación')) return;
+    if (!window.confirm('¿Publicar? Todas las páginas del foro pasarán a usar estos estilos y scripts.')) return;
+    setBusy('publish');
+    setStatus(undefined);
+    const result = await api<BuildResponse>('/customization/publish', { method: 'POST' });
+    setBusy(undefined);
+    if (!result.ok) return setStatus(result.message);
+    if (!result.data.ok) return setProblems(result.data.problems);
+    setProblems([]);
+    setStatus('Publicado. Recarga cualquier página del foro para verlo.');
+    await loadPublications();
+  }
+
+  async function activate(publication: CustomizationPublication) {
+    if (!window.confirm('¿Volver a esta publicación? El foro pasará a usarla ahora mismo.')) return;
+    const result = await api(`/customization/publications/${publication.id}/activate`, { method: 'POST' });
+    if (!result.ok) return setStatus(result.message);
+    setStatus('Hecho: el foro usa esa publicación.');
+    await loadPublications();
+  }
+
+  async function unpublish() {
+    if (!window.confirm('¿Quitar la personalización del foro? Vuelve el aspecto de Goblins; podrás reactivarla desde el historial.')) return;
+    const result = await api('/customization/unpublish', { method: 'POST' });
+    if (!result.ok) return setStatus(result.message);
+    setStatus('Personalización quitada del foro.');
+    await loadPublications();
+  }
+
+  const active = publications?.find((p) => p.isActive);
+  return (
+    <div className="card publish-bar">
+      <div className="row-actions">
+        <button type="button" className="secondary small" disabled={Boolean(busy)} onClick={() => void check(false)}>
+          {busy === 'check' ? 'Comprobando…' : 'Comprobar'}
+        </button>
+        <button type="button" className="secondary small" disabled={Boolean(busy)} onClick={() => void check(true)}>
+          {busy === 'preview' ? 'Preparando…' : 'Vista previa'}
+        </button>
+        <button type="button" className="small" disabled={Boolean(busy)} onClick={() => void publish()}>
+          {busy === 'publish' ? 'Publicando…' : 'Publicar'}
+        </button>
+        <span className="muted small-text">
+          {active
+            ? `Publicado: ${formatDate(active.createdAt)}${active.createdByName ? ` por ${active.createdByName}` : ''} · librería ${active.library}`
+            : 'Sin publicar: el foro usa el aspecto de Goblins.'}
+        </span>
+        {publications && publications.length > 0 && (
+          <button type="button" className="link-button small-text" onClick={() => setShowHistory(!showHistory)}>
+            {showHistory ? 'Ocultar publicaciones' : `Publicaciones (${publications.length})`}
+          </button>
+        )}
+      </div>
+      {status && <p className="success">{status}</p>}
+      {problems.length > 0 && (
+        <div className="error">
+          <strong>No se puede publicar todavía:</strong>
+          <ul className="file-problems">
+            {problems.map((problem, index) => (
+              <li key={index}>
+                <button type="button" className="link-button" onClick={() => onOpenFile(problem.file)}>
+                  {problem.file}
+                  {problem.line ? `:${problem.line}` : ''}
+                </button>{' '}
+                {problem.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {showHistory && publications && (
+        <ul className="version-list">
+          {publications.map((p) => (
+            <li key={p.id} className={p.isActive ? 'active' : undefined}>
+              {formatDate(p.createdAt)}
+              {p.createdByName ? ` · ${p.createdByName}` : ''} · librería {p.library} · {p.cssSize} car. de CSS
+              {p.isActive ? (
+                <>
+                  {' · '}
+                  <strong>activa</strong>{' '}
+                  <button type="button" className="link-button" onClick={() => void unpublish()}>
+                    quitar del foro
+                  </button>
+                </>
+              ) : (
+                <>
+                  {' '}
+                  <button type="button" className="link-button" onClick={() => void activate(p)}>
+                    volver a esta
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

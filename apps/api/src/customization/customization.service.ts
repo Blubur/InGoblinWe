@@ -16,7 +16,14 @@ import {
   type CustomizationVersion,
   type Pool,
   type SaveFileResult,
+  activateCustomizationPublication,
+  createCustomizationPublication,
+  deactivateCustomizationPublications,
+  findActiveCustomizationPublication,
+  listCustomizationPublications,
+  type CustomizationPublicationSummary,
 } from '@goblins/database';
+import { compileCustomization, type CompiledScript, type CompileProblem, type CssLibrary } from './compile';
 import type { Viewer } from '../forum/viewer';
 import { DEFAULT_FILES } from './defaults';
 
@@ -24,6 +31,28 @@ import { DEFAULT_FILES } from './defaults';
 export interface FileProblem {
   line?: number;
   message: string;
+}
+
+/** Lo que cargan las páginas del foro: el CSS compilado, los scripts y la librería CSS. */
+export interface SiteCustomization {
+  /** Id de la publicación (null en la vista previa). */
+  id: string | null;
+  css: string;
+  scripts: CompiledScript[];
+  library: CssLibrary | string;
+  publishedAt: Date | null;
+}
+
+export type BuildOutcome = { ok: true; site: SiteCustomization } | { ok: false; problems: CompileProblem[] };
+
+function parseScripts(js: string): CompiledScript[] {
+  if (!js) return [];
+  try {
+    const value = JSON.parse(js) as unknown;
+    return Array.isArray(value) ? (value as CompiledScript[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface FileListing {
@@ -222,5 +251,67 @@ export class CustomizationService {
       }
     }
     return report;
+  }
+
+  // ---------- Compilar y publicar ----------
+
+  private async build(viewer: Viewer): Promise<ReturnType<typeof compileCustomization>> {
+    return compileCustomization(await listCustomizationFilesWithContent(this.pool, viewer.communityId));
+  }
+
+  /** Compila los archivos tal como están, sin publicar (para la vista previa y para ver errores). */
+  async preview(viewer: Viewer): Promise<BuildOutcome> {
+    this.requireAdmin(viewer);
+    const result = await this.build(viewer);
+    if (!result.ok) return result;
+    return { ok: true, site: { id: null, css: result.css, scripts: result.scripts, library: result.library, publishedAt: null } };
+  }
+
+  /** Compila y, si no hay errores, publica: desde ese momento lo ven todas las páginas del foro. */
+  async publish(viewer: Viewer): Promise<BuildOutcome> {
+    this.requireAdmin(viewer);
+    const result = await this.build(viewer);
+    if (!result.ok) return result;
+    const publication = await createCustomizationPublication(this.pool, viewer.communityId, {
+      css: result.css,
+      js: JSON.stringify(result.scripts),
+      library: result.library,
+      userId: viewer.userId,
+    });
+    return {
+      ok: true,
+      site: { id: publication.id, css: publication.css, scripts: result.scripts, library: publication.library, publishedAt: publication.createdAt },
+    };
+  }
+
+  /** La personalización publicada, para cualquier miembro (null si no hay ninguna activa). */
+  async published(viewer: Viewer): Promise<SiteCustomization | null> {
+    const publication = await findActiveCustomizationPublication(this.pool, viewer.communityId);
+    if (!publication) return null;
+    return {
+      id: publication.id,
+      css: publication.css,
+      scripts: parseScripts(publication.js),
+      library: publication.library,
+      publishedAt: publication.createdAt,
+    };
+  }
+
+  async publications(viewer: Viewer): Promise<CustomizationPublicationSummary[]> {
+    this.requireAdmin(viewer);
+    return listCustomizationPublications(this.pool, viewer.communityId);
+  }
+
+  async activate(viewer: Viewer, id: string): Promise<void> {
+    this.requireAdmin(viewer);
+    if (!(await activateCustomizationPublication(this.pool, viewer.communityId, id))) {
+      throw new NotFoundException('Esa publicación no existe');
+    }
+  }
+
+  /** Quita la personalización del foro (vuelve el aspecto de Goblins); se puede reactivar. */
+  async unpublish(viewer: Viewer): Promise<void> {
+    this.requireAdmin(viewer);
+    await deactivateCustomizationPublications(this.pool, viewer.communityId);
   }
 }

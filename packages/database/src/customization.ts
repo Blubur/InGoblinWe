@@ -254,3 +254,117 @@ export async function findCustomizationVersion(
   );
   return result.rows[0]?.content ?? null;
 }
+
+// ---------- Publicaciones (lo que ven las páginas del foro) ----------
+
+/** Publicaciones que se guardan por comunidad (las más recientes; la activa nunca se borra). */
+export const KEEP_PUBLICATIONS = 20;
+
+export interface CustomizationPublication {
+  id: string;
+  css: string;
+  js: string;
+  library: string;
+  createdAt: Date;
+  createdByName: string | null;
+}
+
+export interface CustomizationPublicationSummary {
+  id: string;
+  library: string;
+  isActive: boolean;
+  cssSize: number;
+  jsSize: number;
+  createdAt: Date;
+  createdByName: string | null;
+}
+
+/** Guarda una publicación nueva y la deja activa (las anteriores pasan a inactivas). */
+export async function createCustomizationPublication(
+  pool: Pool,
+  communityId: string,
+  input: { css: string; js: string; library: string; userId: string },
+): Promise<CustomizationPublication> {
+  const id = await withTransaction(pool, async (client) => {
+    await client.query(`UPDATE customization_publications SET is_active = false WHERE community_id = $1 AND is_active`, [
+      communityId,
+    ]);
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO customization_publications (community_id, css, js, library, is_active, created_by)
+       VALUES ($1, $2, $3, $4, true, $5) RETURNING id`,
+      [communityId, input.css, input.js, input.library, input.userId],
+    );
+    await client.query(
+      `DELETE FROM customization_publications
+        WHERE community_id = $1 AND NOT is_active
+          AND id NOT IN (SELECT id FROM customization_publications WHERE community_id = $1
+                          ORDER BY created_at DESC, id LIMIT $2)`,
+      [communityId, KEEP_PUBLICATIONS],
+    );
+    return inserted.rows[0]!.id;
+  });
+  return (await findPublication(pool, communityId, id))!;
+}
+
+async function findPublication(db: Queryable, communityId: string, id: string): Promise<CustomizationPublication | null> {
+  const result = await db.query<CustomizationPublication>(
+    `SELECT p.id, p.css, p.js, p.library, p.created_at AS "createdAt", u.display_name AS "createdByName"
+       FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+      WHERE p.community_id = $1 AND p.id = $2`,
+    [communityId, id],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** La publicación activa de la comunidad (null si nunca se ha publicado). */
+export async function findActiveCustomizationPublication(
+  db: Queryable,
+  communityId: string,
+): Promise<CustomizationPublication | null> {
+  const result = await db.query<CustomizationPublication>(
+    `SELECT p.id, p.css, p.js, p.library, p.created_at AS "createdAt", u.display_name AS "createdByName"
+       FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+      WHERE p.community_id = $1 AND p.is_active`,
+    [communityId],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function listCustomizationPublications(
+  db: Queryable,
+  communityId: string,
+): Promise<CustomizationPublicationSummary[]> {
+  const result = await db.query<CustomizationPublicationSummary>(
+    `SELECT p.id, p.library, p.is_active AS "isActive", char_length(p.css)::int AS "cssSize", char_length(p.js)::int AS "jsSize",
+            p.created_at AS "createdAt", u.display_name AS "createdByName"
+       FROM customization_publications p LEFT JOIN users u ON u.id = p.created_by
+      WHERE p.community_id = $1
+      ORDER BY p.created_at DESC, p.id`,
+    [communityId],
+  );
+  return result.rows;
+}
+
+/** Vuelve a una publicación anterior (o la deja activa). false si no existe. */
+export async function activateCustomizationPublication(pool: Pool, communityId: string, id: string): Promise<boolean> {
+  return withTransaction(pool, async (client) => {
+    const exists = await client.query(`SELECT 1 FROM customization_publications WHERE community_id = $1 AND id = $2`, [
+      communityId,
+      id,
+    ]);
+    if (!exists.rowCount) return false;
+    await client.query(`UPDATE customization_publications SET is_active = false WHERE community_id = $1 AND is_active`, [
+      communityId,
+    ]);
+    await client.query(`UPDATE customization_publications SET is_active = true WHERE community_id = $1 AND id = $2`, [
+      communityId,
+      id,
+    ]);
+    return true;
+  });
+}
+
+/** Quita la personalización del foro (ninguna publicación activa); el historial se conserva. */
+export async function deactivateCustomizationPublications(db: Queryable, communityId: string): Promise<void> {
+  await db.query(`UPDATE customization_publications SET is_active = false WHERE community_id = $1 AND is_active`, [communityId]);
+}

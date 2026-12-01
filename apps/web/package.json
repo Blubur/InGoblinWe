@@ -4,8 +4,8 @@
   "private": true,
   "description": "Paneles de Goblins (Next.js)",
   "scripts": {
-    "dev": "next dev --port 3000",
-    "build": "next build",
+    "dev": "node scripts/copiar-librerias.mjs && next dev --port 3000",
+    "build": "node scripts/copiar-librerias.mjs && next build",
     "start": "next start --port 3000"
   },
   "dependencies": {

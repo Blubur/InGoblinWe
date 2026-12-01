@@ -14,6 +14,12 @@ import {
   listCustomizationVersions,
   moveCustomizationFile,
   saveCustomizationFile,
+  activateCustomizationPublication,
+  createCustomizationPublication,
+  deactivateCustomizationPublications,
+  findActiveCustomizationPublication,
+  KEEP_PUBLICATIONS,
+  listCustomizationPublications,
 } from './customization';
 import { createTempDatabase, type TempDatabase } from './testing';
 
@@ -129,4 +135,33 @@ test('archivos: límites de tamaño y aislamiento entre comunidades', async (t) 
   assert.equal(await deleteCustomizationFile(pool, two.communityId, created.file.id), false);
   assert.ok((await createCustomizationFile(pool, two.communityId, { path: 'styles/a.css', userId: two.userId })).ok);
   assert.equal((await listCustomizationVersions(pool, two.communityId, created.file.id)).length, 0);
+});
+
+test('publicaciones: una activa, volver a una anterior, quitar y aislamiento', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const pool = temp!.pool;
+  const { communityId, userId } = await setup();
+  const other = await setup();
+  assert.equal(await findActiveCustomizationPublication(pool, communityId), null);
+
+  const first = await createCustomizationPublication(pool, communityId, { css: 'a{}', js: '', library: 'bulma', userId });
+  const second = await createCustomizationPublication(pool, communityId, { css: 'b{}', js: 'x()', library: 'ninguna', userId });
+  assert.equal((await findActiveCustomizationPublication(pool, communityId))!.id, second.id);
+  const list = await listCustomizationPublications(pool, communityId);
+  assert.deepEqual(list.map((p) => [p.id, p.isActive]), [[second.id, true], [first.id, false]]);
+  assert.equal(list[1]!.cssSize, 3);
+
+  assert.equal(await activateCustomizationPublication(pool, communityId, first.id), true);
+  assert.equal((await findActiveCustomizationPublication(pool, communityId))!.library, 'bulma');
+  assert.equal(await activateCustomizationPublication(pool, other.communityId, first.id), false, 'otra comunidad no la toca');
+  assert.equal(await findActiveCustomizationPublication(pool, other.communityId), null);
+
+  await deactivateCustomizationPublications(pool, communityId);
+  assert.equal(await findActiveCustomizationPublication(pool, communityId), null);
+  assert.equal((await listCustomizationPublications(pool, communityId)).length, 2);
+
+  for (let i = 0; i < KEEP_PUBLICATIONS + 3; i++) {
+    await createCustomizationPublication(pool, communityId, { css: `${i}`, js: '', library: 'ninguna', userId });
+  }
+  assert.equal((await listCustomizationPublications(pool, communityId)).length, KEEP_PUBLICATIONS);
 });
