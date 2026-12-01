@@ -8,8 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos y privados) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados y cada conversación) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -353,6 +353,37 @@ const PRIVADOS = `{% comentario %}
 {{ componentes.cargar_mas }}
 `;
 
+const CONVERSACION = `{% comentario %}
+  Una conversación privada (/mensajes/…).
+  Variables: conversacion (id, asunto, url, puede_anadir, mensajes_total, participantes —nombre,
+  url, avatar_url—), mensajes de esta página (cada uno: id, autor, autor_url, avatar_url, fecha,
+  firma, avatar, cuerpo), pagina_actual, total_paginas.
+  {{ mensaje.cuerpo }} es el texto del mensaje (con su HTML aislado) y {{ mensaje.avatar }} el avatar
+  pequeño. El id="mensaje-…" sirve para que los avisos lleven a cada mensaje.
+  Componentes: participantes (lista y «Añadir personas»), paginacion y responder (el formulario).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › <a href="/mensajes">Mensajes</a> › {{ conversacion.asunto }}</p>
+<h2 class="page-title">{{ conversacion.asunto }}</h2>
+{{ componentes.participantes }}
+
+{{ componentes.paginacion }}
+{% para mensaje en mensajes %}
+<article id="mensaje-{{ mensaje.id }}" class="card post pm-message">
+  <p class="post-meta">
+    {{ mensaje.avatar }}
+    {% si mensaje.autor_url != "" %}<a href="{{ mensaje.autor_url }}"><strong>{{ mensaje.autor }}</strong></a>{% sino %}<strong>{{ mensaje.autor }}</strong>{% finsi %}
+    <span class="muted">{{ mensaje.fecha | fecha }}</span>
+  </p>
+  {{ mensaje.cuerpo }}
+  {% si mensaje.firma != "" %}<p class="post-signature">{{ mensaje.firma }}</p>{% finsi %}
+</article>
+{% finpara %}
+{{ componentes.paginacion }}
+
+<h2 id="responder">Responder</h2>
+{{ componentes.responder }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -362,6 +393,7 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   perfil: PERFIL,
   avisos: AVISOS,
   privados: PRIVADOS,
+  conversacion: CONVERSACION,
 };
 
 /** Ruta del archivo de una plantilla de página. */

@@ -134,6 +134,23 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: una conversación privada',
+    onlyFor: 'templates/conversacion.html',
+    items: [
+      { code: '{{ conversacion.asunto }}', description: 'Asunto (url, mensajes_total, puede_anadir)' },
+      { code: '{% para p en conversacion.participantes %}{{ p.nombre }}{% finpara %}', description: 'Quién participa (nombre, url, avatar_url)' },
+      {
+        code: '{% para mensaje en mensajes %}\n  <article id="mensaje-{{ mensaje.id }}">\n    {{ mensaje.avatar }} {{ mensaje.autor }} · {{ mensaje.fecha | fecha }}\n    {{ mensaje.cuerpo }}\n  </article>\n{% finpara %}',
+        description: 'Mensajes de esta página (autor, autor_url, avatar_url, fecha, firma). Deja el id para que los avisos lleven a cada uno',
+      },
+      { code: '{{ mensaje.cuerpo }}', description: 'El texto del mensaje (con su HTML aislado)' },
+      { code: 'Página {{ pagina_actual }} de {{ total_paginas }}', description: 'En qué página estás' },
+      { code: '{{ componentes.participantes }}', description: 'Lista de participantes con «Añadir personas»' },
+      { code: '{{ componentes.paginacion }}', description: 'Números de página' },
+      { code: '{{ componentes.responder }}', description: 'Formulario para responder' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

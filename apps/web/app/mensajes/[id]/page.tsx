@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Avatar } from '../../../components/Avatar';
 import { CommunityShell, refreshMessageCount, type Session } from '../../../components/CommunityShell';
+import { componentSlot, TemplatePage } from '../../../components/CommunityCustomization';
 import { Pager } from '../../../components/Pager';
 import { PostBody } from '../../../components/PostBody';
 import { PostEditor } from '../../../components/PostEditor';
@@ -14,6 +15,15 @@ import { api, MAX_PARTICIPANTS, type ConversationDetail, type PrivateMessage } f
 import { authorLabel, formatDate } from '../../../lib/format';
 
 const PAGE = 20;
+
+/** Lleva al elemento con ese id en cuanto exista (como mucho, ~1 segundo). */
+function scrollWhenReady(id: string, tries = 60) {
+  window.requestAnimationFrame(() => {
+    const target = document.getElementById(id);
+    if (target) target.scrollIntoView({ block: 'start' });
+    else if (tries > 0) scrollWhenReady(id, tries - 1);
+  });
+}
 
 export default function ConversationPage() {
   const { id } = useParams<{ id: string }>();
@@ -48,10 +58,8 @@ function ConversationView({ conversationId, session }: { conversationId: string;
       if (number >= total) {
         void api(`/conversations/${conversationId}/read`, { method: 'POST' }).then(() => refreshMessageCount());
       }
-      window.requestAnimationFrame(() => {
-        const target = hash ? document.getElementById(hash.slice(1)) : null;
-        if (target) target.scrollIntoView({ block: 'start' });
-      });
+      // Con plantilla, los mensajes tardan un poco en estar en la página: se reintenta unos frames.
+      if (hash) scrollWhenReady(hash.slice(1));
     },
     [conversationId],
   );
@@ -91,6 +99,33 @@ function ConversationView({ conversationId, session }: { conversationId: string;
     await loadPage(total, total, `#mensaje-${result.data.message.id}`);
   }
 
+  // Datos de la plantilla templates/conversacion.html (los mismos que pinta el diseño original).
+  const templateData = useMemo(() => {
+    if (!conversation) return {};
+    return {
+      conversacion: {
+        id: conversation.id,
+        asunto: conversation.subject,
+        url: `/mensajes/${conversation.id}`,
+        puede_anadir: conversation.canAddParticipants,
+        mensajes_total: conversation.messageCount,
+        participantes: conversation.participants.map((p) => ({ nombre: p.displayName, url: `/users/${p.userId}`, avatar_url: p.avatarUrl })),
+      },
+      mensajes: messages.map((message) => ({
+        id: message.id,
+        autor: authorLabel(message.authorName),
+        autor_url: message.authorId ? `/users/${message.authorId}` : '',
+        avatar_url: message.authorAvatarUrl,
+        fecha: message.createdAt,
+        firma: message.signature,
+        avatar: componentSlot('avatar', { id: message.id }, true),
+        cuerpo: componentSlot('cuerpo', { id: message.id }),
+      })),
+      pagina_actual: page,
+      total_paginas: totalPages,
+    };
+  }, [conversation, messages, page, totalPages]);
+
   if (error) {
     return (
       <>
@@ -105,40 +140,14 @@ function ConversationView({ conversationId, session }: { conversationId: string;
   }
   if (!conversation) return <p className="notice">Cargando…</p>;
 
-  return (
+  // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
+  const avatarOf = (message: PrivateMessage) => <Avatar name={message.authorName} url={message.authorAvatarUrl} size="sm" />;
+  // HTML ya limpio por la API (sin scripts).
+  const bodyOf = (message: PrivateMessage) => <PostBody html={message.body} />;
+  const participants = <Participants conversation={conversation} onChanged={setConversation} />;
+  const pager = <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n, totalPages)} />;
+  const replyForm = (
     <>
-      <p className="crumbs">
-        <Link href="/">Inicio</Link>
-        {' › '}
-        <Link href="/mensajes">Mensajes</Link>
-        {' › '}
-        {conversation.subject}
-      </p>
-      <h2 className="page-title">{conversation.subject}</h2>
-      <Participants conversation={conversation} onChanged={setConversation} />
-
-      <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n, totalPages)} />
-      {messages.map((message) => (
-        <article key={message.id} id={`mensaje-${message.id}`} className="card post pm-message">
-          <p className="post-meta">
-            <Avatar name={message.authorName} url={message.authorAvatarUrl} size="sm" />
-            {message.authorId ? (
-              <Link href={`/users/${message.authorId}`}>
-                <strong>{authorLabel(message.authorName)}</strong>
-              </Link>
-            ) : (
-              <strong>{authorLabel(message.authorName)}</strong>
-            )}
-            <span className="muted">{formatDate(message.createdAt)}</span>
-          </p>
-          {/* HTML ya limpio por la API (sin scripts). */}
-          <PostBody html={message.body} />
-          {message.signature && <p className="post-signature">{message.signature}</p>}
-        </article>
-      ))}
-      <Pager page={page} total={totalPages} busy={loadingPage} onGo={(n) => void loadPage(n, totalPages)} />
-
-      <h2 id="responder">Responder</h2>
       <form className="card form" onSubmit={reply}>
         <div className="field">
           <span>Mensaje</span>
@@ -152,6 +161,65 @@ function ConversationView({ conversationId, session }: { conversationId: string;
       </form>
       <p className="muted small-text">Escribes como {session.displayName} (en los privados no se usan personajes).</p>
     </>
+  );
+  const byId = (attrs: Record<string, string>) => messages.find((message) => message.id === attrs.id);
+
+  const fallback = (
+    <>
+      <p className="crumbs">
+        <Link href="/">Inicio</Link>
+        {' › '}
+        <Link href="/mensajes">Mensajes</Link>
+        {' › '}
+        {conversation.subject}
+      </p>
+      <h2 className="page-title">{conversation.subject}</h2>
+      {participants}
+
+      {pager}
+      {messages.map((message) => (
+        <article key={message.id} id={`mensaje-${message.id}`} className="card post pm-message">
+          <p className="post-meta">
+            {avatarOf(message)}
+            {message.authorId ? (
+              <Link href={`/users/${message.authorId}`}>
+                <strong>{authorLabel(message.authorName)}</strong>
+              </Link>
+            ) : (
+              <strong>{authorLabel(message.authorName)}</strong>
+            )}
+            <span className="muted">{formatDate(message.createdAt)}</span>
+          </p>
+          {bodyOf(message)}
+          {message.signature && <p className="post-signature">{message.signature}</p>}
+        </article>
+      ))}
+      {pager}
+
+      <h2 id="responder">Responder</h2>
+      {replyForm}
+    </>
+  );
+
+  return (
+    <TemplatePage
+      name="conversacion"
+      data={templateData}
+      components={{
+        participantes: () => participants,
+        paginacion: () => pager,
+        responder: () => replyForm,
+        avatar: (attrs) => {
+          const message = byId(attrs);
+          return message ? avatarOf(message) : null;
+        },
+        cuerpo: (attrs) => {
+          const message = byId(attrs);
+          return message ? bodyOf(message) : null;
+        },
+      }}
+      fallback={fallback}
+    />
   );
 }
 
