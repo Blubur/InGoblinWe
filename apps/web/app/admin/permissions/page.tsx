@@ -1,6 +1,6 @@
 'use client';
 
-import { AdminTabs } from '../../../components/AdminTabs';
+import { AdminSection } from '../../../components/AdminTabs';
 import { CommunityShell } from '../../../components/CommunityShell';
 import { RulesAdmin } from '../../../components/RulesAdmin';
 
@@ -8,10 +8,9 @@ export default function PermissionsPage() {
   return (
     <CommunityShell>
       {() => (
-        <>
-          <AdminTabs />
+        <AdminSection tool="access.manage" denied="No tienes permiso para gestionar los permisos.">
           <RulesAdmin />
-        </>
+        </AdminSection>
       )}
     </CommunityShell>
   );

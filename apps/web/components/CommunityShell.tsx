@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type Me, type TenantInfo } from '../lib/api';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
@@ -18,6 +18,15 @@ import {
 export type Session = Me['user'];
 
 const NO_TEMPLATES: Record<string, string> = {};
+
+/**
+ * Herramientas de Administración de quien mira (GET /my-tools: groups.manage, customization.edit…).
+ * undefined: aún cargando. Los administradores las tienen todas.
+ */
+const AdminToolsContext = createContext<string[] | undefined>(undefined);
+export function useAdminTools(): string[] | undefined {
+  return useContext(AdminToolsContext);
+}
 
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
 export function refreshNotificationCount(): void {
@@ -120,9 +129,11 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [onPlatform, setOnPlatform] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
   const unread = useUnreadCount(Boolean(session && communityName), '/notifications/unread-count');
+  const [tools, setTools] = useState<string[] | undefined>();
   const unreadMessages = useUnreadCount(Boolean(session && communityName), '/conversations/unread-count');
   const pathname = usePathname();
-  const custom = useSiteCustomization(Boolean(session && communityName), session?.role === 'admin');
+  // La vista previa es de quien puede editar la personalización (administradores o customization.edit).
+  const custom = useSiteCustomization(Boolean(session && communityName && tools), session?.role === 'admin' || Boolean(tools?.includes('customization.edit')));
   const rawTemplateData = useTemplateContext(custom.site);
   // Vista previa «como miembro»: las plantillas ven a quien mira como un miembro normal.
   const asMember = Boolean(custom.preview && custom.asMember);
@@ -159,6 +170,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       }
       setCsrfToken(me.data.csrfToken);
       setSession(me.data.user);
+      const mine = await api<{ tools: string[] }>('/my-tools');
+      if (!cancelled) setTools(mine.ok ? mine.data.tools : []);
     })();
     return () => {
       cancelled = true;
@@ -201,7 +214,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
   ];
-  if (session.role === 'admin' && !asMember) nav.push({ href: '/admin', label: 'Administración' });
+  // Administración, para quien tenga alguna herramienta (los administradores, todas).
+  if ((session.role === 'admin' || (tools?.length ?? 0) > 0) && !asMember) nav.push({ href: '/admin', label: 'Administración' });
   const quick: NavItem[] = [
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
     { href: '/mensajes', label: 'Mensajes', icon: 'mail', badge: unreadMessages },
@@ -222,6 +236,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   };
 
   return (
+    <AdminToolsContext.Provider value={tools}>
     <TemplateDataProvider
       value={{
         data: templateData,
@@ -251,5 +266,6 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       <HtmlZone html={zones.footer} zone="footer" />
     </AppShell>
     </TemplateDataProvider>
+    </AdminToolsContext.Provider>
   );
 }

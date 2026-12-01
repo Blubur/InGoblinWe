@@ -34,7 +34,7 @@ import {
   type PublishedPage,
 } from '@goblins/database';
 import { compileCustomization, type CompiledScript, type CompileProblem, type CssLibrary } from './compile';
-import type { Viewer } from '../forum/viewer';
+import { hasCommunityPermission, type Viewer } from '../forum/viewer';
 import type { ForumService } from '../forum/forum.service';
 import { listCommunityMembers } from '@goblins/database';
 import { DEFAULT_FILES } from './defaults';
@@ -207,8 +207,21 @@ export class CustomizationService {
     private readonly forum?: ForumService,
   ) {}
 
-  private requireAdmin(viewer: Viewer): void {
-    if (!viewer.isAdmin) throw new ForbiddenException('Solo los administradores personalizan la comunidad');
+  /** Editar archivos y entornos, y ver la vista previa: administradores o el permiso customization.edit. */
+  private async requireEditor(viewer: Viewer): Promise<void> {
+    if (!(await hasCommunityPermission(this.pool, viewer, 'customization.edit'))) {
+      throw new ForbiddenException('No tienes permiso para editar la personalización');
+    }
+  }
+
+  /**
+   * Publicar, volver a otra publicación o quitarla: administradores o customization.publish. Es de
+   * alto riesgo (lo publicado, HTML y scripts incluidos, lo ven todos los miembros).
+   */
+  private async requirePublisher(viewer: Viewer): Promise<void> {
+    if (!(await hasCommunityPermission(this.pool, viewer, 'customization.publish'))) {
+      throw new ForbiddenException('No tienes permiso para publicar la personalización');
+    }
   }
 
   /** El entorno pedido (debe ser de esta comunidad) o el principal. */
@@ -225,13 +238,13 @@ export class CustomizationService {
   // ---------- Entornos de pruebas ----------
 
   async environments(viewer: Viewer): Promise<CustomizationEnvironment[]> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     return listCustomizationEnvironments(this.pool, viewer.communityId);
   }
 
   /** Entorno nuevo, copia de otro (por defecto, del principal). */
   async createEnvironment(viewer: Viewer, input: { name: string; copyFrom?: string }): Promise<CustomizationEnvironment> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const source = await this.environment(viewer, input.copyFrom);
     const result = await createCustomizationEnvironment(this.pool, viewer.communityId, {
       name: input.name,
@@ -243,14 +256,14 @@ export class CustomizationService {
   }
 
   async renameEnvironment(viewer: Viewer, id: string, name: string): Promise<CustomizationEnvironment> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const result = await renameCustomizationEnvironment(this.pool, viewer.communityId, id, name);
     if (!result.ok) environmentFail(result.reason);
     return result.environment;
   }
 
   async deleteEnvironment(viewer: Viewer, id: string): Promise<void> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const result = await deleteCustomizationEnvironment(this.pool, viewer.communityId, id);
     if (!result.ok) environmentFail(result.reason);
   }
@@ -267,7 +280,7 @@ export class CustomizationService {
    * una, vuelve la original.
    */
   async list(viewer: Viewer, environmentId?: string): Promise<FileListing> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const environment = await this.environment(viewer, environmentId);
     let files = await listCustomizationFiles(this.pool, viewer.communityId, environment.id);
     const missing: { path: string; content: string; note: string }[] = [];
@@ -291,7 +304,7 @@ export class CustomizationService {
 
   /** Devuelve una plantilla de página a su versión original (como una versión nueva). */
   async resetToOriginal(viewer: Viewer, id: string): Promise<CustomizationFile & { problems: FileProblem[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const file = await this.requireFile(viewer, id);
     const original = originalContent(file.path);
     if (original === null) throw new BadRequestException('Este archivo no tiene versión original');
@@ -305,7 +318,7 @@ export class CustomizationService {
   }
 
   async get(viewer: Viewer, id: string): Promise<CustomizationFile & { problems: FileProblem[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const file = await this.requireFile(viewer, id);
     return { ...file, problems: checkContent(file.path, file.content) };
   }
@@ -315,7 +328,7 @@ export class CustomizationService {
     input: { path: string; content?: string },
     environmentId?: string,
   ): Promise<CustomizationFile & { problems: FileProblem[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const environment = await this.environment(viewer, environmentId);
     const result = await createCustomizationFile(this.pool, viewer.communityId, { ...input, userId: viewer.userId, environmentId: environment.id });
     if (!result.ok) fail(result);
@@ -327,7 +340,7 @@ export class CustomizationService {
     id: string,
     input: { content: string; baseVersion?: number },
   ): Promise<CustomizationFile & { problems: FileProblem[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const result = await saveCustomizationFile(this.pool, viewer.communityId, id, { ...input, userId: viewer.userId });
     if (!result.ok) fail(result);
     return { ...result.file, problems: checkContent(result.file.path, result.file.content) };
@@ -335,14 +348,14 @@ export class CustomizationService {
 
   /** Renombrar o mover (cambiar la ruta). */
   async move(viewer: Viewer, id: string, path: string): Promise<CustomizationFile> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const result = await moveCustomizationFile(this.pool, viewer.communityId, id, path, viewer.userId);
     if (!result.ok) fail(result);
     return result.file;
   }
 
   async duplicate(viewer: Viewer, id: string, path: string): Promise<CustomizationFile> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const source = await this.requireFile(viewer, id);
     const result = await createCustomizationFile(this.pool, viewer.communityId, {
       path,
@@ -356,18 +369,18 @@ export class CustomizationService {
   }
 
   async remove(viewer: Viewer, id: string): Promise<void> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     if (!(await deleteCustomizationFile(this.pool, viewer.communityId, id))) throw new NotFoundException('El archivo no existe');
   }
 
   async versions(viewer: Viewer, id: string): Promise<CustomizationVersion[]> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     await this.requireFile(viewer, id);
     return listCustomizationVersions(this.pool, viewer.communityId, id);
   }
 
   async version(viewer: Viewer, id: string, version: number): Promise<{ version: number; content: string }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     await this.requireFile(viewer, id);
     const content = await findCustomizationVersion(this.pool, viewer.communityId, id, version);
     if (content === null) throw new NotFoundException('Esa versión no existe (se guardan las últimas)');
@@ -391,7 +404,7 @@ export class CustomizationService {
     viewer: Viewer,
     environmentId?: string,
   ): Promise<{ format: 'goblins-customization'; version: 1; files: { path: string; content: string }[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const environment = await this.environment(viewer, environmentId);
     return {
       format: 'goblins-customization',
@@ -409,7 +422,7 @@ export class CustomizationService {
     files: { path: string; content: string }[],
     environmentId?: string,
   ): Promise<{ created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] }> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const environment = await this.environment(viewer, environmentId);
     const existing = new Map(
       (await listCustomizationFiles(this.pool, viewer.communityId, environment.id)).map((file) => [file.path.toLowerCase(), file]),
@@ -452,7 +465,7 @@ export class CustomizationService {
 
   /** Compila los archivos de un entorno tal como están, sin publicar (vista previa y errores). */
   async preview(viewer: Viewer, environmentId?: string): Promise<BuildOutcome> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     const environment = await this.environment(viewer, environmentId);
     const result = await this.build(viewer, environment.id);
     if (!result.ok) return result;
@@ -474,7 +487,7 @@ export class CustomizationService {
 
   /** Compila un entorno y, si no hay errores, lo publica: desde ese momento lo ven todas las páginas del foro. */
   async publish(viewer: Viewer, environmentId?: string): Promise<BuildOutcome> {
-    this.requireAdmin(viewer);
+    await this.requirePublisher(viewer);
     const environment = await this.environment(viewer, environmentId);
     const result = await this.build(viewer, environment.id);
     if (!result.ok) return result;
@@ -609,7 +622,7 @@ export class CustomizationService {
   async page(viewer: Viewer, slug: string, preview: boolean, environmentId?: string): Promise<PublishedPage> {
     const name = slug.toLowerCase();
     if (preview) {
-      this.requireAdmin(viewer);
+      await this.requireEditor(viewer);
       const environment = await this.environment(viewer, environmentId);
       const result = await this.build(viewer, environment.id);
       if (!result.ok) {
@@ -625,12 +638,12 @@ export class CustomizationService {
   }
 
   async publications(viewer: Viewer): Promise<CustomizationPublicationSummary[]> {
-    this.requireAdmin(viewer);
+    await this.requireEditor(viewer);
     return listCustomizationPublications(this.pool, viewer.communityId);
   }
 
   async activate(viewer: Viewer, id: string): Promise<void> {
-    this.requireAdmin(viewer);
+    await this.requirePublisher(viewer);
     if (!(await activateCustomizationPublication(this.pool, viewer.communityId, id))) {
       throw new NotFoundException('Esa publicación no existe');
     }
@@ -638,7 +651,7 @@ export class CustomizationService {
 
   /** Quita la personalización del foro (vuelve el aspecto de Goblins); se puede reactivar. */
   async unpublish(viewer: Viewer): Promise<void> {
-    this.requireAdmin(viewer);
+    await this.requirePublisher(viewer);
     await deactivateCustomizationPublications(this.pool, viewer.communityId);
   }
 }

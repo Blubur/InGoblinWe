@@ -12,6 +12,7 @@ import {
   setAccess,
   setRule,
   updateGroup,
+  ADMIN_TOOL_PERMISSIONS,
   type CommunityMember,
   type Group,
   type GroupMember,
@@ -32,6 +33,16 @@ export class AccessService {
   private async need(viewer: Viewer, permission: Permission, message: string): Promise<void> {
     const resolver = await resolverFor(this.pool, viewer);
     requirePermission(resolver.can(permission), message);
+  }
+
+  /**
+   * Herramientas de Administración que tiene quien pregunta (para que la web enseñe solo esas
+   * secciones). Los administradores, todas.
+   */
+  async myTools(viewer: Viewer): Promise<string[]> {
+    if (viewer.isAdmin) return [...ADMIN_TOOL_PERMISSIONS];
+    const resolver = await resolverFor(this.pool, viewer);
+    return ADMIN_TOOL_PERMISSIONS.filter((permission) => resolver.can(permission));
   }
 
   /**

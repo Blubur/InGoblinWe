@@ -34,7 +34,7 @@ import type { PasswordHasher } from '../auth/password';
 import type { Viewer } from '../forum/viewer';
 import type { ChangeEmailInput, ChangePasswordInput, DirectoryQuery, UpdateProfileInput } from './schemas';
 
-/** Una persona del directorio de miembros. groups: solo para los administradores (null para el resto). */
+/** Una persona del directorio de miembros. groups: solo para quien gestiona los grupos (null para el resto). */
 export interface DirectoryEntry {
   id: string;
   displayName: string;
@@ -184,8 +184,11 @@ export class AccountService {
    * puede abrir; filtrar por grupo y ver los grupos de cada persona es solo de administradores.
    */
   async directory(viewer: Viewer, query: DirectoryQuery): Promise<{ members: DirectoryEntry[]; total: number }> {
-    if (query.grupo && !viewer.isAdmin) throw new ForbiddenException('Solo los administradores filtran por grupo');
-    const excludeTopicIds = await this.blockedFor(viewer);
+    // Los grupos pueden ser privados: solo los ven quienes los gestionan.
+    const resolver = await loadResolver(this.pool, viewer.communityId, viewer.userId, viewer.isAdmin);
+    const seesGroups = viewer.isAdmin || resolver.can('groups.manage');
+    if (query.grupo && !seesGroups) throw new ForbiddenException('Solo quien gestiona los grupos puede filtrar por grupo');
+    const excludeTopicIds = await listBlockedTopicIds(this.pool, viewer.communityId, resolver);
     const { members, total } = await listMemberDirectory(this.pool, viewer.communityId, {
       search: query.buscar || undefined,
       role: query.rol,
@@ -199,14 +202,14 @@ export class AccountService {
     const ids = members.map((member) => member.id);
     const [values, groups] = await Promise.all([
       listDirectoryFieldValues(this.pool, viewer.communityId, ids),
-      viewer.isAdmin ? listDirectoryGroups(this.pool, viewer.communityId, ids) : Promise.resolve([]),
+      seesGroups ? listDirectoryGroups(this.pool, viewer.communityId, ids) : Promise.resolve([]),
     ]);
     return {
       total,
       members: members.map((member) => ({
         ...member,
         fields: Object.fromEntries(values.filter((v) => v.userId === member.id).map((v) => [v.fieldId, v.value])),
-        groups: viewer.isAdmin ? groups.filter((g) => g.userId === member.id).map((g) => ({ id: g.groupId, name: g.name })) : null,
+        groups: seesGroups ? groups.filter((g) => g.userId === member.id).map((g) => ({ id: g.groupId, name: g.name })) : null,
       })),
     };
   }

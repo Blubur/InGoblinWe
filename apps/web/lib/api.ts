@@ -428,6 +428,14 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
   { key: 'groups.manage', label: 'Gestionar grupos', communityOnly: true },
   { key: 'post.scripts', label: 'Scripts en mensajes (aislados)', communityOnly: false },
   { key: 'access.manage', label: 'Gestionar permisos y acceso', communityOnly: true },
+  { key: 'prefixes.manage', label: 'Gestionar prefijos de tema', communityOnly: true },
+  { key: 'profile_fields.manage', label: 'Gestionar campos de perfil', communityOnly: true },
+  { key: 'customization.edit', label: 'Editar la personalización (sin publicar)', communityOnly: true },
+  {
+    key: 'customization.publish',
+    label: 'Publicar la personalización (alto riesgo: su HTML y sus scripts los ven todos)',
+    communityOnly: true,
+  },
 ];
 
 export function permissionLabel(key: string): string {

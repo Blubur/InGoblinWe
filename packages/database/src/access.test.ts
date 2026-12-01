@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AccessResolver,
+  ADMIN_TOOL_PERMISSIONS,
+  COMMUNITY_ONLY_PERMISSIONS,
   isPermission,
   type CategoryNode,
   type ForumNode,
@@ -192,6 +194,16 @@ test('permisos: una regla para toda la comunidad vale en todas partes y una más
   assert.equal(r.can('forum.create_topic', { forumId: 'f' }), false);
   assert.equal(r.can('forum.create_topic', { forumId: 'g' }), true);
   assert.equal(r.can('groups.manage'), false);
+});
+
+test('permisos: un grupo «Diseño» edita la personalización sin publicar ni tocar la seguridad', () => {
+  const r = resolver([cat('c')], [forum('f', 'c')], [rule('customization.edit', true, { group: GROUP_A })]);
+  assert.equal(r.can('customization.edit'), true);
+  assert.equal(r.can('customization.publish'), false);
+  assert.equal(r.can('access.manage'), false);
+  assert.equal(r.can('groups.manage'), false);
+  assert.equal(r.can('profile_fields.manage'), false);
+  for (const tool of ADMIN_TOOL_PERMISSIONS) assert.ok(COMMUNITY_ONLY_PERMISSIONS.has(tool), tool);
 });
 
 test('permisos: la herencia sigue la cadena de subforos y las reglas de tema mandan sobre las del foro', () => {

@@ -27,6 +27,12 @@ export function requireEntry(result: AccessResult | null, notFoundMessage: strin
   if (!result.allowed) throw new ForbiddenException('No tienes acceso a esto');
 }
 
+/** Si quien mira tiene un permiso de comunidad (los administradores, siempre). */
+export async function hasCommunityPermission(pool: Pool, viewer: Viewer, permission: Permission): Promise<boolean> {
+  if (viewer.isAdmin) return true;
+  return (await resolverFor(pool, viewer)).can(permission);
+}
+
 export function requirePermission(allowed: boolean, message: string): void {
   if (!allowed) throw new ForbiddenException(message);
 }

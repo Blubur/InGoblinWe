@@ -1,18 +1,9 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { ADMIN_SECTIONS } from '../../components/AdminTabs';
+import { AdminHome } from '../../components/AdminTabs';
+import { CommunityShell } from '../../components/CommunityShell';
 
-/** /admin lleva a la primera sección (Grupos). */
+/** /admin lleva a la primera sección que puede abrir quien mira. */
 export default function AdminPage() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace(ADMIN_SECTIONS[0].href);
-  }, [router]);
-  return (
-    <main>
-      <p className="notice">Cargando…</p>
-    </main>
-  );
+  return <CommunityShell>{() => <AdminHome />}</CommunityShell>;
 }

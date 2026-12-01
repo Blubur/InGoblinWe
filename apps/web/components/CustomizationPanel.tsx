@@ -20,6 +20,7 @@ const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
   loading: () => <p className="notice">Cargando el editor…</p>,
 });
 import { VariablesPanel } from './customization/VariablesPanel';
+import { useAdminTools } from './CommunityShell';
 
 const VersionDiff = dynamic(() => import('./customization/VersionDiff'), {
   ssr: false,
@@ -869,6 +870,8 @@ function PublishBar({
   const [busy, setBusy] = useState<string | undefined>();
   const [publications, setPublications] = useState<CustomizationPublication[] | undefined>();
   const [showHistory, setShowHistory] = useState(false);
+  /** Publicar (y volver a otra publicación o quitarla) es otro permiso: customization.publish. */
+  const canPublish = Boolean(useAdminTools()?.includes('customization.publish'));
 
   const loadPublications = useCallback(async () => {
     const result = await api<{ publications: CustomizationPublication[] }>('/customization/publications');
@@ -953,9 +956,15 @@ function PublishBar({
         >
           como miembro
         </button>
-        <button type="button" className="small" disabled={Boolean(busy)} onClick={() => void publish()}>
-          {busy === 'publish' ? 'Publicando…' : `Publicar «${environment.name}»`}
-        </button>
+        {canPublish ? (
+          <button type="button" className="small" disabled={Boolean(busy)} onClick={() => void publish()}>
+            {busy === 'publish' ? 'Publicando…' : `Publicar «${environment.name}»`}
+          </button>
+        ) : (
+          <span className="muted small-text" title="Publicar es otro permiso («Publicar la personalización»)">
+            Puedes editar y ver la vista previa; publicar lo hace quien tenga ese permiso.
+          </span>
+        )}
         <span className="muted small-text">
           {active
             ? `Publicado: ${active.environmentName ? `«${active.environmentName}», ` : ''}${formatDate(active.createdAt)}${active.createdByName ? ` por ${active.createdByName}` : ''} · librería ${active.library}`
@@ -1001,16 +1010,20 @@ function PublishBar({
                 <>
                   {' · '}
                   <strong>activa</strong>{' '}
-                  <button type="button" className="link-button" onClick={() => void unpublish()}>
-                    quitar del foro
-                  </button>
+                  {canPublish && (
+                    <button type="button" className="link-button" onClick={() => void unpublish()}>
+                      quitar del foro
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
                   {' '}
-                  <button type="button" className="link-button" onClick={() => void activate(p)}>
-                    volver a esta
-                  </button>
+                  {canPublish && (
+                    <button type="button" className="link-button" onClick={() => void activate(p)}>
+                      volver a esta
+                    </button>
+                  )}
                 </>
               )}
             </li>

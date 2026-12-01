@@ -96,7 +96,7 @@ import type {
 } from './schemas';
 import { cleanPostHtml, htmlToText, mentionedUserIds, quotedPostIds, withoutQuotes } from './post-html';
 import { FIELD_ICONS, validateFieldValues } from './profile-values';
-import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
+import { hasCommunityPermission, requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
 export type PostView = Post & { canEdit: boolean; canDelete: boolean };
@@ -515,7 +515,7 @@ export class ForumService {
 
   /** Los campos los crea y cambia el administrador de la comunidad. */
   async createProfileField(viewer: Viewer, input: ProfileFieldInput): Promise<ProfileField> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     this.checkIcon(input.icon);
     const field = {
       ...input,
@@ -530,13 +530,13 @@ export class ForumService {
     id: string,
     changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number },
   ): Promise<ProfileField> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     this.checkIcon(changes.icon);
     return this.fieldResult(await updateProfileField(this.pool, viewer.communityId, id, changes));
   }
 
   async deleteProfileField(viewer: Viewer, id: string): Promise<void> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     if (!(await deleteProfileField(this.pool, viewer.communityId, id))) throw new NotFoundException('El campo no existe');
   }
 
@@ -629,14 +629,14 @@ export class ForumService {
 
   /** Los prefijos los gestionan los administradores de la comunidad. */
   async createPrefix(viewer: Viewer, input: { name: string; color?: string; position?: number }): Promise<TopicPrefix> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'prefixes.manage'), 'No tienes permiso para gestionar los prefijos');
     const result = await createTopicPrefix(this.pool, viewer.communityId, input);
     if (!result.ok) throw new ConflictException('Ya hay un prefijo con ese nombre');
     return result.prefix;
   }
 
   async updatePrefix(viewer: Viewer, id: string, changes: { name?: string; color?: string; position?: number }): Promise<TopicPrefix> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'prefixes.manage'), 'No tienes permiso para gestionar los prefijos');
     const result = await updateTopicPrefix(this.pool, viewer.communityId, id, changes);
     if (result.ok) return result.prefix;
     if (result.reason === 'duplicate') throw new ConflictException('Ya hay un prefijo con ese nombre');
@@ -644,7 +644,7 @@ export class ForumService {
   }
 
   async deletePrefix(viewer: Viewer, id: string): Promise<void> {
-    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los prefijos');
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'prefixes.manage'), 'No tienes permiso para gestionar los prefijos');
     if (!(await deleteTopicPrefix(this.pool, viewer.communityId, id))) throw new NotFoundException('El prefijo no existe');
   }
 

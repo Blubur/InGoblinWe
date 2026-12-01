@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { previewActive, previewEnvironment, TemplateHtml } from '../../../components/CommunityCustomization';
-import { CommunityShell, type Session } from '../../../components/CommunityShell';
+import { CommunityShell, useAdminTools, type Session } from '../../../components/CommunityShell';
 import { api } from '../../../lib/api';
 
 export default function CustomPage() {
@@ -15,6 +15,7 @@ export default function CustomPage() {
 
 /** Página propia de la comunidad (de pages/ en Personalización, una vez publicada). */
 function PageView({ name, session }: { name: string; session: Session }) {
+  const tools = useAdminTools();
   const [page, setPage] = useState<{ title: string; html: string } | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -22,7 +23,7 @@ function PageView({ name, session }: { name: string; session: Session }) {
     let cancelled = false;
     setPage(undefined);
     setError(undefined);
-    const preview = previewActive(session.role === 'admin');
+    const preview = previewActive(session.role === 'admin' || Boolean(tools?.includes('customization.edit')));
     const query = new URLSearchParams({ nombre: name });
     if (preview) {
       query.set('vista-previa', '1');
@@ -39,7 +40,7 @@ function PageView({ name, session }: { name: string; session: Session }) {
     return () => {
       cancelled = true;
     };
-  }, [name, session.role]);
+  }, [name, session.role, tools]);
 
   return (
     <>

@@ -74,7 +74,7 @@ export {
   listProfileCommunities,
 } from './profiles';
 export type { Account, MemberProfile, Profile, ProfileCommunity, ProfileCommunities } from './profiles';
-export { AccessResolver, PERMISSIONS, COMMUNITY_ONLY_PERMISSIONS, isPermission } from './access';
+export { AccessResolver, PERMISSIONS, COMMUNITY_ONLY_PERMISSIONS, ADMIN_TOOL_PERMISSIONS, isPermission } from './access';
 export type {
   AccessMode,
   AccessResult,
