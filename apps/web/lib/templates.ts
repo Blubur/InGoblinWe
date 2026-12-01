@@ -197,6 +197,7 @@ export const RESERVED_NAMES = [
   'conversacion',
   'registro_url',
   'login_url',
+  'perfil_url',
   'migas',
   'pagina_actual',
   'total_paginas',

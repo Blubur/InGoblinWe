@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommunityShell } from '../../../../components/CommunityShell';
+import { TemplatePage } from '../../../../components/CommunityCustomization';
 import { api, type UserTopic } from '../../../../lib/api';
 import { formatDate } from '../../../../lib/format';
 
@@ -45,7 +46,32 @@ function UserTopics({ userId }: { userId: string }) {
     setHasMore(result.data.topics.length === PAGE);
   }, [userId, topics?.length]);
 
-  return (
+  // Datos de la plantilla templates/temas_usuario.html (los mismos que pinta el diseño original).
+  const templateData = useMemo(
+    () => ({
+      temas: (topics ?? []).map((topic) => ({
+        id: topic.id,
+        titulo: topic.title,
+        url: `/topics/${topic.id}`,
+        foro: topic.forumName,
+        foro_url: `/forums/${topic.forumId}`,
+        creado: topic.createdAt,
+        respuestas: topic.replyCount,
+      })),
+      perfil_url: `/users/${userId}`,
+    }),
+    [topics, userId],
+  );
+
+  const moreButton = hasMore ? (
+    <p>
+      <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
+        {loadingMore ? 'Cargando…' : 'Cargar más'}
+      </button>
+    </p>
+  ) : null;
+
+  const fallback = (
     <>
       <p className="crumbs">
         <Link href="/">Inicio</Link>
@@ -54,8 +80,6 @@ function UserTopics({ userId }: { userId: string }) {
         {' › Temas'}
       </p>
       <h2 className="page-title">Temas</h2>
-      {error && <p className="error">{error}</p>}
-      {!topics && !error && <p className="notice">Cargando…</p>}
       {topics && topics.length === 0 && <p className="notice">No ha creado ningún tema que puedas ver.</p>}
       {topics && topics.length > 0 && (
         <ul className="card forum-card forum-list">
@@ -74,13 +98,15 @@ function UserTopics({ userId }: { userId: string }) {
           ))}
         </ul>
       )}
-      {hasMore && (
-        <p>
-          <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
-            {loadingMore ? 'Cargando…' : 'Cargar más'}
-          </button>
-        </p>
-      )}
+      {moreButton}
+    </>
+  );
+
+  if (!topics) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <TemplatePage name="temas_usuario" data={templateData} components={{ cargar_mas: () => moreButton }} fallback={fallback} />
     </>
   );
 }

@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommunityShell } from '../../../../components/CommunityShell';
+import { TemplatePage } from '../../../../components/CommunityCustomization';
 import { api, type UserPost } from '../../../../lib/api';
 import { formatDate } from '../../../../lib/format';
 
@@ -45,7 +46,31 @@ function UserPosts({ userId }: { userId: string }) {
     setHasMore(result.data.posts.length === PAGE);
   }, [userId, posts?.length]);
 
-  return (
+  // Datos de la plantilla templates/mensajes_usuario.html (los mismos que pinta el diseño original).
+  const templateData = useMemo(
+    () => ({
+      mensajes: (posts ?? []).map((post) => ({
+        id: post.id,
+        tema: post.topicTitle,
+        tema_url: `/topics/${post.topicId}`,
+        url: `/topics/${post.topicId}#post-${post.id}`,
+        fecha: post.createdAt,
+        extracto: post.excerpt,
+      })),
+      perfil_url: `/users/${userId}`,
+    }),
+    [posts, userId],
+  );
+
+  const moreButton = hasMore ? (
+    <p>
+      <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
+        {loadingMore ? 'Cargando…' : 'Cargar más'}
+      </button>
+    </p>
+  ) : null;
+
+  const fallback = (
     <>
       <p className="crumbs">
         <Link href="/">Inicio</Link>
@@ -54,8 +79,6 @@ function UserPosts({ userId }: { userId: string }) {
         {' › Mensajes'}
       </p>
       <h2 className="page-title">Mensajes</h2>
-      {error && <p className="error">{error}</p>}
-      {!posts && !error && <p className="notice">Cargando…</p>}
       {posts && posts.length === 0 && <p className="notice">No ha escrito ningún mensaje que puedas ver.</p>}
       {posts?.map((post) => (
         <article key={post.id} className="card post">
@@ -65,13 +88,15 @@ function UserPosts({ userId }: { userId: string }) {
           <p className="post-body">{post.excerpt}</p>
         </article>
       ))}
-      {hasMore && (
-        <p>
-          <button type="button" className="secondary" onClick={loadMore} disabled={loadingMore}>
-            {loadingMore ? 'Cargando…' : 'Cargar más'}
-          </button>
-        </p>
-      )}
+      {moreButton}
+    </>
+  );
+
+  if (!posts) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <TemplatePage name="mensajes_usuario" data={templateData} components={{ cargar_mas: () => moreButton }} fallback={fallback} />
     </>
   );
 }

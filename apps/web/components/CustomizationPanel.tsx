@@ -48,6 +48,9 @@ const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
       avisos: 'Avisos',
       privados: 'Mensajes privados',
       conversacion: 'Conversación',
+      nueva_conversacion: 'Nueva conversación',
+      temas_usuario: 'Temas de una persona',
+      mensajes_usuario: 'Mensajes de una persona',
     },
   },
   {
@@ -405,7 +408,8 @@ export function CustomizationPanel() {
                 </li>
                 <li>
                   <code>templates/portada.html</code>, <code>foro.html</code>, <code>tema.html</code>, <code>mensaje.html</code>{' '}
-                  (cada mensaje de un tema), <code>perfil.html</code>, <code>avisos.html</code>, <code>privados.html</code> (lista de mensajes privados) y <code>conversacion.html</code> son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
+                  (cada mensaje de un tema), <code>perfil.html</code>, <code>avisos.html</code>, <code>privados.html</code> (lista de mensajes privados), <code>conversacion.html</code>,{' '}
+                  <code>nueva_conversacion.html</code>, <code>temas_usuario.html</code> y <code>mensajes_usuario.html</code> son las páginas enteras, ya hechas con el diseño actual: cambia, mueve o quita lo que quieras (también los <code>{'{{ componentes.… }}'}</code>, que son los
                   botones y formularios). «Volver a la original» las recupera. Si una falla, el foro usa el diseño de Goblins.
                 </li>
                 <li>

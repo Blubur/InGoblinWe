@@ -8,8 +8,8 @@
  * donde estén; se pueden mover o quitar.
  */
 
-/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, cada conversación, login y registro) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro'] as const;
+/** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -415,6 +415,61 @@ const REGISTRO = `{% comentario %}
 </main>
 `;
 
+const NUEVA_CONVERSACION = `{% comentario %}
+  Empezar una conversación privada (/mensajes/nueva).
+  Componentes: formulario (para quién, asunto, mensaje y botón Enviar; si se llega desde un
+  perfil, la persona ya viene elegida).
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › <a href="/mensajes">Mensajes</a> › Nueva conversación</p>
+<h2 class="page-title">Nueva conversación</h2>
+{{ componentes.formulario }}
+`;
+
+const TEMAS_USUARIO = `{% comentario %}
+  Temas de una persona (/users/…/topics), solo los que puede ver quien mira.
+  Variables: temas (cada uno: id, titulo, url, foro, foro_url, creado, respuestas), perfil_url.
+  Componentes: cargar_mas.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › <a href="{{ perfil_url }}">Perfil</a> › Temas</p>
+<h2 class="page-title">Temas</h2>
+{% si temas.size == 0 %}
+  <p class="notice">No ha creado ningún tema que puedas ver.</p>
+{% sino %}
+<ul class="card forum-card forum-list">
+  {% para tema en temas %}
+  <li class="forum-row">
+    <div>
+      <a href="{{ tema.url }}">{{ tema.titulo }}</a>
+      <p class="muted">en <a href="{{ tema.foro_url }}">{{ tema.foro }}</a> · {{ tema.creado | fecha }}</p>
+    </div>
+    <div class="count muted">{{ tema.respuestas | plural: "respuesta", "respuestas" }}</div>
+  </li>
+  {% finpara %}
+</ul>
+{% finsi %}
+{{ componentes.cargar_mas }}
+`;
+
+const MENSAJES_USUARIO = `{% comentario %}
+  Mensajes de una persona (/users/…/posts), solo los que puede ver quien mira.
+  Variables: mensajes (cada uno: id, tema, tema_url, url, fecha, extracto —el principio del texto,
+  sin formato—), perfil_url.
+  Componentes: cargar_mas.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › <a href="{{ perfil_url }}">Perfil</a> › Mensajes</p>
+<h2 class="page-title">Mensajes</h2>
+{% si mensajes.size == 0 %}
+  <p class="notice">No ha escrito ningún mensaje que puedas ver.</p>
+{% finsi %}
+{% para mensaje en mensajes %}
+<article class="card post">
+  <p class="post-meta">en <a href="{{ mensaje.tema_url }}">{{ mensaje.tema }}</a> · {{ mensaje.fecha | fecha }}</p>
+  <p class="post-body">{{ mensaje.extracto }}</p>
+</article>
+{% finpara %}
+{{ componentes.cargar_mas }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -427,6 +482,9 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   conversacion: CONVERSACION,
   login: LOGIN,
   registro: REGISTRO,
+  nueva_conversacion: NUEVA_CONVERSACION,
+  temas_usuario: TEMAS_USUARIO,
+  mensajes_usuario: MENSAJES_USUARIO,
 };
 
 /** Ruta del archivo de una plantilla de página. */

@@ -169,6 +169,35 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: nueva conversación',
+    onlyFor: 'templates/nueva_conversacion.html',
+    items: [{ code: '{{ componentes.formulario }}', description: 'Formulario: para quién, asunto, mensaje y botón Enviar' }],
+  },
+  {
+    title: 'Esta página: temas de una persona',
+    onlyFor: 'templates/temas_usuario.html',
+    items: [
+      {
+        code: '{% para tema en temas %}\n  <a href="{{ tema.url }}">{{ tema.titulo }}</a> en <a href="{{ tema.foro_url }}">{{ tema.foro }}</a>\n{% finpara %}',
+        description: 'Sus temas que puedes ver (titulo, url, foro, foro_url, creado, respuestas)',
+      },
+      { code: '<a href="{{ perfil_url }}">Perfil</a>', description: 'Enlace a su perfil' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más' },
+    ],
+  },
+  {
+    title: 'Esta página: mensajes de una persona',
+    onlyFor: 'templates/mensajes_usuario.html',
+    items: [
+      {
+        code: '{% para mensaje en mensajes %}\n  <a href="{{ mensaje.url }}">{{ mensaje.tema }}</a>: {{ mensaje.extracto }}\n{% finpara %}',
+        description: 'Sus mensajes que puedes ver (tema, tema_url, url —al mensaje—, fecha, extracto sin formato)',
+      },
+      { code: '<a href="{{ perfil_url }}">Perfil</a>', description: 'Enlace a su perfil' },
+      { code: '{{ componentes.cargar_mas }}', description: 'Botón para cargar más' },
+    ],
+  },
+  {
     title: 'Esta plantilla: barra lateral',
     onlyFor: 'templates/barra_lateral.html',
     items: [

@@ -207,6 +207,7 @@ export const RESERVED_NAMES = [
   'conversacion',
   'registro_url',
   'login_url',
+  'perfil_url',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

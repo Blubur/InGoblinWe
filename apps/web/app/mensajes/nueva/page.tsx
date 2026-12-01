@@ -4,10 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CommunityShell, refreshMessageCount } from '../../../components/CommunityShell';
+import { TemplatePage } from '../../../components/CommunityCustomization';
 import { PostEditor } from '../../../components/PostEditor';
 import { RecipientPicker, useRecipients } from '../../../components/RecipientPicker';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { api, MAX_PARTICIPANTS, type ConversationDetail } from '../../../lib/api';
+
+/** Esta página solo usa los datos generales; lo suyo es el formulario. */
+const NO_DATA: Record<string, unknown> = {};
 
 export default function NewConversationPage() {
   return <CommunityShell>{() => <NewConversation />}</CommunityShell>;
@@ -46,15 +50,9 @@ function NewConversation() {
     router.push(`/mensajes/${result.data.conversation.id}`);
   }
 
-  return (
+  // Partes interactivas: las usan el diseño original y {{ componentes.formulario }} de la plantilla.
+  const form = (
     <>
-      <p className="crumbs">
-        <Link href="/">Inicio</Link>
-        {' › '}
-        <Link href="/mensajes">Mensajes</Link>
-        {' › Nueva conversación'}
-      </p>
-      <h2 className="page-title">Nueva conversación</h2>
       {membersError && <p className="error">{membersError}</p>}
       <form className="card form" onSubmit={send}>
         <div className="field">
@@ -82,4 +80,19 @@ function NewConversation() {
       </form>
     </>
   );
+
+  const fallback = (
+    <>
+      <p className="crumbs">
+        <Link href="/">Inicio</Link>
+        {' › '}
+        <Link href="/mensajes">Mensajes</Link>
+        {' › Nueva conversación'}
+      </p>
+      <h2 className="page-title">Nueva conversación</h2>
+      {form}
+    </>
+  );
+
+  return <TemplatePage name="nueva_conversacion" data={NO_DATA} components={{ formulario: () => form }} fallback={fallback} />;
 }
