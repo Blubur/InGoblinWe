@@ -139,6 +139,14 @@ const operations: Operation[] = [
   ['createCharacter', (c, r) => c.createCharacter(r, { name: 'P' })],
   ['updateCharacter', (c, r) => c.updateCharacter(r, ID, { name: 'P' })],
   ['deleteCharacter', (c, r) => c.deleteCharacter(r, ID)],
+  ['listProfileFields', (c, r) => c.listProfileFields(r)],
+  ['createProfileField', (c, r) => c.createProfileField(r, { name: 'Raza', kind: 'short_text', appliesTo: 'character' })],
+  ['updateProfileField', (c, r) => c.updateProfileField(r, ID, { name: 'Raza' })],
+  ['deleteProfileField', (c, r) => c.deleteProfileField(r, ID)],
+  ['setMyFields', (c, r) => c.setMyFields(r, { values: {} })],
+  ['userFields', (c, r) => c.userFields(r, ID)],
+  ['characterFields', (c, r) => c.characterFields(r, ID)],
+  ['setCharacterFields', (c, r) => c.setCharacterFields(r, ID, { values: {} })],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -918,6 +926,62 @@ test('personajes: cada uno escribe con los suyos; el mensaje muestra el personaj
   const { posts } = await s.controller.listPosts(member, topic.id, {});
   assert.equal(posts[0]?.characterId, null);
   await assert.rejects(s.controller.getCharacter(member, elara.id), NOT_FOUND);
+});
+
+test('campos de perfil y miniperfil: los crea el admin; cuenta y personaje los rellenan; el mensaje trae cifras y campos', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+
+  await assert.rejects(s.controller.createProfileField(member, { name: 'Raza', kind: 'short_text', appliesTo: 'character' }), FORBIDDEN);
+  const { field: raza } = await s.controller.createProfileField(admin, { name: 'Raza', kind: 'select', appliesTo: 'character', options: ['Elfa', 'Enana'] });
+  const { field: edad } = await s.controller.createProfileField(admin, { name: 'Edad', kind: 'number', appliesTo: 'character' });
+  const { field: ficha } = await s.controller.createProfileField(admin, { name: 'Ficha', kind: 'icon_link', appliesTo: 'character', icon: 'scroll-text' });
+  const { field: zona } = await s.controller.createProfileField(admin, { name: 'Zona horaria', kind: 'short_text', appliesTo: 'account' });
+  const { field: historia } = await s.controller.createProfileField(admin, { name: 'Historia', kind: 'long_text', appliesTo: 'character' });
+  await assert.rejects(s.controller.createProfileField(admin, { name: 'raza', kind: 'short_text', appliesTo: 'character' }), (e) => e instanceof ConflictException);
+  await assert.rejects(s.controller.createProfileField(admin, { name: 'X', kind: 'icon_link', appliesTo: 'account', icon: 'bomba' }), BAD_REQUEST);
+  assert.equal((await s.controller.listProfileFields(member)).fields.length, 5);
+
+  // Cuenta: solo campos de cuenta.
+  await s.controller.setMyFields(member, { values: { [zona.id]: '  Europa/Madrid ' } });
+  await assert.rejects(s.controller.setMyFields(member, { values: { [raza.id]: 'Elfa' } }), BAD_REQUEST);
+  assert.deepEqual((await s.controller.userFields(other, s.memberId)).values, [{ fieldId: zona.id, value: 'Europa/Madrid' }]);
+
+  // Personaje: validación por tipo; solo su dueño.
+  const { character } = await s.controller.createCharacter(member, { name: 'Brisa' });
+  for (const bad of [{ [raza.id]: 'Orca' }, { [edad.id]: 'veinte' }, { [ficha.id]: 'http://x.es' }]) {
+    await assert.rejects(s.controller.setCharacterFields(member, character.id, { values: bad }), BAD_REQUEST, JSON.stringify(bad));
+  }
+  await assert.rejects(s.controller.setCharacterFields(other, character.id, { values: { [raza.id]: 'Elfa' } }), FORBIDDEN);
+  await s.controller.setCharacterFields(member, character.id, {
+    values: { [raza.id]: 'Elfa', [edad.id]: '120', [ficha.id]: 'https://x.es/ficha', [historia.id]: 'Nació en [b]el bosque[/b].\nViaja.' },
+  });
+  // Vaciar un valor lo borra.
+  await s.controller.setCharacterFields(member, character.id, { values: { [edad.id]: '' } });
+  const brisa = (await s.controller.characterFields(other, character.id)).values;
+  assert.deepEqual(brisa.map((v) => v.fieldId).sort(), [raza.id, ficha.id, historia.id].sort());
+
+  // Miniperfil en los mensajes.
+  const { topic } = await s.controller.createTopic(member, forumId, { title: 'Rol', body: 'uno', characterId: character.id });
+  await s.controller.createPost(member, topic.id, { body: 'dos' });
+  await s.controller.createPost(other, topic.id, { body: 'tres' });
+  const { profiles } = await s.controller.listPosts(admin, topic.id, {});
+  assert.deepEqual(
+    { posts: profiles.users[s.memberId]!.posts, topics: profiles.users[s.memberId]!.topics },
+    { posts: 2, topics: 1 },
+  );
+  assert.deepEqual(profiles.users[s.memberId]!.fields, [{ fieldId: zona.id, value: 'Europa/Madrid' }]);
+  assert.equal(profiles.characters[character.id]!.posts, 1);
+  assert.equal(profiles.characters[character.id]!.fields.length, 3);
+  assert.equal(profiles.users[s.otherId]!.posts, 1);
+
+  // Borrar un campo borra sus valores.
+  await s.controller.deleteProfileField(admin, raza.id);
+  assert.equal((await s.controller.characterFields(other, character.id)).values.length, 2);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

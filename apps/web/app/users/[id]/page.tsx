@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
 import { CommunityShell } from '../../../components/CommunityShell';
+import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 
@@ -86,6 +87,8 @@ function Profile({ userId }: { userId: string }) {
           </>
         )}
       </section>
+
+      <ProfileFieldsSection target="account" ownerId={profile.id} canEdit={profile.isSelf} />
 
       <section className="stats">
         <p>

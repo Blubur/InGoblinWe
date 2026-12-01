@@ -154,6 +154,29 @@ export interface Character {
   createdAt: string;
 }
 
+/** Campo de perfil personalizado (GET /profile-fields). */
+export interface ProfileField {
+  id: string;
+  name: string;
+  kind: 'short_text' | 'long_text' | 'select' | 'number' | 'url' | 'icon_link';
+  appliesTo: 'account' | 'character';
+  options: string[];
+  icon: string;
+  showInMiniprofile: boolean;
+  position: number;
+}
+
+export interface ProfileFieldValue {
+  fieldId: string;
+  value: string;
+}
+
+/** Miniperfiles de una página de mensajes (GET /topics/:id/posts). */
+export interface Miniprofiles {
+  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[] }>;
+  characters: Record<string, { posts: number; fields: ProfileFieldValue[] }>;
+}
+
 /** Prefijo de tema (GET /prefixes). */
 export interface TopicPrefix {
   id: string;

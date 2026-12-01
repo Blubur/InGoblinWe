@@ -4,15 +4,16 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
-import { CommunityShell } from '../../../components/CommunityShell';
+import { CommunityShell, type Session } from '../../../components/CommunityShell';
+import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
 import { api, type Character } from '../../../lib/api';
 
 export default function CharacterPage() {
   const { id } = useParams<{ id: string }>();
-  return <CommunityShell>{() => <CharacterProfile id={id} />}</CommunityShell>;
+  return <CommunityShell>{(session) => <CharacterProfile id={id} session={session} />}</CommunityShell>;
 }
 
-function CharacterProfile({ id }: { id: string }) {
+function CharacterProfile({ id, session }: { id: string; session: Session }) {
   const [character, setCharacter] = useState<Character | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -55,6 +56,11 @@ function CharacterProfile({ id }: { id: string }) {
               </>
             )}
           </section>
+          <ProfileFieldsSection
+            target="character"
+            ownerId={character.id}
+            canEdit={character.userId === session.id || session.role === 'admin'}
+          />
         </>
       )}
     </>

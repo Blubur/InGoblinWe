@@ -159,6 +159,41 @@ export const splitTopicSchema = z.object({
 
 export const mergeTopicSchema = z.object({ targetTopicId: idSchema });
 
+const fieldName = z.string().trim().min(1, 'El nombre es obligatorio').max(60, 'Máximo 60 caracteres');
+const fieldOptions = z
+  .array(z.string().trim().min(1, 'Las opciones no pueden estar vacías').max(100, 'Máximo 100 caracteres por opción'))
+  .max(50, 'Como mucho 50 opciones');
+
+export const createProfileFieldSchema = z
+  .object({
+    name: fieldName,
+    kind: z.enum(['short_text', 'long_text', 'select', 'number', 'url', 'icon_link'], 'Tipo de campo desconocido'),
+    appliesTo: z.enum(['account', 'character'], 'appliesTo debe ser account o character'),
+    options: fieldOptions.optional(),
+    icon: z.string().max(40).optional(),
+    showInMiniprofile: z.boolean().optional(),
+    position: position.optional(),
+  })
+  .refine((field) => field.kind !== 'select' || (field.options?.length ?? 0) >= 1, {
+    message: 'Una lista necesita al menos una opción',
+    path: ['options'],
+  });
+
+export const updateProfileFieldSchema = z
+  .object({
+    name: fieldName.optional(),
+    options: fieldOptions.optional(),
+    icon: z.string().max(40).optional(),
+    showInMiniprofile: z.boolean().optional(),
+    position: position.optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE);
+
+/** Valores de campos: { idDelCampo: valor } (vacío = borrar). */
+export const fieldValuesSchema = z.object({
+  values: z.record(idSchema, z.string().max(10_000, 'Valor demasiado largo')),
+});
+
 /** Paginación por query string (?limit=20&offset=40): llega como texto, así que se convierte. */
 export const pageSchema = z.object({
   limit: z.coerce.number().int().min(1, 'limit debe ser al menos 1').max(100, 'limit admite como máximo 100').optional(),

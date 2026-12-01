@@ -15,6 +15,17 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  countContentByAuthor,
+  createProfileField,
+  deleteProfileField,
+  listBlockedTopicIds,
+  listProfileFieldValues,
+  listProfileFields,
+  setProfileFieldValues,
+  updateProfileField,
+  type ProfileField,
+  type ProfileFieldInput,
+  type ProfileFieldValue,
   createCharacter,
   deleteCharacter,
   findCharacter,
@@ -82,6 +93,7 @@ import type {
   UpdateTopicInput,
 } from './schemas';
 import { cleanPostHtml, htmlToText, mentionedUserIds, quotedPostIds, withoutQuotes } from './post-html';
+import { FIELD_ICONS, validateFieldValues } from './profile-values';
 import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
@@ -103,6 +115,14 @@ export type TopicDetail = TopicView & {
 
 /** Tema en el listado de un foro: si tiene mensajes sin leer para quien mira. */
 export type TopicListItem = Topic & { unread: boolean };
+
+/** Datos del miniperfil de los autores de una página de mensajes. */
+export interface Miniprofiles {
+  /** Por cuenta: mensajes y temas que quien mira puede abrir, y sus campos de cuenta. */
+  users: Record<string, { posts: number; topics: number; fields: ProfileFieldValue[] }>;
+  /** Por personaje: sus mensajes y sus campos de personaje. */
+  characters: Record<string, { posts: number; fields: ProfileFieldValue[] }>;
+}
 
 export type DeletePostResult = { deleted: 'post'; post: PostView } | { deleted: 'topic'; forumId: string };
 
@@ -450,6 +470,124 @@ export class ForumService {
     const character = await this.getCharacter(viewer, id);
     requirePermission(viewer.isAdmin || character.userId === viewer.userId, 'Ese personaje no es tuyo');
     await deleteCharacter(this.pool, viewer.communityId, id);
+  }
+
+  // ---------- Campos de perfil personalizados ----------
+
+  async listProfileFields(viewer: Viewer): Promise<ProfileField[]> {
+    return listProfileFields(this.pool, viewer.communityId);
+  }
+
+  private fieldResult(result: { ok: true; field: ProfileField } | { ok: false; reason: 'duplicate' | 'not_found' }): ProfileField {
+    if (result.ok) return result.field;
+    if (result.reason === 'duplicate') throw new ConflictException('Ya hay un campo con ese nombre');
+    throw new NotFoundException('El campo no existe');
+  }
+
+  private checkIcon(icon: string | undefined): void {
+    if (icon && !(FIELD_ICONS as readonly string[]).includes(icon)) throw new BadRequestException('Ese icono no está disponible');
+  }
+
+  /** Los campos los crea y cambia el administrador de la comunidad. */
+  async createProfileField(viewer: Viewer, input: ProfileFieldInput): Promise<ProfileField> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    this.checkIcon(input.icon);
+    const field = {
+      ...input,
+      options: input.kind === 'select' ? input.options : [],
+      icon: input.kind === 'icon_link' ? (input.icon || 'link') : '',
+    };
+    return this.fieldResult(await createProfileField(this.pool, viewer.communityId, field));
+  }
+
+  async updateProfileField(
+    viewer: Viewer,
+    id: string,
+    changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number },
+  ): Promise<ProfileField> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    this.checkIcon(changes.icon);
+    return this.fieldResult(await updateProfileField(this.pool, viewer.communityId, id, changes));
+  }
+
+  async deleteProfileField(viewer: Viewer, id: string): Promise<void> {
+    requirePermission(viewer.isAdmin, 'Solo los administradores de la comunidad gestionan los campos de perfil');
+    if (!(await deleteProfileField(this.pool, viewer.communityId, id))) throw new NotFoundException('El campo no existe');
+  }
+
+  /** Valores de los campos de cuenta de quien pregunta (en esta comunidad). */
+  async setMyFields(viewer: Viewer, input: Record<string, string>): Promise<ProfileFieldValue[]> {
+    const fields = await listProfileFields(this.pool, viewer.communityId);
+    const values = validateFieldValues(fields, 'account', input);
+    await setProfileFieldValues(this.pool, viewer.communityId, { userId: viewer.userId }, values);
+    return this.fieldValuesOf(viewer, { userId: viewer.userId });
+  }
+
+  /** Valores de los campos de un personaje: su dueño (o un administrador). */
+  async setCharacterFields(viewer: Viewer, characterId: string, input: Record<string, string>): Promise<ProfileFieldValue[]> {
+    const character = await this.getCharacter(viewer, characterId);
+    requirePermission(viewer.isAdmin || character.userId === viewer.userId, 'Ese personaje no es tuyo');
+    const fields = await listProfileFields(this.pool, viewer.communityId);
+    const values = validateFieldValues(fields, 'character', input);
+    await setProfileFieldValues(this.pool, viewer.communityId, { characterId }, values);
+    return this.fieldValuesOf(viewer, { characterId });
+  }
+
+  /** Una página de mensajes con los miniperfiles de sus autores. */
+  async listPostPage(viewer: Viewer, topicId: string, page: PageOptions): Promise<{ posts: PostView[]; profiles: Miniprofiles }> {
+    const posts = await this.listPosts(viewer, topicId, page);
+    return { posts, profiles: await this.miniprofiles(viewer, posts) };
+  }
+
+  async characterFieldValues(viewer: Viewer, characterId: string): Promise<ProfileFieldValue[]> {
+    await this.getCharacter(viewer, characterId);
+    return this.fieldValuesOf(viewer, { characterId });
+  }
+
+  async fieldValuesOf(viewer: Viewer, owner: { userId: string } | { characterId: string }): Promise<ProfileFieldValue[]> {
+    const rows = await listProfileFieldValues(this.pool, viewer.communityId, {
+      userIds: 'userId' in owner ? [owner.userId] : [],
+      characterIds: 'characterId' in owner ? [owner.characterId] : [],
+    });
+    return rows.map(({ fieldId, value }) => ({ fieldId, value }));
+  }
+
+  /**
+   * Miniperfiles de los autores de unos mensajes: cuántos mensajes y temas tiene cada cuenta
+   * (solo cuenta lo que quien mira puede abrir, como en el perfil), cuántos mensajes tiene cada
+   * personaje y los valores de sus campos.
+   */
+  async miniprofiles(viewer: Viewer, posts: Post[]): Promise<Miniprofiles> {
+    const userIds = [...new Set(posts.map((post) => post.authorId).filter((id): id is string => id !== null))];
+    const characterIds = [...new Set(posts.map((post) => post.characterId).filter((id): id is string => id !== null))];
+    const result: Miniprofiles = { users: {}, characters: {} };
+    if (userIds.length === 0) return result;
+    const resolver = await resolverFor(this.pool, viewer);
+    const blocked = await listBlockedTopicIds(this.pool, viewer.communityId, resolver);
+    const [counts, values, characterCounts] = await Promise.all([
+      Promise.all(userIds.map((userId) => countContentByAuthor(this.pool, viewer.communityId, userId, blocked))),
+      listProfileFieldValues(this.pool, viewer.communityId, { userIds, characterIds }),
+      characterIds.length
+        ? this.pool.query<{ characterId: string; posts: number }>(
+            `SELECT character_id AS "characterId", count(*)::int AS posts FROM posts
+              WHERE community_id = $1 AND character_id = ANY($2::uuid[]) AND deleted_at IS NULL
+                AND topic_id <> ALL($3::uuid[])
+              GROUP BY character_id`,
+            [viewer.communityId, characterIds, blocked],
+          )
+        : Promise.resolve({ rows: [] as { characterId: string; posts: number }[] }),
+    ]);
+    userIds.forEach((userId, i) => {
+      result.users[userId] = { posts: counts[i]!.posts, topics: counts[i]!.topics, fields: [] };
+    });
+    for (const characterId of characterIds) result.characters[characterId] = { posts: 0, fields: [] };
+    for (const row of characterCounts.rows) result.characters[row.characterId]!.posts = row.posts;
+    for (const row of values) {
+      const field = { fieldId: row.fieldId, value: row.value };
+      if (row.userId && result.users[row.userId]) result.users[row.userId]!.fields.push(field);
+      if (row.characterId && result.characters[row.characterId]) result.characters[row.characterId]!.fields.push(field);
+    }
+    return result;
   }
 
   // ---------- Prefijos ----------

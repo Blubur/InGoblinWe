@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AccessSelect } from '../../../components/AccessSelect';
 import { Avatar } from '../../../components/Avatar';
 import { PostBody } from '../../../components/PostBody';
@@ -16,6 +16,8 @@ import { TopicModeration } from '../../../components/TopicModeration';
 import { PrefixBadge } from '../../../components/PrefixBadge';
 import { PollView } from '../../../components/PollView';
 import { CharacterPicker } from '../../../components/CharacterPicker';
+import { Miniprofile } from '../../../components/Miniprofile';
+import type { Miniprofiles, ProfileField } from '../../../lib/api';
 import type { TopicPrefix } from '../../../lib/api';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
@@ -33,6 +35,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [topic, setTopic] = useState<Topic | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
+  const [profiles, setProfiles] = useState<Miniprofiles | undefined>();
+  const [fields, setFields] = useState<ProfileField[]>([]);
+  useEffect(() => {
+    void api<{ fields: ProfileField[] }>('/profile-fields').then((result) => {
+      if (result.ok) setFields(result.data.fields);
+    });
+  }, []);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | undefined>();
   const [loadingPage, setLoadingPage] = useState(false);
@@ -48,10 +57,13 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const loadPage = useCallback(
     async (number: number, hash = '') => {
       setLoadingPage(true);
-      const result = await api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=${PAGE}&offset=${(number - 1) * PAGE}`);
+      const result = await api<{ posts: Post[]; profiles?: Miniprofiles }>(
+        `/topics/${topicId}/posts?limit=${PAGE}&offset=${(number - 1) * PAGE}`,
+      );
       setLoadingPage(false);
       if (!result.ok) return setError(result.message);
       setPosts(result.data.posts);
+      setProfiles(result.data.profiles);
       setPage(number);
       const url = `/topics/${topicId}${number > 1 ? `?pagina=${number}` : ''}${hash}`;
       if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== url) {
@@ -329,6 +341,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           canSeeHistory={post.authorId === session.id || Boolean(post.canDelete) || Boolean(topic.canLock)}
           isMine={post.authorId === session.id}
           accountName={session.displayName}
+          miniprofile={<Miniprofile post={post} profiles={profiles} fields={fields} isMine={post.authorId === session.id} />}
           splitPick={
             splitting && !post.isFirst
               ? {
@@ -373,6 +386,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 /** Un mensaje: texto, o editor si se está editando, o el hueco si está borrado. */
 function PostCard({
   post,
+  miniprofile,
   isMine,
   accountName,
   canSeeHistory,
@@ -382,6 +396,8 @@ function PostCard({
   onTopicDeleted,
 }: {
   post: Post;
+  /** Miniperfil del autor (columna junto al mensaje). */
+  miniprofile: ReactNode;
   /** Si lo escribió quien mira (puede cambiar el personaje al editar). */
   isMine: boolean;
   accountName: string;
@@ -448,27 +464,16 @@ function PostCard({
   }
 
   return (
-    <article className="card post" id={`post-${post.id}`}>
+    <article className="card post with-mini" id={`post-${post.id}`}>
+      {miniprofile}
+      <div className="post-main">
       {splitPick && (
         <label className="split-pick">
           <input type="checkbox" checked={splitPick.checked} onChange={splitPick.onToggle} /> Llevar al tema nuevo
         </label>
       )}
       <p className="post-meta">
-        {post.characterId ? (
-          <>
-            <Avatar name={post.characterName ?? null} url={post.characterAvatarUrl} size="sm" />
-            <strong>
-              <Link href={`/personajes/${post.characterId}`}>{post.characterName}</Link>
-            </strong>
-            <span className="played-by">({author})</span> · {formatDate(post.createdAt)}
-          </>
-        ) : (
-          <>
-            <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
-            <strong>{author}</strong> · {formatDate(post.createdAt)}
-          </>
-        )}
+        <span>{formatDate(post.createdAt)}</span>
         {post.editedAt &&
           (canSeeHistory ? (
             <>
@@ -549,6 +554,7 @@ function PostCard({
           )}
         </>
       )}
+      </div>
     </article>
   );
 }

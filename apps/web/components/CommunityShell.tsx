@@ -125,6 +125,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       { href: '/admin/groups', label: 'Grupos' },
       { href: '/admin/permissions', label: 'Permisos' },
       { href: '/admin/prefijos', label: 'Prefijos' },
+      { href: '/admin/campos', label: 'Campos de perfil' },
     );
   }
 

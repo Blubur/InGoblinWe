@@ -145,6 +145,22 @@ export {
   MAX_CHARACTERS,
 } from './characters';
 export type { Character, CharacterInput, SaveCharacterResult } from './characters';
+export {
+  listProfileFields,
+  createProfileField,
+  updateProfileField,
+  deleteProfileField,
+  setProfileFieldValues,
+  listProfileFieldValues,
+} from './profile-fields';
+export type {
+  ProfileField,
+  ProfileFieldInput,
+  ProfileFieldKind,
+  ProfileFieldTarget,
+  ProfileFieldValue,
+  SaveFieldResult,
+} from './profile-fields';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';

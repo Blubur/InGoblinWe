@@ -17,6 +17,7 @@ import {
 import type { AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { ForumService } from './forum.service';
+import { FIELD_ICONS } from './profile-values';
 import type { Viewer } from './viewer';
 import {
   createCategorySchema,
@@ -25,6 +26,9 @@ import {
   createTopicSchema,
   idSchema,
   markReadSchema,
+  createProfileFieldSchema,
+  fieldValuesSchema,
+  updateProfileFieldSchema,
   createCharacterSchema,
   updateCharacterSchema,
   createPrefixSchema,
@@ -160,6 +164,55 @@ export class ForumController {
   @HttpCode(204)
   async deleteCharacter(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
     await this.forum.deleteCharacter(requireViewer(req), parse(idSchema, id));
+  }
+
+  // ---------- Campos de perfil personalizados ----------
+
+  @Get('profile-fields')
+  async listProfileFields(@Req() req: AuthRequest) {
+    return { fields: await this.forum.listProfileFields(requireViewer(req)), icons: FIELD_ICONS };
+  }
+
+  @Post('profile-fields')
+  async createProfileField(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { field: await this.forum.createProfileField(viewer, parse(createProfileFieldSchema, body)) };
+  }
+
+  @Patch('profile-fields/:id')
+  async updateProfileField(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { field: await this.forum.updateProfileField(viewer, parse(idSchema, id), parse(updateProfileFieldSchema, body)) };
+  }
+
+  @Delete('profile-fields/:id')
+  @HttpCode(204)
+  async deleteProfileField(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.forum.deleteProfileField(requireViewer(req), parse(idSchema, id));
+  }
+
+  /** Mis valores de los campos de cuenta en esta comunidad ({ values: { idDelCampo: valor } }). */
+  @Put('profile-fields/mine')
+  async setMyFields(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { values: await this.forum.setMyFields(viewer, parse(fieldValuesSchema, body).values) };
+  }
+
+  /** Valores de los campos de una cuenta de la comunidad. */
+  @Get('users/:id/fields')
+  async userFields(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { values: await this.forum.fieldValuesOf(requireViewer(req), { userId: parse(idSchema, id) }) };
+  }
+
+  @Get('characters/:id/fields')
+  async characterFields(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { values: await this.forum.characterFieldValues(requireViewer(req), parse(idSchema, id)) };
+  }
+
+  @Put('characters/:id/fields')
+  async setCharacterFields(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { values: await this.forum.setCharacterFields(viewer, parse(idSchema, id), parse(fieldValuesSchema, body).values) };
   }
 
   // ---------- Prefijos (los gestionan los administradores) ----------
@@ -308,8 +361,7 @@ export class ForumController {
   @Get('topics/:id/posts')
   async listPosts(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
     const viewer = requireViewer(req);
-    const posts = await this.forum.listPosts(viewer, parse(idSchema, id), parse(pageSchema, query));
-    return { posts };
+    return this.forum.listPostPage(viewer, parse(idSchema, id), parse(pageSchema, query));
   }
 
   @Post('topics/:id/posts')

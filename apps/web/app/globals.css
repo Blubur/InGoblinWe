@@ -1325,6 +1325,133 @@ main.auth {
   white-space: pre-wrap;
 }
 
+.post.with-mini {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.post-main {
+  min-width: 0;
+}
+
+.miniprofile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  padding-right: 14px;
+  border-right: 1px solid var(--sage-line);
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.mini-name {
+  overflow-wrap: anywhere;
+}
+
+.mini-stats {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.pm-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+
+.pm-link.disabled {
+  color: var(--ink-soft);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.field-list {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.field-list.compact {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--sage-line);
+  font-size: 0.78rem;
+  text-align: left;
+}
+
+.field-row {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.field-row.long {
+  display: grid;
+  justify-content: stretch;
+}
+
+.field-name {
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.field-list:not(.compact) .field-row {
+  justify-content: flex-start;
+}
+
+.field-long.compact {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+
+.field-long img {
+  max-width: 100%;
+}
+
+.field-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.field-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--moss-d);
+}
+
+@media (max-width: 720px) {
+  .post.with-mini {
+    grid-template-columns: 1fr;
+  }
+
+  .miniprofile {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 0 0 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--sage-line);
+    text-align: left;
+  }
+
+  .miniprofile .avatar-lg {
+    width: 44px;
+    height: 44px;
+    font-size: 1.1rem;
+  }
+}
+
 .copy-link {
   display: inline-grid;
   place-items: center;
