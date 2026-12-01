@@ -75,6 +75,18 @@ export const updatePostSchema = createPostSchema;
 /** Marcar leído hasta un mensaje. */
 export const markReadSchema = z.object({ postId: idSchema });
 
+export const subscriptionSchema = z.object({ subscribed: z.boolean('subscribed debe ser verdadero o falso') });
+
+export const moveTopicSchema = z.object({ forumId: idSchema });
+
+export const splitTopicSchema = z.object({
+  postIds: z.array(idSchema).min(1, 'Elige al menos un mensaje').max(500, 'Como mucho 500 mensajes a la vez'),
+  title: topicTitle,
+  forumId: idSchema.optional(),
+});
+
+export const mergeTopicSchema = z.object({ targetTopicId: idSchema });
+
 /** Paginación por query string (?limit=20&offset=40): llega como texto, así que se convierte. */
 export const pageSchema = z.object({
   limit: z.coerce.number().int().min(1, 'limit debe ser al menos 1').max(100, 'limit admite como máximo 100').optional(),

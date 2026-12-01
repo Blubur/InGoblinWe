@@ -253,6 +253,131 @@ export async function updateTopic(
   return result.rowCount ? findTopic(db, communityId, topicId) : null;
 }
 
+// ---------- Moderación: mover, dividir y unir ----------
+
+/** Recalcula el número de respuestas y la última actividad de un tema. */
+async function recountTopic(db: Queryable, communityId: string, topicId: string): Promise<void> {
+  await db.query(
+    `UPDATE topics t
+        SET reply_count = GREATEST((SELECT count(*) FROM posts p WHERE p.community_id = t.community_id AND p.topic_id = t.id) - 1, 0),
+            last_post_at = COALESCE((SELECT max(p.created_at) FROM posts p WHERE p.community_id = t.community_id AND p.topic_id = t.id), t.last_post_at),
+            updated_at = now()
+      WHERE t.community_id = $1 AND t.id = $2`,
+    [communityId, topicId],
+  );
+}
+
+/** Lleva un tema a otro foro de la misma comunidad. null si el tema o el foro no existen. */
+export async function moveTopic(db: Queryable, communityId: string, topicId: string, forumId: string): Promise<Topic | null> {
+  const result = await db.query(
+    `UPDATE topics SET forum_id = $3, updated_at = now()
+      WHERE community_id = $1 AND id = $2
+        AND EXISTS (SELECT 1 FROM forums f WHERE f.community_id = $1 AND f.id = $3)`,
+    [communityId, topicId, forumId],
+  );
+  return result.rowCount ? findTopic(db, communityId, topicId) : null;
+}
+
+export type SplitTopicResult =
+  | { ok: true; topic: Topic }
+  | { ok: false; reason: 'topic_not_found' | 'forum_not_found' | 'invalid_posts' };
+
+/**
+ * Divide un tema: los mensajes indicados (de ese tema, sin el primero) pasan a un tema nuevo con
+ * ese título, en el foro indicado. El autor del tema nuevo es el del primer mensaje que se lleva.
+ */
+export async function splitTopic(
+  pool: Pool,
+  communityId: string,
+  input: { topicId: string; postIds: string[]; title: string; forumId: string },
+): Promise<SplitTopicResult> {
+  try {
+    return await withTransaction(pool, async (client): Promise<SplitTopicResult> => {
+      const topic = await client.query(`SELECT 1 FROM topics WHERE community_id = $1 AND id = $2 FOR UPDATE`, [
+        communityId,
+        input.topicId,
+      ]);
+      if (!topic.rowCount) throw new Abort('topic_not_found');
+      const forum = await client.query(`SELECT 1 FROM forums WHERE community_id = $1 AND id = $2`, [communityId, input.forumId]);
+      if (!forum.rowCount) throw new Abort('forum_not_found');
+      const ids = [...new Set(input.postIds)];
+      const moving = await client.query<{ id: string; authorId: string | null; createdAt: Date; isFirst: boolean }>(
+        `SELECT p.id, p.author_id AS "authorId", p.created_at AS "createdAt",
+                p.seq = (SELECT min(x.seq) FROM posts x WHERE x.community_id = p.community_id AND x.topic_id = p.topic_id) AS "isFirst"
+           FROM posts p
+          WHERE p.community_id = $1 AND p.topic_id = $2 AND p.id = ANY($3::uuid[])
+          ORDER BY p.seq`,
+        [communityId, input.topicId, ids],
+      );
+      if (ids.length === 0 || moving.rows.length !== ids.length || moving.rows.some((row) => row.isFirst)) {
+        throw new Abort('invalid_posts');
+      }
+      const first = moving.rows[0]!;
+      const created = await client.query<{ id: string }>(
+        `INSERT INTO topics (community_id, forum_id, author_id, title, created_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [communityId, input.forumId, first.authorId, input.title, first.createdAt],
+      );
+      const newId = created.rows[0]!.id;
+      await client.query(`UPDATE posts SET topic_id = $3 WHERE community_id = $1 AND id = ANY($2::uuid[])`, [
+        communityId,
+        ids,
+        newId,
+      ]);
+      await client.query(`UPDATE notifications SET topic_id = $3 WHERE community_id = $1 AND post_id = ANY($2::uuid[])`, [
+        communityId,
+        ids,
+        newId,
+      ]);
+      await recountTopic(client, communityId, input.topicId);
+      await recountTopic(client, communityId, newId);
+      return { ok: true, topic: (await findTopic(client, communityId, newId))! };
+    });
+  } catch (error) {
+    if (error instanceof Abort) return { ok: false, reason: error.reason as 'topic_not_found' | 'forum_not_found' | 'invalid_posts' };
+    throw error;
+  }
+}
+
+/**
+ * Une dos temas: todos los mensajes del tema origen pasan al destino (quedan intercalados por
+ * fecha) y el origen desaparece. Sus seguidores pasan a seguir el destino.
+ */
+export async function mergeTopics(
+  pool: Pool,
+  communityId: string,
+  sourceId: string,
+  targetId: string,
+): Promise<Topic | null> {
+  if (sourceId === targetId) return null;
+  return withTransaction(pool, async (client) => {
+    const both = await client.query(
+      `SELECT id FROM topics WHERE community_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE`,
+      [communityId, [sourceId, targetId]],
+    );
+    if (both.rowCount !== 2) return null;
+    await client.query(`UPDATE posts SET topic_id = $3 WHERE community_id = $1 AND topic_id = $2`, [
+      communityId,
+      sourceId,
+      targetId,
+    ]);
+    await client.query(`UPDATE notifications SET topic_id = $3 WHERE community_id = $1 AND topic_id = $2`, [
+      communityId,
+      sourceId,
+      targetId,
+    ]);
+    await client.query(
+      `INSERT INTO topic_subscriptions (community_id, user_id, topic_id)
+       SELECT community_id, user_id, $3 FROM topic_subscriptions WHERE community_id = $1 AND topic_id = $2
+       ON CONFLICT DO NOTHING`,
+      [communityId, sourceId, targetId],
+    );
+    await client.query(`DELETE FROM topics WHERE community_id = $1 AND id = $2`, [communityId, sourceId]);
+    await recountTopic(client, communityId, targetId);
+    return findTopic(client, communityId, targetId);
+  });
+}
+
 // ---------- Editar y borrar ----------
 
 /** Un mensaje con lo necesario para decidir si se puede editar o borrar. */

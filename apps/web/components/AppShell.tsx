@@ -4,12 +4,17 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Avatar } from './Avatar';
+import { Icon, type IconName } from './Icon';
 
 export interface NavItem {
   href: string;
   label: string;
   /** Otras rutas (por prefijo) en las que este enlace se marca como activo. */
   match?: string[];
+  /** Icono en lugar del hexágono pequeño. */
+  icon?: IconName;
+  /** Número a la derecha (por ejemplo, avisos sin leer). 0 o nada: no se muestra. */
+  badge?: number;
 }
 
 /**
@@ -86,8 +91,13 @@ export function AppShell({
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setOpen(false)}
                 >
-                  <span className="pip hex" aria-hidden="true" />
+                  {item.icon ? <Icon name={item.icon} size={14} /> : <span className="pip hex" aria-hidden="true" />}
                   {item.label}
+                  {item.badge ? (
+                    <span className="nav-badge" aria-label={`${item.badge} sin leer`}>
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}

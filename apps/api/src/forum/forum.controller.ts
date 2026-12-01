@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException,
@@ -24,6 +25,10 @@ import {
   createTopicSchema,
   idSchema,
   markReadSchema,
+  mergeTopicSchema,
+  moveTopicSchema,
+  splitTopicSchema,
+  subscriptionSchema,
   pageSchema,
   updateCategorySchema,
   updateForumSchema,
@@ -149,6 +154,62 @@ export class ForumController {
   @HttpCode(204)
   async markAllRead(@Req() req: AuthRequest): Promise<void> {
     await this.forum.markAllRead(requireViewer(req));
+  }
+
+  /** Seguir o dejar de seguir un tema ({ subscribed }). */
+  @Put('topics/:id/subscription')
+  @HttpCode(204)
+  async setSubscription(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    const viewer = requireViewer(req);
+    await this.forum.setSubscription(viewer, parse(idSchema, id), parse(subscriptionSchema, body).subscribed);
+  }
+
+  /** Mover un tema a otro foro ({ forumId }): moderadores (forum.delete) y administradores. */
+  @Post('topics/:id/move')
+  @HttpCode(200)
+  async moveTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { topic: await this.forum.moveTopic(viewer, parse(idSchema, id), parse(moveTopicSchema, body).forumId) };
+  }
+
+  /** Dividir un tema ({ postIds, title, forumId? }): los mensajes elegidos pasan a un tema nuevo. */
+  @Post('topics/:id/split')
+  async splitTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { topic: await this.forum.splitTopic(viewer, parse(idSchema, id), parse(splitTopicSchema, body)) };
+  }
+
+  /** Unir este tema con otro ({ targetTopicId }): sus mensajes pasan al otro y este desaparece. */
+  @Post('topics/:id/merge')
+  @HttpCode(200)
+  async mergeTopic(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    const target = parse(mergeTopicSchema, body).targetTopicId;
+    return { topic: await this.forum.mergeTopic(viewer, parse(idSchema, id), target) };
+  }
+
+  // ---------- Avisos ----------
+
+  @Get('notifications')
+  async listNotifications(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.forum.listNotifications(requireViewer(req), parse(pageSchema, query));
+  }
+
+  @Get('notifications/unread-count')
+  async unreadNotifications(@Req() req: AuthRequest) {
+    return { unread: await this.forum.unreadNotifications(requireViewer(req)) };
+  }
+
+  @Post('notifications/:id/read')
+  @HttpCode(204)
+  async markNotificationRead(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.forum.markNotificationRead(requireViewer(req), parse(idSchema, id));
+  }
+
+  @Post('notifications/read-all')
+  @HttpCode(204)
+  async markAllNotificationsRead(@Req() req: AuthRequest): Promise<void> {
+    await this.forum.markAllNotificationsRead(requireViewer(req));
   }
 
   // ---------- Mensajes ----------

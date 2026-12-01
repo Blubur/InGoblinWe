@@ -8,6 +8,38 @@ import { AppShell, type NavItem } from './AppShell';
 
 export type Session = Me['user'];
 
+/** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
+export function refreshNotificationCount(): void {
+  window.dispatchEvent(new Event('goblins:avisos'));
+}
+
+/** Avisos sin leer: se piden al entrar, cada minuto, al volver a la pestaña y cuando se leen. */
+function useUnreadNotifications(enabled: boolean): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    async function load() {
+      const result = await api<{ unread: number }>('/notifications/unread-count');
+      if (!cancelled && result.ok) setCount(result.data.unread);
+    }
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('goblins:avisos', onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('goblins:avisos', onFocus);
+    };
+  }, [enabled]);
+  return count;
+}
+
 /**
  * Marco de las páginas de una comunidad: comprueba que el host es el de una comunidad, que hay
  * sesión (si no, lleva a /login) y muestra la cabecera con el nombre del foro y quién eres.
@@ -19,6 +51,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [session, setSession] = useState<Session | undefined>();
   const [onPlatform, setOnPlatform] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
+  const unread = useUnreadNotifications(Boolean(session && communityName));
 
   useEffect(() => {
     let cancelled = false;
@@ -83,6 +116,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const nav: NavItem[] = [
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: `/users/${session.id}`, label: 'Mi perfil' },
+    { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
     { href: '/account', label: 'Mi cuenta' },
   ];
   if (session.role === 'admin') {

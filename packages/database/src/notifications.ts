@@ -1,0 +1,146 @@
+import type { Pool } from 'pg';
+
+type Queryable = Pick<Pool, 'query'>;
+
+// ---------- Suscripciones ----------
+
+export async function subscribeToTopic(db: Queryable, communityId: string, userId: string, topicId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO topic_subscriptions (community_id, user_id, topic_id) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING`,
+    [communityId, userId, topicId],
+  );
+}
+
+export async function unsubscribeFromTopic(db: Queryable, communityId: string, userId: string, topicId: string): Promise<void> {
+  await db.query(`DELETE FROM topic_subscriptions WHERE community_id = $1 AND user_id = $2 AND topic_id = $3`, [
+    communityId,
+    userId,
+    topicId,
+  ]);
+}
+
+export async function isSubscribedToTopic(db: Queryable, communityId: string, userId: string, topicId: string): Promise<boolean> {
+  const result = await db.query(
+    `SELECT 1 FROM topic_subscriptions WHERE community_id = $1 AND user_id = $2 AND topic_id = $3`,
+    [communityId, userId, topicId],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function listTopicSubscriberIds(db: Queryable, communityId: string, topicId: string): Promise<string[]> {
+  const result = await db.query<{ userId: string }>(
+    `SELECT user_id AS "userId" FROM topic_subscriptions WHERE community_id = $1 AND topic_id = $2`,
+    [communityId, topicId],
+  );
+  return result.rows.map((row) => row.userId);
+}
+
+/** Autores de unos mensajes de la comunidad (los que aún tienen autor). */
+export async function findPostAuthorIds(db: Queryable, communityId: string, postIds: string[]): Promise<string[]> {
+  if (postIds.length === 0) return [];
+  const result = await db.query<{ authorId: string }>(
+    `SELECT DISTINCT author_id AS "authorId" FROM posts
+      WHERE community_id = $1 AND id = ANY($2::uuid[]) AND author_id IS NOT NULL AND deleted_at IS NULL`,
+    [communityId, postIds],
+  );
+  return result.rows.map((row) => row.authorId);
+}
+
+// ---------- Avisos ----------
+
+export type NotificationKind = 'reply' | 'mention' | 'quote';
+
+export interface NewNotification {
+  userId: string;
+  kind: NotificationKind;
+  topicId: string;
+  postId: string;
+  actorId: string | null;
+}
+
+export interface Notification {
+  id: string;
+  kind: NotificationKind;
+  topicId: string;
+  topicTitle: string;
+  postId: string;
+  actorId: string | null;
+  actorName: string | null;
+  createdAt: Date;
+  readAt: Date | null;
+}
+
+/**
+ * Crea avisos. Si ya había uno para esa persona y ese mensaje, se queda el más importante
+ * (mención > cita > respuesta).
+ */
+export async function createNotifications(db: Queryable, communityId: string, items: NewNotification[]): Promise<void> {
+  if (items.length === 0) return;
+  await db.query(
+    `INSERT INTO notifications (community_id, user_id, kind, topic_id, post_id, actor_id)
+     SELECT $1, x.user_id, x.kind, x.topic_id, x.post_id, x.actor_id
+       FROM unnest($2::uuid[], $3::text[], $4::uuid[], $5::uuid[], $6::uuid[])
+            AS x(user_id, kind, topic_id, post_id, actor_id)
+     ON CONFLICT (community_id, user_id, post_id) DO UPDATE
+       SET kind = CASE
+         WHEN 'mention' IN (notifications.kind, EXCLUDED.kind) THEN 'mention'
+         WHEN 'quote' IN (notifications.kind, EXCLUDED.kind) THEN 'quote'
+         ELSE 'reply' END`,
+    [
+      communityId,
+      items.map((item) => item.userId),
+      items.map((item) => item.kind),
+      items.map((item) => item.topicId),
+      items.map((item) => item.postId),
+      items.map((item) => item.actorId),
+    ],
+  );
+}
+
+export async function listNotifications(
+  db: Queryable,
+  communityId: string,
+  userId: string,
+  options: { limit?: number; offset?: number } = {},
+): Promise<Notification[]> {
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 30), 1), 100);
+  const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
+  const result = await db.query<Notification>(
+    `SELECT n.id, n.kind, n.topic_id AS "topicId", t.title AS "topicTitle", n.post_id AS "postId",
+            n.actor_id AS "actorId", u.display_name AS "actorName", n.created_at AS "createdAt", n.read_at AS "readAt"
+       FROM notifications n
+       JOIN topics t ON t.community_id = n.community_id AND t.id = n.topic_id
+       LEFT JOIN users u ON u.id = n.actor_id
+      WHERE n.community_id = $1 AND n.user_id = $2
+      ORDER BY n.created_at DESC, n.id
+      LIMIT $3 OFFSET $4`,
+    [communityId, userId, limit, offset],
+  );
+  return result.rows;
+}
+
+export async function countUnreadNotifications(db: Queryable, communityId: string, userId: string): Promise<number> {
+  const result = await db.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM notifications WHERE community_id = $1 AND user_id = $2 AND read_at IS NULL`,
+    [communityId, userId],
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
+/** Marca leído un aviso propio. false si no existe o no es de esa persona. */
+export async function markNotificationRead(db: Queryable, communityId: string, userId: string, id: string): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE notifications SET read_at = COALESCE(read_at, now())
+      WHERE community_id = $1 AND user_id = $2 AND id = $3`,
+    [communityId, userId, id],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function markAllNotificationsRead(db: Queryable, communityId: string, userId: string): Promise<void> {
+  await db.query(
+    `UPDATE notifications SET read_at = now() WHERE community_id = $1 AND user_id = $2 AND read_at IS NULL`,
+    [communityId, userId],
+  );
+}

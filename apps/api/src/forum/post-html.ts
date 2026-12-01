@@ -205,3 +205,44 @@ export function cleanPostHtml(input: string, allowScripts: boolean): CleanPost {
   const hasStylesheets = /<link\b/i.test(html);
   return { html, hasScripts, hasStylesheets, isEmpty: text === '' && !hasScripts && !/<img\b/i.test(html) };
 }
+
+/** Texto visible de un HTML ya limpio (sin etiquetas y con las entidades básicas decodificadas). */
+export function htmlToText(html: string): string {
+  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** Citas de un mensaje: los id de los mensajes citados (enlace del autor en «X escribió:»). */
+export function quotedPostIds(html: string): string[] {
+  const ids = new Set<string>();
+  const pattern = /<blockquote class="cita"><p class="cita-autor"><a href="\/topics\/[0-9a-f-]{36}#post-([0-9a-f-]{36})"/g;
+  for (const match of html.matchAll(pattern)) ids.add(match[1]!);
+  return [...ids];
+}
+
+/** El mensaje sin las citas (para no repetir las menciones que había en lo citado). */
+export function withoutQuotes(html: string): string {
+  return html.replace(/<blockquote class="cita">[\s\S]*?<\/blockquote>/g, ' ');
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** A quién menciona un texto con @nombre (nombres públicos, sin distinguir mayúsculas). */
+export function mentionedUserIds(text: string, members: { userId: string; displayName: string }[]): string[] {
+  if (!text.includes('@')) return [];
+  const ids: string[] = [];
+  for (const member of members) {
+    const name = member.displayName.trim();
+    if (!name) continue;
+    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, 'iu');
+    if (pattern.test(text)) ids.push(member.userId);
+  }
+  return ids;
+}

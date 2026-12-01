@@ -12,6 +12,7 @@ import { quoteHtml } from '../../../lib/quote';
 import { Pager } from '../../../components/Pager';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { PostHistory } from '../../../components/PostHistory';
+import { TopicModeration } from '../../../components/TopicModeration';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
 import { authorLabel, formatDate } from '../../../lib/format';
@@ -113,6 +114,16 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     );
     // Se va a la última página, al mensaje recién publicado.
     await loadPage(Math.ceil(newCount / PAGE), `#post-${result.data.post.id}`);
+  }
+
+  const [splitting, setSplitting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+
+  async function toggleSubscription() {
+    if (!topic) return;
+    const subscribed = !topic.subscribed;
+    const result = await api(`/topics/${topicId}/subscription`, { method: 'PUT', body: { subscribed } });
+    if (result.ok) setTopic((current) => (current ? { ...current, subscribed } : current));
   }
 
   const [modBusy, setModBusy] = useState(false);
@@ -244,6 +255,26 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           {modError && <span className="error">{modError}</span>}
         </div>
       )}
+      <div className="row-actions">
+        <button type="button" className="secondary small" onClick={toggleSubscription} title="Recibir avisos de las respuestas">
+          {topic.subscribed ? 'Dejar de seguir' : 'Seguir el tema'}
+        </button>
+        {topic.canModerate && (
+          <TopicModeration
+            topic={topic}
+            forums={forums}
+            selected={selected}
+            splitting={splitting}
+            onSplittingChange={(on) => {
+              setSplitting(on);
+              setSelected([]);
+            }}
+            onMoved={(moved) => setTopic((current) => (current ? { ...current, forumId: moved.forumId } : current))}
+            onSplit={(created) => router.push(`/topics/${created.id}`)}
+            onMerged={(target) => router.push(`/topics/${target.id}`)}
+          />
+        )}
+      </div>
       {session.role === 'admin' && topic.access && topic.visibility && (
         <p>
           <AccessSelect
@@ -262,6 +293,17 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           key={post.id}
           post={post}
           canSeeHistory={post.authorId === session.id || Boolean(post.canDelete) || Boolean(topic.canLock)}
+          splitPick={
+            splitting && !post.isFirst
+              ? {
+                  checked: selected.includes(post.id),
+                  onToggle: () =>
+                    setSelected((current) =>
+                      current.includes(post.id) ? current.filter((id) => id !== post.id) : [...current, post.id],
+                    ),
+                }
+              : undefined
+          }
           onQuote={canWrite ? quote : undefined}
           onChanged={(updated) => setPosts((current) => current.map((p) => (p.id === updated.id ? updated : p)))}
           onTopicDeleted={(forumId) => router.push(`/forums/${forumId}`)}
@@ -295,6 +337,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 function PostCard({
   post,
   canSeeHistory,
+  splitPick,
   onQuote,
   onChanged,
   onTopicDeleted,
@@ -302,6 +345,8 @@ function PostCard({
   post: Post;
   /** Autor, moderadores y administradores: «editado» abre las versiones anteriores. */
   canSeeHistory: boolean;
+  /** Al dividir el tema: casilla para llevar este mensaje al tema nuevo. */
+  splitPick?: { checked: boolean; onToggle: () => void };
   /** Si se puede responder: añade el mensaje citado a la respuesta. */
   onQuote?: (post: Post) => void;
   onChanged: (post: Post) => void;
@@ -358,6 +403,11 @@ function PostCard({
 
   return (
     <article className="card post" id={`post-${post.id}`}>
+      {splitPick && (
+        <label className="split-pick">
+          <input type="checkbox" checked={splitPick.checked} onChange={splitPick.onToggle} /> Llevar al tema nuevo
+        </label>
+      )}
       <p className="post-meta">
         <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <strong>{author}</strong> · {formatDate(post.createdAt)}

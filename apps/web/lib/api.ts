@@ -97,6 +97,10 @@ export interface Topic {
   postCount?: number;
   /** Solo en GET /topics/:id: el primer mensaje sin leer, o null si está todo leído. */
   firstUnreadPostId?: string | null;
+  /** Solo en GET /topics/:id: si quien mira sigue el tema (recibe avisos de respuestas). */
+  subscribed?: boolean;
+  /** Solo en GET /topics/:id: si puede mover, dividir o unir el tema. */
+  canModerate?: boolean;
   /** Solo en el listado de un foro: si tiene mensajes sin leer. */
   unread?: boolean;
   /** Solo en GET/PATCH /topics/:id: si puede fijarlo y cerrarlo (administradores y moderadores). */
@@ -127,6 +131,19 @@ export interface Post {
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+}
+
+/** Aviso (GET /notifications). */
+export interface AppNotification {
+  id: string;
+  kind: 'reply' | 'mention' | 'quote';
+  topicId: string;
+  topicTitle: string;
+  postId: string;
+  actorId: string | null;
+  actorName: string | null;
+  createdAt: string;
+  readAt: string | null;
 }
 
 /** Versión anterior de un mensaje (GET /posts/:id/revisions). */

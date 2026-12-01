@@ -15,6 +15,23 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  countUnreadNotifications,
+  createNotifications,
+  findPostAuthorIds,
+  isSubscribedToTopic,
+  listCommunityMembers,
+  listNotifications,
+  listTopicSubscriberIds,
+  loadResolver,
+  markAllNotificationsRead,
+  markNotificationRead,
+  mergeTopics,
+  moveTopic,
+  splitTopic,
+  subscribeToTopic,
+  unsubscribeFromTopic,
+  type NewNotification,
+  type Notification,
   findFirstUnreadPostId,
   findPostPosition,
   listPostRevisions,
@@ -45,7 +62,7 @@ import type {
   UpdatePostInput,
   UpdateTopicInput,
 } from './schemas';
-import { cleanPostHtml } from './post-html';
+import { cleanPostHtml, htmlToText, mentionedUserIds, quotedPostIds, withoutQuotes } from './post-html';
 import { requireEntry, requirePermission, resolverFor, type Viewer } from './viewer';
 
 /** Mensaje tal como lo ve quien pregunta: con lo que puede hacer con él. */
@@ -54,8 +71,16 @@ export type PostView = Post & { canEdit: boolean; canDelete: boolean };
 /** Tema tal como lo ve quien pregunta: si puede responder, fijarlo y cerrarlo, y cambiar su título. */
 export type TopicView = Topic & { canReply: boolean; canLock: boolean; canEditTitle: boolean };
 
-/** Tema abierto (GET /topics/:id): además, cuántos mensajes tiene y el primero sin leer. */
-export type TopicDetail = TopicView & { postCount: number; firstUnreadPostId: string | null };
+/**
+ * Tema abierto (GET /topics/:id): además, cuántos mensajes tiene, el primero sin leer, si quien
+ * mira lo sigue y si puede moverlo, dividirlo o unirlo (moderadores con forum.delete y administradores).
+ */
+export type TopicDetail = TopicView & {
+  postCount: number;
+  firstUnreadPostId: string | null;
+  subscribed: boolean;
+  canModerate: boolean;
+};
 
 /** Tema en el listado de un foro: si tiene mensajes sin leer para quien mira. */
 export type TopicListItem = Topic & { unread: boolean };
@@ -240,6 +265,126 @@ export class ForumService {
     return topics.map((topic) => ({ ...topic, unread: unread.has(topic.id) }));
   }
 
+  // ---------- Suscripciones y avisos ----------
+
+  /**
+   * Tras publicar: quien escribe pasa a seguir el tema, y se avisa a quien sigue el tema, a quien
+   * se menciona con @nombre y a quien se cita. Nunca a quien escribe ni a quien no puede leer el
+   * tema. Si algo falla aquí, el mensaje ya está publicado: no se deshace por un aviso.
+   */
+  private async afterNewPost(viewer: Viewer, topic: Topic, postId: string, html: string): Promise<void> {
+    try {
+      await subscribeToTopic(this.pool, viewer.communityId, viewer.userId, topic.id);
+      const kinds = new Map<string, NewNotification['kind']>();
+      const add = (userId: string, kind: NewNotification['kind']) => {
+        const rank = { reply: 0, quote: 1, mention: 2 } as const;
+        const current = kinds.get(userId);
+        if (!current || rank[kind] > rank[current]) kinds.set(userId, kind);
+      };
+      for (const userId of await listTopicSubscriberIds(this.pool, viewer.communityId, topic.id)) add(userId, 'reply');
+      for (const userId of await findPostAuthorIds(this.pool, viewer.communityId, quotedPostIds(html))) add(userId, 'quote');
+      const members = await listCommunityMembers(this.pool, viewer.communityId);
+      for (const userId of mentionedUserIds(htmlToText(withoutQuotes(html)), members)) add(userId, 'mention');
+      kinds.delete(viewer.userId);
+
+      const roles = new Map(members.map((member) => [member.userId, member.role]));
+      const items: NewNotification[] = [];
+      for (const [userId, kind] of kinds) {
+        const role = roles.get(userId);
+        if (!role) continue; // Ya no es miembro.
+        const resolver = await loadResolver(this.pool, viewer.communityId, userId, role === 'admin');
+        if (!resolver.topicAccess(topic)?.allowed) continue;
+        items.push({ userId, kind, topicId: topic.id, postId, actorId: viewer.userId });
+      }
+      await createNotifications(this.pool, viewer.communityId, items);
+    } catch (error) {
+      console.error('[avisos] no se pudieron crear los avisos:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  async setSubscription(viewer: Viewer, topicId: string, subscribed: boolean): Promise<void> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    const resolver = await resolverFor(this.pool, viewer);
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    if (subscribed) await subscribeToTopic(this.pool, viewer.communityId, viewer.userId, topicId);
+    else await unsubscribeFromTopic(this.pool, viewer.communityId, viewer.userId, topicId);
+  }
+
+  async listNotifications(viewer: Viewer, page: PageOptions): Promise<{ notifications: Notification[]; unread: number }> {
+    const [notifications, unread] = await Promise.all([
+      listNotifications(this.pool, viewer.communityId, viewer.userId, page),
+      countUnreadNotifications(this.pool, viewer.communityId, viewer.userId),
+    ]);
+    return { notifications, unread };
+  }
+
+  async unreadNotifications(viewer: Viewer): Promise<number> {
+    return countUnreadNotifications(this.pool, viewer.communityId, viewer.userId);
+  }
+
+  async markNotificationRead(viewer: Viewer, id: string): Promise<void> {
+    if (!(await markNotificationRead(this.pool, viewer.communityId, viewer.userId, id))) {
+      throw new NotFoundException('El aviso no existe');
+    }
+  }
+
+  async markAllNotificationsRead(viewer: Viewer): Promise<void> {
+    await markAllNotificationsRead(this.pool, viewer.communityId, viewer.userId);
+  }
+
+  // ---------- Moderación de temas: mover, dividir y unir ----------
+
+  /** El tema, si quien mira puede verlo y moderarlo (forum.delete en el tema, o administrador). */
+  private async moderatedTopic(viewer: Viewer, topicId: string, resolver: AccessResolver): Promise<Topic> {
+    const topic = await findTopic(this.pool, viewer.communityId, topicId);
+    if (!topic) throw new NotFoundException('El tema no existe');
+    requireEntry(resolver.topicAccess(topic), 'El tema no existe');
+    requirePermission(isModerator(viewer, resolver, topic), 'Solo los moderadores pueden mover, dividir o unir temas');
+    return topic;
+  }
+
+  /** Un foro de destino: hay que poder verlo y moderar en él. */
+  private requireTargetForum(viewer: Viewer, resolver: AccessResolver, forumId: string): void {
+    requireEntry(resolver.forumAccess(forumId), 'El foro de destino no existe');
+    requirePermission(
+      viewer.isAdmin || resolver.can('forum.delete', { forumId }),
+      'No puedes mover temas a ese foro',
+    );
+  }
+
+  async moveTopic(viewer: Viewer, topicId: string, forumId: string): Promise<Topic> {
+    const resolver = await resolverFor(this.pool, viewer);
+    await this.moderatedTopic(viewer, topicId, resolver);
+    this.requireTargetForum(viewer, resolver, forumId);
+    const moved = await moveTopic(this.pool, viewer.communityId, topicId, forumId);
+    if (!moved) throw new NotFoundException('El tema o el foro no existe');
+    return moved;
+  }
+
+  async splitTopic(viewer: Viewer, topicId: string, input: { postIds: string[]; title: string; forumId?: string }): Promise<Topic> {
+    const resolver = await resolverFor(this.pool, viewer);
+    const topic = await this.moderatedTopic(viewer, topicId, resolver);
+    const forumId = input.forumId ?? topic.forumId;
+    if (forumId !== topic.forumId) this.requireTargetForum(viewer, resolver, forumId);
+    const result = await splitTopic(this.pool, viewer.communityId, { topicId, postIds: input.postIds, title: input.title, forumId });
+    if (result.ok) return result.topic;
+    if (result.reason === 'invalid_posts') {
+      throw new BadRequestException('Elige mensajes de este tema, sin el primero (para eso, mueve el tema entero)');
+    }
+    throw new NotFoundException(result.reason === 'forum_not_found' ? 'El foro no existe' : 'El tema no existe');
+  }
+
+  async mergeTopic(viewer: Viewer, sourceId: string, targetId: string): Promise<Topic> {
+    if (sourceId === targetId) throw new BadRequestException('No se puede unir un tema consigo mismo');
+    const resolver = await resolverFor(this.pool, viewer);
+    await this.moderatedTopic(viewer, sourceId, resolver);
+    await this.moderatedTopic(viewer, targetId, resolver);
+    const merged = await mergeTopics(this.pool, viewer.communityId, sourceId, targetId);
+    if (!merged) throw new NotFoundException('El tema no existe');
+    return merged;
+  }
+
   // ---------- Leídos ----------
 
   /** Marca el tema como leído hasta ese mensaje (el último que la web ha mostrado). */
@@ -302,6 +447,7 @@ export class ForumService {
     });
     if (result.ok) {
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, result.topic.id, result.post.id);
+      await this.afterNewPost(viewer, result.topic, result.post.id, clean.body);
       return { topic: result.topic, post: result.post };
     }
     if (result.reason === 'forum_not_found') throw new NotFoundException('El foro no existe');
@@ -318,12 +464,19 @@ export class ForumService {
     if (!topic) throw new NotFoundException('El tema no existe');
     const resolver = await resolverFor(this.pool, viewer);
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
-    const [forumLocked, firstUnreadPostId] = await Promise.all([
+    const [forumLocked, firstUnreadPostId, subscribed] = await Promise.all([
       this.forumLocked(viewer, topic),
       findFirstUnreadPostId(this.pool, viewer.communityId, viewer.userId, topicId),
+      isSubscribedToTopic(this.pool, viewer.communityId, viewer.userId, topicId),
     ]);
     // reply_count no baja al borrar (queda el hueco), así que el total de mensajes es reply_count + 1.
-    return { ...topicView(viewer, topic, resolver, forumLocked), postCount: topic.replyCount + 1, firstUnreadPostId };
+    return {
+      ...topicView(viewer, topic, resolver, forumLocked),
+      postCount: topic.replyCount + 1,
+      firstUnreadPostId,
+      subscribed,
+      canModerate: isModerator(viewer, resolver, topic),
+    };
   }
 
   private async forumLocked(viewer: Viewer, topic: Topic): Promise<boolean> {
@@ -439,6 +592,7 @@ export class ForumService {
     const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...clean });
     if (result.ok) {
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, result.post.id);
+      await this.afterNewPost(viewer, topic, result.post.id, clean.body);
       const rights = postRights(viewer, isModerator(viewer, resolver, topic), {
         authorId: result.post.authorId,
         isFirst: result.post.isFirst,

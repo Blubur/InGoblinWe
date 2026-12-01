@@ -1165,6 +1165,71 @@ main.auth {
   color: var(--ink-soft);
 }
 
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--moss);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.notice-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--sage-line);
+}
+
+.notice-item:last-child {
+  border-bottom: 0;
+}
+
+.notice-item.unread {
+  font-weight: 700;
+}
+
+.notice-item .muted {
+  margin-left: auto;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.mod-panel {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 14px;
+  padding: 12px;
+  border: 1px dashed var(--sage-line);
+  border-radius: var(--radius-sm);
+}
+
+.mod-panel .row-actions {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.split-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 .copy-link {
   display: inline-grid;
   place-items: center;

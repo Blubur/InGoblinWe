@@ -120,6 +120,14 @@ const operations: Operation[] = [
   ['markAllRead', (c, r) => c.markAllRead(r)],
   ['postPosition', (c, r) => c.postPosition(r, ID)],
   ['postRevisions', (c, r) => c.postRevisions(r, ID)],
+  ['setSubscription', (c, r) => c.setSubscription(r, ID, { subscribed: true })],
+  ['moveTopic', (c, r) => c.moveTopic(r, ID, { forumId: ID })],
+  ['splitTopic', (c, r) => c.splitTopic(r, ID, { postIds: [ID], title: 'T' })],
+  ['mergeTopic', (c, r) => c.mergeTopic(r, ID, { targetTopicId: ID })],
+  ['listNotifications', (c, r) => c.listNotifications(r, {})],
+  ['unreadNotifications', (c, r) => c.unreadNotifications(r)],
+  ['markNotificationRead', (c, r) => c.markNotificationRead(r, ID)],
+  ['markAllNotificationsRead', (c, r) => c.markAllNotificationsRead(r)],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -663,6 +671,107 @@ test('historial de ediciones: guarda la versión anterior; lo ven el autor y los
   // Al borrar el mensaje se borra también su historial.
   await s.controller.deletePost(member, post.id);
   assert.deepEqual((await s.controller.postRevisions(admin, post.id)).revisions, []);
+});
+
+test('avisos: respuestas a temas seguidos, menciones y citas; nunca a uno mismo ni a quien no puede leer', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+  const names = Object.fromEntries(
+    (
+      await temp!.pool.query<{ id: string; displayName: string }>(
+        `SELECT id, display_name AS "displayName" FROM users WHERE id = ANY($1::uuid[])`,
+        [[s.memberId, s.otherId]],
+      )
+    ).rows.map((row) => [row.id, row.displayName]),
+  );
+  const kindsOf = async (who: AuthRequest) => (await s.controller.listNotifications(who, {})).notifications.map((n) => n.kind);
+
+  // El miembro abre un tema: lo sigue. El admin responde: aviso de respuesta al miembro, no a sí mismo.
+  const { topic, post: first } = await s.controller.createTopic(member, forumId, { title: 'Avisos', body: 'abro' });
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.subscribed, true);
+  await s.controller.createPost(admin, topic.id, { body: '<p>hola</p>' });
+  assert.deepEqual(await kindsOf(member), ['reply']);
+  assert.deepEqual(await kindsOf(admin), []);
+  assert.equal((await s.controller.unreadNotifications(member)).unread, 1);
+
+  // Mención por nombre público (sin distinguir mayúsculas) y cita: el más importante gana.
+  const mention = `<p>Oye @${names[s.otherId]!.toUpperCase()}, mira esto</p>`;
+  await s.controller.createPost(admin, topic.id, { body: mention });
+  assert.deepEqual(await kindsOf(other), ['mention']);
+  const quote = `<blockquote class="cita"><p class="cita-autor"><a href="/topics/${topic.id}#post-${first.id}">x</a> escribió:</p><p>abro @${names[s.otherId]}</p></blockquote><p>de acuerdo</p>`;
+  await s.controller.createPost(admin, topic.id, { body: quote });
+  const memberKinds = await kindsOf(member);
+  assert.equal(memberKinds[0], 'quote', 'la cita al miembro cuenta como cita');
+  // La mención que estaba dentro de lo citado no vuelve a avisar.
+  assert.equal((await kindsOf(other)).length, 1);
+
+  // Leídos.
+  const { notifications } = await s.controller.listNotifications(member, {});
+  await s.controller.markNotificationRead(member, notifications[0]!.id);
+  await assert.rejects(s.controller.markNotificationRead(other, notifications[1]!.id), NOT_FOUND);
+  await s.controller.markAllNotificationsRead(member);
+  assert.equal((await s.controller.unreadNotifications(member)).unread, 0);
+
+  // Dejar de seguir: sin más avisos de respuesta.
+  await s.controller.setSubscription(member, topic.id, { subscribed: false });
+  await s.controller.createPost(admin, topic.id, { body: 'otra' });
+  assert.equal((await s.controller.unreadNotifications(member)).unread, 0);
+
+  // Quien no puede leer el tema (secreto) no recibe avisos aunque lo mencionen.
+  await s.controller.setSubscription(member, topic.id, { subscribed: true });
+  await s.access.setTopicAccess(admin, topic.id, { access: 'private', visibility: 'secret' });
+  await s.controller.createPost(admin, topic.id, { body: `<p>@${names[s.otherId]} secreto</p>` });
+  assert.equal((await kindsOf(other)).length, 1);
+  // El miembro es el autor del tema: lo sigue viendo y recibe el aviso.
+  assert.equal((await s.controller.unreadNotifications(member)).unread, 1);
+});
+
+test('moderación: mover, dividir y unir temas (forum.delete o administrador)', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { categoryId, forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const { forum: second } = (await s.controller.createForum(admin, { categoryId, name: 'Otro foro' })) as { forum: { id: string } };
+  const { topic } = await s.controller.createTopic(member, forumId, { title: 'Largo', body: '0' });
+  const ids: string[] = [];
+  for (let i = 1; i <= 4; i++) ids.push((await s.controller.createPost(member, topic.id, { body: String(i) })).post.id);
+
+  // Un miembro normal no puede.
+  assert.equal((await s.controller.getTopic(member, topic.id)).topic.canModerate, false);
+  await assert.rejects(s.controller.moveTopic(member, topic.id, { forumId: second.id }), FORBIDDEN);
+  await assert.rejects(s.controller.splitTopic(member, topic.id, { postIds: [ids[2]!], title: 'x' }), FORBIDDEN);
+
+  // Mover.
+  assert.equal((await s.controller.getTopic(admin, topic.id)).topic.canModerate, true);
+  assert.equal((await s.controller.moveTopic(admin, topic.id, { forumId: second.id })).topic.forumId, second.id);
+  await assert.rejects(s.controller.moveTopic(admin, topic.id, { forumId: randomUUID() }), NOT_FOUND);
+
+  // Dividir: los mensajes 3 y 4 a un tema nuevo; el primero no se puede llevar.
+  const { posts: all } = await s.controller.listPosts(admin, topic.id, {});
+  await assert.rejects(s.controller.splitTopic(admin, topic.id, { postIds: [all[0]!.id], title: 'x' }), BAD_REQUEST);
+  const { topic: split } = await s.controller.splitTopic(admin, topic.id, { postIds: [ids[3]!, ids[2]!], title: 'Aparte' });
+  assert.equal(split.title, 'Aparte');
+  assert.equal(split.replyCount, 1);
+  assert.equal((await s.controller.getTopic(admin, topic.id)).topic.replyCount, 2);
+  assert.deepEqual((await s.controller.listPosts(admin, split.id, {})).posts.map((p) => p.body), ['3', '4']);
+
+  // Unir: vuelven al original, intercalados por fecha, y el otro desaparece.
+  const { topic: merged } = await s.controller.mergeTopic(admin, split.id, { targetTopicId: topic.id });
+  assert.equal(merged.replyCount, 4);
+  assert.deepEqual((await s.controller.listPosts(admin, topic.id, {})).posts.map((p) => p.body), ['0', '1', '2', '3', '4']);
+  await assert.rejects(s.controller.getTopic(admin, split.id), NOT_FOUND);
+  await assert.rejects(s.controller.mergeTopic(admin, topic.id, { targetTopicId: topic.id }), BAD_REQUEST);
+
+  // Con forum.delete un grupo de moderadores también puede.
+  const { group } = (await s.access.createGroup(admin, { name: 'Mods' })) as { group: { id: string } };
+  await s.access.addMember(admin, group.id, s.memberId);
+  await s.access.setRule(admin, { groupId: group.id, permission: 'forum.delete', allowed: true });
+  assert.equal((await s.controller.moveTopic(member, topic.id, { forumId })).topic.forumId, forumId);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

@@ -46,6 +46,9 @@ export {
   deleteTopic,
   updateTopic,
   listPostRevisions,
+  moveTopic,
+  splitTopic,
+  mergeTopics,
 } from './topics';
 export type {
   Topic,
@@ -57,6 +60,7 @@ export type {
   UserPost,
   PostContext,
   PostRevision,
+  SplitTopicResult,
 } from './topics';
 export {
   findAccount,
@@ -112,6 +116,19 @@ export {
 } from './sessions';
 export type { ActiveSession, NewSession } from './sessions';
 export { withTransaction } from './transaction';
+export {
+  subscribeToTopic,
+  unsubscribeFromTopic,
+  isSubscribedToTopic,
+  listTopicSubscriberIds,
+  findPostAuthorIds,
+  createNotifications,
+  listNotifications,
+  countUnreadNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from './notifications';
+export type { Notification, NotificationKind, NewNotification } from './notifications';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';
