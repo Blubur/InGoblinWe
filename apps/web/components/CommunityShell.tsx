@@ -231,7 +231,10 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       userMenu={userMenu}
       onLogout={logout}
     >
-      <CommunityCustomization {...custom} />
+      <CommunityCustomization
+        {...custom}
+        viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' }}
+      />
       <HtmlZone html={zones.header} zone="header" />
       {pathname === '/' && <HtmlZone html={zones.home} zone="home" />}
       {children(session)}

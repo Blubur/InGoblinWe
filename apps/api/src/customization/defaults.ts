@@ -29,9 +29,20 @@ $radio: 12px;
   },
   {
     path: 'scripts/custom.js',
-    content: `// JavaScript de la comunidad. Se ejecuta en las páginas del foro (no en Administración)
-// cuando la página ha cargado. Ejemplo:
-// console.log('¡Hola desde la comunidad!');
+    content: `// JavaScript de la comunidad, AISLADO: no ve la página ni los datos de nadie. Habla con el foro
+// con «goblins». Ejemplo: un dado en tus plantillas con
+//   <div data-goblins-zona="dado"></div> <button data-goblins-accion="tirar" data-goblins-valor="20">d20</button>
+//
+// goblins.on('accion', ({ nombre, valor }) => {
+//   if (nombre !== 'tirar') return;
+//   const tirada = 1 + Math.floor(Math.random() * Number(valor));
+//   goblins.zona('dado', '<strong>' + tirada + '</strong>');
+// });
+//
+// También: goblins.css('…'), goblins.clase('selector', 'clase', true), goblins.on('navegacion', ({ ruta }) => …),
+// goblins.pagina.ruta y goblins.usuario (id, nombre, es_admin).
+// Lo que necesite tocar la página entera va en scripts/confianza/ (no se ejecuta en privados, avisos,
+// perfiles, cuenta ni personajes).
 `,
   },
   {

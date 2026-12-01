@@ -16,8 +16,32 @@ if (existsSync(rootEnv)) {
   }
 }
 
+/**
+ * Política de seguridad del contenido (CSP). Solo lo que no rompe lo que ya funciona:
+ * - object-src 'none': nada de <object>/<embed> (Flash y similares).
+ * - base-uri 'self': nadie puede cambiar la base de los enlaces relativos.
+ * - form-action 'self': los formularios solo envían a esta web (un login falso no puede mandar
+ *   contraseñas fuera).
+ * - frame-ancestors 'self': otras webs no pueden meter el foro en un iframe (clickjacking).
+ * script-src y connect-src se dejan abiertos: los mensajes y las páginas de cada comunidad
+ * enlazan scripts y estilos externos por https dentro de sus iframes aislados.
+ */
+const CONTENT_SECURITY_POLICY = ["object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"].join('; ');
+
 const config: NextConfig = {
   reactStrictMode: true,
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: CONTENT_SECURITY_POLICY },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ];
+  },
 };
 
 export default config;

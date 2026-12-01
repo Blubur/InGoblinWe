@@ -60,6 +60,16 @@ const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
   { title: 'Entrar', files: { login: 'Entrar', registro: 'Crear cuenta' } },
 ];
 
+/** Scripts: aislados (lo normal) y de confianza (scripts/confianza/, tocan la página). */
+function groupScripts(files: CustomizationFileSummary[]): { title: string; items: { file: CustomizationFileSummary; label: string }[] }[] {
+  const trusted = files.filter((file) => file.path.startsWith('scripts/confianza/'));
+  const isolated = files.filter((file) => !file.path.startsWith('scripts/confianza/'));
+  return [
+    { title: 'Aislados', items: isolated.map((file) => ({ file, label: file.path.slice('scripts/'.length) })) },
+    { title: 'De confianza (tocan la página)', items: trusted.map((file) => ({ file, label: file.path.slice('scripts/confianza/'.length) })) },
+  ].filter((group) => group.items.length > 0);
+}
+
 /** Agrupa los archivos de templates/: páginas, marco, entrar, piezas (componentes y layouts) y otros. */
 function groupTemplates(files: CustomizationFileSummary[]): { title: string; items: { file: CustomizationFileSummary; label: string }[] }[] {
   const used = new Set<string>();
@@ -399,8 +409,17 @@ export function CustomizationPanel() {
                   styles/ van detrás, <code>custom.css</code> el último.
                 </li>
                 <li>
-                  <code>scripts/*.js</code> se ejecutan en las páginas del foro, cada uno por separado (<code>custom.js</code> el
-                  último). El evento <code>goblins:navegacion</code> avisa de cada cambio de página.
+                  <code>scripts/*.js</code> corren <strong>aislados</strong>: no ven la página ni los datos de nadie, y hablan con
+                  el foro con <code>goblins</code>: <code>goblins.zona("dado", "&lt;b&gt;6&lt;/b&gt;")</code> rellena los{' '}
+                  <code>{'<div data-goblins-zona="dado">'}</code> de tus plantillas,{' '}
+                  <code>{'goblins.on("accion", ({ nombre, valor }) => …)'}</code> responde a los clics en elementos con{' '}
+                  <code>data-goblins-accion</code>, y también <code>goblins.css(…)</code>, <code>goblins.clase(selector, clase)</code>,{' '}
+                  <code>{'goblins.on("navegacion", …)'}</code>, <code>goblins.pagina.ruta</code> y <code>goblins.usuario</code>.
+                </li>
+                <li>
+                  <code>scripts/confianza/*.js</code> se ejecutan <strong>en la página</strong> (pueden tocarla entera; el evento{' '}
+                  <code>goblins:navegacion</code> avisa de cada cambio de página), pero nunca en mensajes privados, avisos,
+                  perfiles, cuenta ni personajes, ni en Administración.
                 </li>
                 <li>
                   <code>templates/header.html</code>, <code>footer.html</code>, <code>home.html</code> (encima de la portada) y{' '}
@@ -489,7 +508,9 @@ export function CustomizationPanel() {
               const groups =
                 explorerTab === 'templates'
                   ? groupTemplates(files)
-                  : [{ title: '', items: files.map((file) => ({ file, label: file.path.slice(explorerTab.length + 1) })) }];
+                  : explorerTab === 'scripts'
+                    ? groupScripts(files)
+                    : [{ title: '', items: files.map((file) => ({ file, label: file.path.slice(explorerTab.length + 1) })) }];
               return (
                 <>
                   {groups.map((group) => (

@@ -3,19 +3,14 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { stripActiveContent } from '../lib/activeContent';
+import { isPrivateSection, isTrustedScript, loadTailwind, runTrustedScripts, startSandbox, type Sandbox } from '../lib/customScripts';
 import { hasTemplate, renderTemplate, TrustedHtml } from '../lib/templates';
 import { api, type SiteCustomization } from '../lib/api';
 
 const PREVIEW_KEY = 'goblins:vista-previa';
 const LIB_ID = 'goblins-custom-library';
 const CSS_ID = 'goblins-custom-css';
-
-declare global {
-  interface Window {
-    /** Si ya se ejecutó el JavaScript de la comunidad (o Tailwind) en esta carga de página. */
-    __goblinsCustomJs?: boolean;
-  }
-}
 
 /** Las páginas de administración nunca llevan la personalización (ni CSS ni JS). */
 export function isAdminPath(pathname: string): boolean {
@@ -55,22 +50,6 @@ function applyCss(css: string) {
   document.head.append(style); // Al final: gana a igualdad de especificidad.
 }
 
-/** Ejecuta los scripts (y Tailwind) una sola vez por carga de página, cada uno en su <script>. */
-function runScripts(site: SiteCustomization) {
-  if (window.__goblinsCustomJs) return;
-  window.__goblinsCustomJs = true;
-  if (site.library === 'tailwind') {
-    const tailwind = document.createElement('script');
-    tailwind.src = '/vendor/tailwind.js';
-    document.head.append(tailwind);
-  }
-  for (const script of site.scripts) {
-    const element = document.createElement('script');
-    element.dataset.goblins = script.path;
-    element.textContent = `${script.code}\n//# sourceURL=${location.origin}/personalizacion/${script.path}`;
-    document.body.append(element);
-  }
-}
 
 /**
  * Aplica la personalización (cargada con useSiteCustomization) a las páginas del foro (o la vista previa, para un administrador
@@ -142,31 +121,7 @@ export interface TemplateData {
   safe?: boolean;
 }
 
-/** Etiquetas que no se pintan en las páginas sin sesión (código, marcos, formularios propios…). */
-const ACTIVE_TAGS = 'script,iframe,frame,frameset,object,embed,applet,base,meta,form,input,textarea,select,button,portal,animate,set,animateMotion,animateTransform';
-const URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'xlink:href', 'data', 'formaction', 'poster', 'background']);
-
-/**
- * Quita de un HTML lo que puede ejecutar código o recoger datos: etiquetas activas, atributos
- * on…, srcdoc y enlaces javascript:/vbscript: (o data: fuera de src). Se analiza en un <template>,
- * que no ejecuta ni carga nada.
- */
-export function stripActiveContent(html: string): string {
-  const box = document.createElement('template');
-  box.innerHTML = html;
-  box.content.querySelectorAll(ACTIVE_TAGS).forEach((element) => element.remove());
-  box.content.querySelectorAll('*').forEach((element) => {
-    for (const attribute of [...element.attributes]) {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
-      const badUrl =
-        URL_ATTRIBUTES.has(name) &&
-        (value.startsWith('javascript:') || value.startsWith('vbscript:') || (value.startsWith('data:') && name !== 'src'));
-      if (name.startsWith('on') || name === 'srcdoc' || badUrl) element.removeAttribute(attribute.name);
-    }
-  });
-  return box.innerHTML;
-}
+export { stripActiveContent } from '../lib/activeContent';
 
 const TemplateDataContext = createContext<TemplateData>({ data: null, isAdmin: false, templates: {} });
 export const TemplateDataProvider = TemplateDataContext.Provider;
@@ -420,12 +375,7 @@ export function PublicTemplates({ communityName, children }: { communityName: st
     applyCss(site.css);
     setBaseCss(site.baseCss !== false);
     // Tailwind es un archivo de Goblins (no de la comunidad): se puede cargar.
-    if (site.library === 'tailwind' && !document.getElementById('goblins-tailwind')) {
-      const tailwind = document.createElement('script');
-      tailwind.id = 'goblins-tailwind';
-      tailwind.src = '/vendor/tailwind.js';
-      document.head.append(tailwind);
-    }
+    if (site.library === 'tailwind') loadTailwind();
     return () => setBaseCss(true);
   }, [site]);
 
@@ -453,9 +403,18 @@ export function HtmlZone({ html, zone }: { html: string | undefined; zone: strin
   return <TemplateHtml source={html} className={`goblins-zone goblins-zone-${zone}`} />;
 }
 
-export function CommunityCustomization({ site, preview, problems }: SiteState) {
+export function CommunityCustomization({
+  site,
+  preview,
+  problems,
+  viewer,
+}: SiteState & { viewer?: { id: string; nombre: string; es_admin: boolean } }) {
   const pathname = usePathname();
   const inAdmin = isAdminPath(pathname);
+  const privateSection = isPrivateSection(pathname);
+  const sandbox = useRef<Sandbox | undefined>(undefined);
+  const latestPath = useRef(pathname);
+  latestPath.current = pathname;
 
   // CSS: se pone fuera de /admin y se quita al entrar.
   useEffect(() => {
@@ -470,19 +429,46 @@ export function CommunityCustomization({ site, preview, problems }: SiteState) {
     setBaseCss(site.baseCss !== false);
   }, [site, inAdmin]);
 
-  // JavaScript: una vez, fuera de /admin. Si ya se ejecutó y se entra en /admin, recarga limpia.
+  // Tailwind y scripts de confianza: una vez por carga, fuera de /admin; los de confianza tampoco en
+  // las secciones privadas. Si ya se ejecutaron y se entra en una de esas, recarga limpia.
   useEffect(() => {
     if (inAdmin) {
-      if (window.__goblinsCustomJs) window.location.reload();
+      if (window.__goblinsTrustedJs || window.__goblinsTailwind) window.location.reload();
       return;
     }
-    if (site && (site.scripts.length > 0 || site.library === 'tailwind')) runScripts(site);
-  }, [site, inAdmin]);
+    if (!site) return;
+    if (site.library === 'tailwind') loadTailwind();
+    const trusted = site.scripts.filter((script) => isTrustedScript(script.path));
+    if (privateSection) {
+      if (window.__goblinsTrustedJs) window.location.reload();
+      return;
+    }
+    runTrustedScripts(trusted);
+  }, [site, inAdmin, privateSection]);
 
-  // Aviso para los scripts en cada cambio de página.
+  // Scripts aislados: en su iframe, en todas las páginas del foro salvo Administración.
+  const viewerKey = viewer ? JSON.stringify({ id: viewer.id, nombre: viewer.nombre, es_admin: viewer.es_admin }) : '';
   useEffect(() => {
-    if (!inAdmin) window.dispatchEvent(new CustomEvent('goblins:navegacion', { detail: { path: pathname } }));
-  }, [pathname, inAdmin]);
+    if (inAdmin || !site) return;
+    const isolated = site.scripts.filter((script) => !isTrustedScript(script.path));
+    if (isolated.length === 0) return;
+    const started = startSandbox(isolated, {
+      ruta: latestPath.current,
+      usuario: viewerKey ? (JSON.parse(viewerKey) as { id: string; nombre: string; es_admin: boolean }) : null,
+    });
+    sandbox.current = started;
+    return () => {
+      started.stop();
+      sandbox.current = undefined;
+    };
+  }, [site, inAdmin, viewerKey]);
+
+  // Aviso de cada cambio de página: a los aislados por su API y a los de confianza por un evento.
+  useEffect(() => {
+    if (inAdmin) return;
+    sandbox.current?.navigate(pathname);
+    if (!privateSection) window.dispatchEvent(new CustomEvent('goblins:navegacion', { detail: { path: pathname } }));
+  }, [pathname, inAdmin, privateSection]);
 
   if (!preview || inAdmin) return null;
   return (
