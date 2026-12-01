@@ -2508,3 +2508,45 @@ button.usercard-button:active:not(:disabled) {
   margin: 6px 6px 0;
   font-size: 0.85rem;
 }
+
+/* ---------- Administración a todo lo ancho: el editor, con el máximo sitio ---------- */
+
+.app.app-wide {
+  grid-template-columns: 228px minmax(0, 1fr);
+  max-width: none;
+  gap: 20px;
+}
+
+.app-wide .custom-layout {
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.app-wide .editor-with-variables {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+
+/* El editor llena el alto de la pantalla (lo que dejan la barra de publicar y las pestañas). */
+.app-wide .file-editor {
+  max-height: none;
+}
+
+.app-wide .file-editor,
+.app-wide .file-editor .cm-editor {
+  min-height: max(420px, calc(100vh - 290px));
+}
+
+@media (max-width: 900px) {
+  .app.app-wide {
+    grid-template-columns: 1fr;
+  }
+
+  .app-wide .custom-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .app-wide .file-editor,
+  .app-wide .file-editor .cm-editor {
+    min-height: 320px;
+  }
+}

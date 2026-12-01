@@ -225,8 +225,11 @@ export function AppShell({
     </>
   );
 
+  // Administración y el panel central usan casi todo el ancho (el editor necesita sitio).
+  const wide = ['/admin', '/panel'].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
   return (
-    <div className="app">
+    <div className={wide ? 'app app-wide' : 'app'}>
       <aside className={open ? 'sidebar open' : 'sidebar'}>
         {sidebarTemplate ? sidebarTemplate({ boton_menu: toggle, cuenta: account, salir: logout, extra: sidebarExtra, standard }) : standard}
       </aside>
