@@ -7,6 +7,7 @@ import { AccessSelect } from '../../../components/AccessSelect';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type Forum, type Topic, type TopicPrefix } from '../../../lib/api';
 import { PrefixBadge } from '../../../components/PrefixBadge';
+import { CharacterPicker } from '../../../components/CharacterPicker';
 import { EMPTY_POLL, PollBuilder, pollPayload, type PollDraft } from '../../../components/PollBuilder';
 import { authorLabel, formatDate } from '../../../lib/format';
 import { PostEditor } from '../../../components/PostEditor';
@@ -33,6 +34,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
   const [prefixes, setPrefixes] = useState<TopicPrefix[]>([]);
   const [filter, setFilter] = useState<string | undefined>();
   const [prefixId, setPrefixId] = useState('');
+  const [characterId, setCharacterId] = useState('');
   const [poll, setPoll] = useState<PollDraft | undefined>();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -87,7 +89,13 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
     setFormError(undefined);
     const result = await api<{ topic: Topic }>(`/forums/${forumId}/topics`, {
       method: 'POST',
-      body: { title, body, prefixId: prefixId || undefined, poll: poll ? pollPayload(poll) : undefined },
+      body: {
+        title,
+        body,
+        prefixId: prefixId || undefined,
+        poll: poll ? pollPayload(poll) : undefined,
+        characterId: characterId || undefined,
+      },
     });
     if (!result.ok) {
       setBusy(false);
@@ -266,6 +274,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
               },
             }}
           />
+          <CharacterPicker accountName={session.displayName} value={characterId} onChange={setCharacterId} />
           <label className="split-pick">
             <input type="checkbox" checked={Boolean(poll)} onChange={(e) => setPoll(e.target.checked ? EMPTY_POLL : undefined)} />{' '}
             Añadir una encuesta

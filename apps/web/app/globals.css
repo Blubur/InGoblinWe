@@ -1311,6 +1311,20 @@ main.auth {
   margin-right: auto;
 }
 
+.played-by {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.post-signature {
+  margin: 12px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--sage-line);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
 .copy-link {
   display: inline-grid;
   place-items: center;

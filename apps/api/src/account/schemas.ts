@@ -11,7 +11,7 @@ const signature = z.string().trim().max(300, 'Máximo 300 caracteres');
  * Avatar: enlace a una imagen alojada fuera, o '' para quitarlo. Solo https (sin contenido mixto)
  * y sin usuario ni contraseña en la dirección. El servidor no la descarga nunca.
  */
-const avatarUrl = z
+export const avatarUrl = z
   .string()
   .trim()
   .max(500, 'Máximo 500 caracteres')

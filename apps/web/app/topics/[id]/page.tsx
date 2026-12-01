@@ -15,6 +15,7 @@ import { PostHistory } from '../../../components/PostHistory';
 import { TopicModeration } from '../../../components/TopicModeration';
 import { PrefixBadge } from '../../../components/PrefixBadge';
 import { PollView } from '../../../components/PollView';
+import { CharacterPicker } from '../../../components/CharacterPicker';
 import type { TopicPrefix } from '../../../lib/api';
 import { CommunityShell, type Session } from '../../../components/CommunityShell';
 import { api, type DeletePostResult, type Forum, type Post, type Topic } from '../../../lib/api';
@@ -37,6 +38,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [loadingPage, setLoadingPage] = useState(false);
 
   const [body, setBody] = useState('');
+  const [characterId, setCharacterId] = useState('');
   const replyForm = useRef<HTMLFormElement>(null);
   const [formError, setFormError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -106,7 +108,10 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     event.preventDefault();
     setBusy(true);
     setFormError(undefined);
-    const result = await api<{ post: Post }>(`/topics/${topicId}/posts`, { method: 'POST', body: { body } });
+    const result = await api<{ post: Post }>(`/topics/${topicId}/posts`, {
+      method: 'POST',
+      body: { body, characterId: characterId || undefined },
+    });
     setBusy(false);
     if (!result.ok) return setFormError(result.message);
     draft.clear();
@@ -322,6 +327,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
           key={post.id}
           post={post}
           canSeeHistory={post.authorId === session.id || Boolean(post.canDelete) || Boolean(topic.canLock)}
+          isMine={post.authorId === session.id}
+          accountName={session.displayName}
           splitPick={
             splitting && !post.isFirst
               ? {
@@ -352,6 +359,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
             <PostEditor value={body} onChange={setBody} disabled={busy} />
           </div>
           <DraftNotice draft={draft} />
+          <CharacterPicker accountName={session.displayName} value={characterId} onChange={setCharacterId} />
           {formError && <p className="error">{formError}</p>}
           <button type="submit" disabled={busy}>
             {busy ? 'Publicando…' : 'Responder'}
@@ -365,6 +373,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
 /** Un mensaje: texto, o editor si se está editando, o el hueco si está borrado. */
 function PostCard({
   post,
+  isMine,
+  accountName,
   canSeeHistory,
   splitPick,
   onQuote,
@@ -372,6 +382,9 @@ function PostCard({
   onTopicDeleted,
 }: {
   post: Post;
+  /** Si lo escribió quien mira (puede cambiar el personaje al editar). */
+  isMine: boolean;
+  accountName: string;
   /** Autor, moderadores y administradores: «editado» abre las versiones anteriores. */
   canSeeHistory: boolean;
   /** Al dividir el tema: casilla para llevar este mensaje al tema nuevo. */
@@ -386,6 +399,7 @@ function PostCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [draftCharacter, setDraftCharacter] = useState(post.characterId ?? '');
   // Borrador de la edición: solo mientras se está editando.
   const editDraft = useDraft(editing ? `edit:${post.id}` : null, draft, setDraft);
 
@@ -407,7 +421,10 @@ function PostCard({
     event.preventDefault();
     setBusy(true);
     setError(undefined);
-    const result = await api<{ post: Post }>(`/posts/${post.id}`, { method: 'PATCH', body: { body: draft } });
+    const result = await api<{ post: Post }>(`/posts/${post.id}`, {
+      method: 'PATCH',
+      body: isMine ? { body: draft, characterId: draftCharacter || null } : { body: draft },
+    });
     setBusy(false);
     if (!result.ok) return setError(result.message);
     editDraft.clear();
@@ -438,8 +455,20 @@ function PostCard({
         </label>
       )}
       <p className="post-meta">
-        <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
-        <strong>{author}</strong> · {formatDate(post.createdAt)}
+        {post.characterId ? (
+          <>
+            <Avatar name={post.characterName ?? null} url={post.characterAvatarUrl} size="sm" />
+            <strong>
+              <Link href={`/personajes/${post.characterId}`}>{post.characterName}</Link>
+            </strong>
+            <span className="played-by">({author})</span> · {formatDate(post.createdAt)}
+          </>
+        ) : (
+          <>
+            <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
+            <strong>{author}</strong> · {formatDate(post.createdAt)}
+          </>
+        )}
         {post.editedAt &&
           (canSeeHistory ? (
             <>
@@ -463,6 +492,7 @@ function PostCard({
       {editing ? (
         <form className="form" onSubmit={save}>
           <PostEditor value={draft} onChange={setDraft} disabled={busy} />
+          {isMine && <CharacterPicker accountName={accountName} value={draftCharacter} onChange={setDraftCharacter} />}
           <DraftNotice draft={{ ...editDraft, discard: () => { editDraft.clear(); setDraft(post.body); } }} />
           {error && <p className="error">{error}</p>}
           <div className="row-actions">
@@ -488,6 +518,7 @@ function PostCard({
         <>
           {/* HTML ya limpio por la API; con scripts va en una caja aislada (ver PostBody). */}
           <PostBody html={post.body} hasScripts={post.hasScripts} />
+          {post.signature && <p className="post-signature">{post.signature}</p>}
           {error && <p className="error">{error}</p>}
           {(post.canEdit || post.canDelete || onQuote) && (
             <div className="row-actions post-actions">

@@ -134,6 +134,11 @@ const operations: Operation[] = [
   ['deletePrefix', (c, r) => c.deletePrefix(r, ID)],
   ['getPoll', (c, r) => c.getPoll(r, ID)],
   ['vote', (c, r) => c.vote(r, ID, { optionIds: [ID] })],
+  ['listCharacters', (c, r) => c.listCharacters(r)],
+  ['getCharacter', (c, r) => c.getCharacter(r, ID)],
+  ['createCharacter', (c, r) => c.createCharacter(r, { name: 'P' })],
+  ['updateCharacter', (c, r) => c.updateCharacter(r, ID, { name: 'P' })],
+  ['deleteCharacter', (c, r) => c.deleteCharacter(r, ID)],
   ['listPosts', (c, r) => c.listPosts(r, ID, {})],
   ['createPost', (c, r) => c.createPost(r, ID, { body: 'B' })],
   ['editPost', (c, r) => c.editPost(r, ID, { body: 'B' })],
@@ -862,6 +867,57 @@ test('encuestas: se crean con el tema; un voto por persona; resultados tras vota
   // Un tema sin encuesta.
   const { topic: plain } = await s.controller.createTopic(admin, forumId, { title: 'Normal', body: 'x' });
   assert.equal((await s.controller.getPoll(member, plain.id)).poll, null);
+});
+
+test('personajes: cada uno escribe con los suyos; el mensaje muestra el personaje y su firma', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const { forumId } = await structure(s);
+  const admin = s.as('admin');
+  const member = s.as('member');
+  const other = s.as('other');
+
+  const { character: elara } = await s.controller.createCharacter(member, {
+    name: 'Elara',
+    avatarUrl: 'https://i.imgur.com/elara.png',
+    signature: '— Elara, de los bosques',
+    bio: 'Exploradora.',
+  });
+  await assert.rejects(s.controller.createCharacter(other, { name: 'elara' }), (e) => e instanceof ConflictException);
+  await assert.rejects(s.controller.createCharacter(member, { name: 'X', avatarUrl: 'http://no.es/a.png' }), BAD_REQUEST);
+  assert.deepEqual((await s.controller.listCharacters(member)).characters.map((c) => c.name), ['Elara']);
+  assert.deepEqual((await s.controller.listCharacters(other, s.memberId)).characters.map((c) => c.name), ['Elara']);
+
+  // Escribir como personaje: se ve el personaje, su avatar y su firma; la cuenta sigue siendo el autor.
+  const { topic, post } = await s.controller.createTopic(member, forumId, { title: 'Rol', body: 'Entra en la taberna', characterId: elara.id });
+  assert.equal(post.characterName, 'Elara');
+  assert.equal(post.characterAvatarUrl, 'https://i.imgur.com/elara.png');
+  assert.equal(post.signature, '— Elara, de los bosques');
+  assert.equal(post.authorId, s.memberId);
+  // Nadie escribe con un personaje ajeno, ni siquiera el administrador.
+  await assert.rejects(s.controller.createPost(admin, topic.id, { body: 'x', characterId: elara.id }), BAD_REQUEST);
+  await assert.rejects(s.controller.createPost(other, topic.id, { body: 'x', characterId: randomUUID() }), BAD_REQUEST);
+
+  // Al editar, el autor puede cambiar a su cuenta; el administrador no puede tocar el personaje.
+  const asSelf = (await s.controller.editPost(member, post.id, { body: 'Entra', characterId: null })).post;
+  assert.equal(asSelf.characterId, null);
+  await assert.rejects(s.controller.editPost(admin, post.id, { body: 'x', characterId: elara.id }), FORBIDDEN);
+  await s.controller.editPost(member, post.id, { body: 'Entra', characterId: elara.id });
+  // Editar sin characterId lo deja como estaba.
+  assert.equal((await s.controller.editPost(admin, post.id, { body: 'Entra (corregido)' })).post.characterName, 'Elara');
+
+  // Mencionar al personaje avisa a quien lo lleva.
+  await s.controller.createPost(other, topic.id, { body: '<p>Saludos, @Elara</p>' });
+  assert.equal((await s.controller.listNotifications(member, {})).notifications[0]?.kind, 'mention');
+
+  // Solo su dueño (o un administrador) lo cambia o lo borra; borrado, el mensaje vuelve a la cuenta.
+  await assert.rejects(s.controller.updateCharacter(other, elara.id, { name: 'Otra' }), FORBIDDEN);
+  assert.equal((await s.controller.updateCharacter(member, elara.id, { bio: 'Arquera.' })).character.bio, 'Arquera.');
+  await assert.rejects(s.controller.deleteCharacter(other, elara.id), FORBIDDEN);
+  await s.controller.deleteCharacter(member, elara.id);
+  const { posts } = await s.controller.listPosts(member, topic.id, {});
+  assert.equal(posts[0]?.characterId, null);
+  await assert.rejects(s.controller.getCharacter(member, elara.id), NOT_FOUND);
 });
 
 test('secretos: un foro privado y secreto da 404 a quien no tiene acceso y se abre a un grupo', async (t) => {

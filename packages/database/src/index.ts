@@ -135,6 +135,16 @@ export { listSnippets, createSnippet, updateSnippet, deleteSnippet, MAX_SNIPPETS
 export type { Snippet } from './snippets';
 export { findPoll, votePoll } from './polls';
 export type { Poll, PollOption, NewPoll, VoteResult } from './polls';
+export {
+  listCharactersOf,
+  listCommunityCharacterNames,
+  findCharacter,
+  createCharacter,
+  updateCharacter,
+  deleteCharacter,
+  MAX_CHARACTERS,
+} from './characters';
+export type { Character, CharacterInput, SaveCharacterResult } from './characters';
 export { markTopicRead, markAllRead, listUnreadTopicIds, findFirstUnreadPostId, findPostPosition } from './reads';
 export { createTempDatabase } from './testing';
 export type { TempDatabase } from './testing';

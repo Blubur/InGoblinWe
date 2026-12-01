@@ -117,6 +117,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: `/users/${session.id}`, label: 'Mi perfil' },
     { href: '/avisos', label: 'Avisos', icon: 'bell', badge: unread },
+    { href: '/personajes', label: 'Mis personajes' },
     { href: '/account', label: 'Mi cuenta' },
   ];
   if (session.role === 'admin') {

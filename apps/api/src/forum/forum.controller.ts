@@ -25,6 +25,8 @@ import {
   createTopicSchema,
   idSchema,
   markReadSchema,
+  createCharacterSchema,
+  updateCharacterSchema,
   createPrefixSchema,
   topicListSchema,
   updatePrefixSchema,
@@ -126,6 +128,38 @@ export class ForumController {
     const { prefijo, ...page } = parse(topicListSchema, query);
     const topics = await this.forum.listTopics(viewer, parse(idSchema, id), { ...page, prefixId: prefijo });
     return { topics };
+  }
+
+  // ---------- Personajes ----------
+
+  /** Personajes de una persona en esta comunidad: ?de=<userId>; sin él, los propios. */
+  @Get('characters')
+  async listCharacters(@Req() req: AuthRequest, @Query('de') of?: string) {
+    const viewer = requireViewer(req);
+    return { characters: await this.forum.listCharacters(viewer, of ? parse(idSchema, of) : undefined) };
+  }
+
+  @Get('characters/:id')
+  async getCharacter(@Req() req: AuthRequest, @Param('id') id: string) {
+    return { character: await this.forum.getCharacter(requireViewer(req), parse(idSchema, id)) };
+  }
+
+  @Post('characters')
+  async createCharacter(@Req() req: AuthRequest, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { character: await this.forum.createCharacter(viewer, parse(createCharacterSchema, body)) };
+  }
+
+  @Patch('characters/:id')
+  async updateCharacter(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { character: await this.forum.updateCharacter(viewer, parse(idSchema, id), parse(updateCharacterSchema, body)) };
+  }
+
+  @Delete('characters/:id')
+  @HttpCode(204)
+  async deleteCharacter(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.forum.deleteCharacter(requireViewer(req), parse(idSchema, id));
   }
 
   // ---------- Prefijos (los gestionan los administradores) ----------

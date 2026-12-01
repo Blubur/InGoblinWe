@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { COMMUNITY_ONLY_PERMISSIONS, PERMISSIONS } from '@goblins/database';
+import { avatarUrl } from '../account/schemas';
 
 // Los límites coinciden con los CHECK de las migraciones 0006 y 0007.
 
@@ -70,6 +71,8 @@ export const createTopicSchema = z.object({
   body: postBody,
   prefixId: idSchema.optional(),
   poll: pollSchema.optional(),
+  /** Escribir como uno de tus personajes. */
+  characterId: idSchema.optional(),
 });
 
 export const voteSchema = z.object({
@@ -99,6 +102,7 @@ export const topicListSchema = z.object({
 
 export const createPostSchema = z.object({
   body: postBody,
+  characterId: idSchema.optional(),
 });
 
 /**
@@ -116,7 +120,29 @@ export const updateTopicSchema = z
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
 /** Editar un mensaje: mismas reglas que al escribirlo. */
-export const updatePostSchema = createPostSchema;
+export const updatePostSchema = z.object({
+  body: postBody,
+  /** Cambiar el personaje (null: como la propia cuenta). Solo el autor. */
+  characterId: idSchema.nullable().optional(),
+});
+
+const characterName = z.string().trim().min(1, 'El nombre es obligatorio').max(64, 'Máximo 64 caracteres');
+
+export const createCharacterSchema = z.object({
+  name: characterName,
+  avatarUrl: avatarUrl.optional(),
+  signature: z.string().trim().max(300, 'Máximo 300 caracteres').optional(),
+  bio: z.string().trim().max(2000, 'Máximo 2.000 caracteres').optional(),
+});
+
+export const updateCharacterSchema = z
+  .object({
+    name: characterName.optional(),
+    avatarUrl: avatarUrl.optional(),
+    signature: z.string().trim().max(300, 'Máximo 300 caracteres').optional(),
+    bio: z.string().trim().max(2000, 'Máximo 2.000 caracteres').optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE);
 
 /** Marcar leído hasta un mensaje. */
 export const markReadSchema = z.object({ postId: idSchema });

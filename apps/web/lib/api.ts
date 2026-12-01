@@ -131,9 +131,27 @@ export interface Post {
   isFirst: boolean;
   /** Si lleva scripts (por enlace): se muestra en una caja aislada. */
   hasScripts?: boolean;
+  /** Personaje con el que se escribió (null: como la propia cuenta). */
+  characterId?: string | null;
+  characterName?: string | null;
+  characterAvatarUrl?: string;
+  /** Firma bajo el mensaje: la del personaje o la de la cuenta. */
+  signature?: string;
   /** Lo que puede hacer con él quien mira (la API lo vuelve a comprobar). */
   canEdit?: boolean;
   canDelete?: boolean;
+}
+
+/** Personaje (GET /characters). */
+export interface Character {
+  id: string;
+  userId: string;
+  ownerName: string;
+  name: string;
+  avatarUrl: string;
+  signature: string;
+  bio: string;
+  createdAt: string;
 }
 
 /** Prefijo de tema (GET /prefixes). */

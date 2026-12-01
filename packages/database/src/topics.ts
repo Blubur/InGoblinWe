@@ -55,6 +55,12 @@ export interface Post {
   isFirst: boolean;
   /** Si conserva algún <script src>: la web lo muestra en una caja aislada. */
   hasScripts: boolean;
+  /** Personaje con el que se escribió (null: como la propia cuenta). */
+  characterId: string | null;
+  characterName: string | null;
+  characterAvatarUrl: string;
+  /** Firma que se muestra bajo el mensaje: la del personaje, o la de la cuenta. */
+  signature: string;
 }
 
 export interface PageOptions {
@@ -80,6 +86,10 @@ const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "for
 const POST_COLUMNS = `p.id, p.community_id AS "communityId", p.topic_id AS "topicId", p.author_id AS "authorId",
   u.display_name AS "authorName", COALESCE(u.avatar_url, '') AS "authorAvatarUrl", p.body, p.created_at AS "createdAt", p.edited_at AS "editedAt",
   p.deleted_at AS "deletedAt", p.has_scripts AS "hasScripts",
+  p.character_id AS "characterId",
+  (SELECT ch.name FROM characters ch WHERE ch.community_id = p.community_id AND ch.id = p.character_id) AS "characterName",
+  COALESCE((SELECT ch.avatar_url FROM characters ch WHERE ch.community_id = p.community_id AND ch.id = p.character_id), '') AS "characterAvatarUrl",
+  COALESCE((SELECT ch.signature FROM characters ch WHERE ch.community_id = p.community_id AND ch.id = p.character_id), u.signature, '') AS "signature",
   p.seq = (SELECT min(f.seq) FROM posts f WHERE f.community_id = p.community_id AND f.topic_id = p.topic_id) AS "isFirst"`;
 
 export type CreateTopicResult =
@@ -93,7 +103,7 @@ export type CreateTopicResult =
 export async function createTopic(
   pool: Pool,
   communityId: string,
-  input: { forumId: string; authorId: string; title: string; body: string; hasScripts?: boolean; prefixId?: string | null; poll?: NewPoll },
+  input: { forumId: string; authorId: string; title: string; body: string; hasScripts?: boolean; prefixId?: string | null; poll?: NewPoll; characterId?: string | null },
 ): Promise<CreateTopicResult> {
   try {
     return await withTransaction(pool, async (client): Promise<CreateTopicResult> => {
@@ -112,9 +122,9 @@ export async function createTopic(
       const topicId = inserted.rows[0]!.id;
       if (input.poll) await insertPoll(client, communityId, topicId, input.poll);
       const postRow = await client.query<{ id: string }>(
-        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [communityId, topicId, input.authorId, input.body, input.hasScripts ?? false],
+        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts, character_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [communityId, topicId, input.authorId, input.body, input.hasScripts ?? false, input.characterId ?? null],
       );
       const topic = await client.query<Topic>(
         `SELECT ${TOPIC_COLUMNS} FROM topics t LEFT JOIN users u ON u.id = t.author_id
@@ -147,7 +157,7 @@ export type CreatePostResult =
 export async function createPost(
   pool: Pool,
   communityId: string,
-  input: { topicId: string; authorId: string; body: string; hasScripts?: boolean },
+  input: { topicId: string; authorId: string; body: string; hasScripts?: boolean; characterId?: string | null },
 ): Promise<CreatePostResult> {
   try {
     return await withTransaction(pool, async (client): Promise<CreatePostResult> => {
@@ -165,9 +175,9 @@ export async function createPost(
       if (row.forumLocked) throw new Abort('forum_locked');
 
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [communityId, input.topicId, input.authorId, input.body, input.hasScripts ?? false],
+        `INSERT INTO posts (community_id, topic_id, author_id, body, has_scripts, character_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [communityId, input.topicId, input.authorId, input.body, input.hasScripts ?? false, input.characterId ?? null],
       );
       await client.query(
         `UPDATE topics SET reply_count = reply_count + 1, last_post_at = now(), updated_at = now()
@@ -445,6 +455,8 @@ export async function updatePostBody(
   body: string,
   hasScripts = false,
   editedBy: string | null = null,
+  /** undefined: deja el personaje como está; null: como la propia cuenta. */
+  characterId?: string | null,
 ): Promise<Post | null> {
   const changed = await withTransaction(pool, async (client) => {
     const current = await client.query<{ body: string; hasScripts: boolean }>(
@@ -463,9 +475,10 @@ export async function updatePostBody(
       );
     }
     await client.query(
-      `UPDATE posts SET body = $3, has_scripts = $4, edited_at = now()
+      `UPDATE posts SET body = $3, has_scripts = $4, edited_at = now(),
+              character_id = CASE WHEN $5 THEN $6::uuid ELSE character_id END
         WHERE community_id = $1 AND id = $2`,
-      [communityId, postId, body, hasScripts],
+      [communityId, postId, body, hasScripts, characterId !== undefined, characterId ?? null],
     );
     return true;
   });

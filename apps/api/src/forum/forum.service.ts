@@ -15,6 +15,16 @@ import {
   listPosts,
   listTopics,
   listUnlistedTopicIds,
+  createCharacter,
+  deleteCharacter,
+  findCharacter,
+  listCharactersOf,
+  listCommunityCharacterNames,
+  updateCharacter,
+  MAX_CHARACTERS,
+  type Character,
+  type CharacterInput,
+  type SaveCharacterResult,
   createTopicPrefix,
   deleteTopicPrefix,
   findPoll,
@@ -293,7 +303,9 @@ export class ForumService {
       for (const userId of await listTopicSubscriberIds(this.pool, viewer.communityId, topic.id)) add(userId, 'reply');
       for (const userId of await findPostAuthorIds(this.pool, viewer.communityId, quotedPostIds(html))) add(userId, 'quote');
       const members = await listCommunityMembers(this.pool, viewer.communityId);
-      for (const userId of mentionedUserIds(htmlToText(withoutQuotes(html)), members)) add(userId, 'mention');
+      // @nombre vale con el nombre público de la cuenta y con el de cualquiera de sus personajes.
+      const names = [...members, ...(await listCommunityCharacterNames(this.pool, viewer.communityId))];
+      for (const userId of mentionedUserIds(htmlToText(withoutQuotes(html)), names)) add(userId, 'mention');
       kinds.delete(viewer.userId);
 
       const roles = new Map(members.map((member) => [member.userId, member.role]));
@@ -392,6 +404,52 @@ export class ForumService {
     const merged = await mergeTopics(this.pool, viewer.communityId, sourceId, targetId);
     if (!merged) throw new NotFoundException('El tema no existe');
     return merged;
+  }
+
+  // ---------- Personajes ----------
+
+  /** Un personaje propio (de quien escribe, en esta comunidad); si no, 400. */
+  private async requireOwnCharacter(viewer: Viewer, characterId: string): Promise<Character> {
+    const character = await findCharacter(this.pool, viewer.communityId, characterId);
+    if (!character || character.userId !== viewer.userId) throw new BadRequestException('Ese personaje no es tuyo');
+    return character;
+  }
+
+  private characterResult(result: SaveCharacterResult): Character {
+    if (result.ok) return result.character;
+    if (result.reason === 'duplicate') throw new ConflictException('Ya hay un personaje con ese nombre en esta comunidad');
+    if (result.reason === 'too_many') {
+      throw new ConflictException(`Ya tienes ${MAX_CHARACTERS} personajes en esta comunidad: borra alguno antes`);
+    }
+    throw new NotFoundException('El personaje no existe');
+  }
+
+  /** Personajes de una persona en esta comunidad (por defecto, los propios). */
+  async listCharacters(viewer: Viewer, userId = viewer.userId): Promise<Character[]> {
+    return listCharactersOf(this.pool, viewer.communityId, userId);
+  }
+
+  async getCharacter(viewer: Viewer, id: string): Promise<Character> {
+    const character = await findCharacter(this.pool, viewer.communityId, id);
+    if (!character) throw new NotFoundException('El personaje no existe');
+    return character;
+  }
+
+  async createCharacter(viewer: Viewer, input: CharacterInput): Promise<Character> {
+    return this.characterResult(await createCharacter(this.pool, viewer.communityId, viewer.userId, input));
+  }
+
+  /** Lo cambia su dueño (o un administrador, por si hay que corregir algo). */
+  async updateCharacter(viewer: Viewer, id: string, changes: Partial<CharacterInput>): Promise<Character> {
+    const character = await this.getCharacter(viewer, id);
+    requirePermission(viewer.isAdmin || character.userId === viewer.userId, 'Ese personaje no es tuyo');
+    return this.characterResult(await updateCharacter(this.pool, viewer.communityId, id, changes));
+  }
+
+  async deleteCharacter(viewer: Viewer, id: string): Promise<void> {
+    const character = await this.getCharacter(viewer, id);
+    requirePermission(viewer.isAdmin || character.userId === viewer.userId, 'Ese personaje no es tuyo');
+    await deleteCharacter(this.pool, viewer.communityId, id);
   }
 
   // ---------- Prefijos ----------
@@ -517,12 +575,14 @@ export class ForumService {
     requirePermission(resolver.can('forum.create_topic', { forumId }), 'No tienes permiso para crear temas aquí');
     const clean = cleanBody(input.body, resolver.can('post.scripts', { forumId }));
     if (input.prefixId) await this.requirePrefix(viewer, input.prefixId);
+    if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
     const result = await createTopic(this.pool, viewer.communityId, {
       forumId,
       authorId: viewer.userId,
       title: input.title,
       ...clean,
       prefixId: input.prefixId ?? null,
+      characterId: input.characterId ?? null,
       poll: input.poll
         ? {
             question: input.poll.question,
@@ -647,7 +707,19 @@ export class ForumService {
       throw new ForbiddenException('Solo puedes editar tus propios mensajes');
     }
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
-    const post = await updatePostBody(this.pool, viewer.communityId, postId, clean.body, clean.hasScripts, viewer.userId);
+    if (input.characterId !== undefined) {
+      requirePermission(isAuthor, 'Solo el autor puede cambiar el personaje de un mensaje');
+      if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
+    }
+    const post = await updatePostBody(
+      this.pool,
+      viewer.communityId,
+      postId,
+      clean.body,
+      clean.hasScripts,
+      viewer.userId,
+      input.characterId,
+    );
     if (!post) throw new ConflictException('El mensaje ya está borrado');
     return { ...post, ...postRights(viewer, moderator, { ...facts, isDeleted: false }) };
   }
@@ -677,7 +749,13 @@ export class ForumService {
     requireEntry(resolver.topicAccess(topic), 'El tema no existe');
     requirePermission(resolver.can('forum.reply', { topic }), 'No tienes permiso para responder aquí');
     const clean = cleanBody(input.body, resolver.can('post.scripts', { topic }));
-    const result = await createPost(this.pool, viewer.communityId, { topicId, authorId: viewer.userId, ...clean });
+    if (input.characterId) await this.requireOwnCharacter(viewer, input.characterId);
+    const result = await createPost(this.pool, viewer.communityId, {
+      topicId,
+      authorId: viewer.userId,
+      ...clean,
+      characterId: input.characterId ?? null,
+    });
     if (result.ok) {
       await markTopicRead(this.pool, viewer.communityId, viewer.userId, topicId, result.post.id);
       await this.afterNewPost(viewer, topic, result.post.id, clean.body);

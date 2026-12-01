@@ -17,7 +17,7 @@ export function quoteHtml(post: Post): string {
   root.querySelectorAll('blockquote.cita, script, link').forEach((node) => node.remove());
   // Los id de la página llevan prefijo; dentro de la cita no hacen falta.
   root.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
-  const author = escapeHtml(authorLabel(post.authorName));
+  const author = escapeHtml(post.characterName ?? authorLabel(post.authorName));
   return (
     `<blockquote class="cita"><p class="cita-autor"><a href="/topics/${post.topicId}#post-${post.id}">${author}</a> escribió:</p>` +
     `${root.innerHTML.trim()}</blockquote><p></p>`
