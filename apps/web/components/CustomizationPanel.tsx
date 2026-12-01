@@ -161,8 +161,8 @@ export function CustomizationPanel() {
     setActiveId(summary.id);
     setShowHistory(false);
     setExplorerOpen(false);
-    const folder = summary.path.split('/')[0]!;
-    setOpenFolders((current) => (current.includes(folder) ? current : [...current, folder]));
+    const folder = EXPLORER_TABS.find((tab) => summary.path.startsWith(`${tab.folder}/`))?.folder;
+    if (folder) setExplorerTab(folder);
     if (tabs.some((tab) => tab.file.id === summary.id)) return;
     const result = await api<{ file: CustomizationFile }>(`/customization/files/${summary.id}`);
     if (!result.ok) return setError(result.message);
