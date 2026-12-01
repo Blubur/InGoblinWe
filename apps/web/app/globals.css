@@ -2029,8 +2029,24 @@ button.usercard-button:active:not(:disabled) {
   font-weight: 700;
 }
 
+.editor-area,
+.editor-card {
+  min-width: 0;
+}
+
 .version-diff {
   max-height: 60vh;
+  overflow: auto;
+}
+
+/* Las dos columnas de la comparación se reparten el ancho en vez de ensanchar la página. */
+.version-diff .cm-mergeViewEditors {
+  min-width: 0;
+}
+
+.version-diff .cm-mergeViewEditor {
+  min-width: 0;
+  flex: 1 1 0;
 }
 
 .version-diff .cm-mergeView {

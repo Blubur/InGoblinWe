@@ -14,7 +14,7 @@ export default function VersionDiff({ path, before, after }: { path: string; bef
 
   useEffect(() => {
     if (!host.current) return;
-    const readOnly = [basicSetup, ...languageFor(path), EditorView.editable.of(false)];
+    const readOnly = [basicSetup, ...languageFor(path), EditorView.editable.of(false), EditorView.lineWrapping];
     const merge = new MergeView({
       a: { doc: before, extensions: readOnly },
       b: { doc: after, extensions: readOnly },
