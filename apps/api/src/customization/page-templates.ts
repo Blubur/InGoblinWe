@@ -241,7 +241,9 @@ const PERFIL = `{% comentario %}
   Variables: perfil (id, numero —de miembro en esta comunidad—, url —la corta, /u23—, nombre, avatar_url,
   biografia, firma, es_admin, rol, rango —vacío si no tiene—, miembro_desde, es_yo,
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
-  inventario_url —vacío si no hay tienda o no se puede ver—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
+  inventario_url —vacío si no hay tienda o no se puede ver su inventario—, saldo y moneda —sus puntos y cómo se
+  llaman; saldo vacío si no se puede ver—, inventario —sus artículos, cada uno: id, nombre, descripcion,
+  imagen, cantidad—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
   Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), campos (los campos de
   perfil de esta comunidad, con el formulario para editarlos en el tuyo) y reportar (botón para
   reportar el perfil a los moderadores; vacío en el tuyo).
@@ -276,6 +278,23 @@ const PERFIL = `{% comentario %}
   </p>
   {% si perfil.es_yo %}<p><a href="{{ perfil.editar_url }}">Editar mi perfil</a></p>{% finsi %}
 </section>
+
+{% si perfil.inventario_url != "" %}
+<section class="card profile-economy">
+  <h2>{{ perfil.moneda | capitalizar }} e inventario</h2>
+  {% si perfil.saldo != "" %}<p class="economy-balance"><strong>{{ perfil.saldo }}</strong> {{ perfil.moneda }}</p>{% finsi %}
+  {% si perfil.inventario.size == 0 %}
+    <p class="muted">{% si perfil.es_yo %}Todavía no tienes nada.{% sino %}No tiene nada.{% finsi %}</p>
+  {% sino %}
+  <ul class="profile-inventory">
+    {% para articulo en perfil.inventario %}
+    <li>{% si articulo.imagen != "" %}<img class="profile-inventory-image" src="{{ articulo.imagen }}" alt="">{% finsi %}{{ articulo.nombre }}{% si articulo.cantidad > 1 %} <span class="badge neutral">× {{ articulo.cantidad }}</span>{% finsi %}</li>
+    {% finpara %}
+  </ul>
+  {% finsi %}
+  <p><a href="{{ perfil.inventario_url }}">{% si perfil.es_yo %}Ver mi inventario{% sino %}Ver su inventario{% finsi %}</a></p>
+</section>
+{% finsi %}
 
 <section>
   <h2>Comunidades que ha creado</h2>

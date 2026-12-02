@@ -8,7 +8,7 @@ import { CommunityShell, useEconomy } from '../../../components/CommunityShell';
 import { TemplatePage } from '../../../components/CommunityCustomization';
 import { ReportButton } from '../../../components/moderation/ReportButton';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
-import { api, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
+import { api, type InventoryView, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
 import { formatDate, profilePath } from '../../../lib/format';
 import { rememberShortId } from '../../../lib/shortLinks';
 
@@ -68,6 +68,22 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
   const showInventory = Boolean(
     profile && economy?.settings.enabled && (profile.isSelf || economy.settings.publicInventories || economy.canManage),
   );
+  const currency = economy?.settings.currency ?? '';
+
+  // Saldo y artículos de esta persona (GET /inventory/:id, que aplica los mismos permisos).
+  const [inventory, setInventory] = useState<InventoryView | undefined>();
+  useEffect(() => {
+    setInventory(undefined);
+    if (!showInventory || !profile) return;
+    let cancelled = false;
+    (async () => {
+      const result = await api<InventoryView>(`/inventory/${profile.id}`);
+      if (!cancelled && result.ok) setInventory(result.data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showInventory, profile]);
 
   // Datos de la plantilla templates/perfil.html (los mismos que pinta el diseño original).
   const templateData = useMemo(() => {
@@ -92,13 +108,22 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
         temas_url: `${profilePath(profile.memberNumber)}/temas`,
         mensajes_url: `${profilePath(profile.memberNumber)}/mensajes`,
         inventario_url: showInventory ? `/inventario/${profile.id}` : '',
+        saldo: inventory ? inventory.balance : '',
+        moneda: currency,
+        inventario: (inventory?.items ?? []).map((item) => ({
+          id: item.id,
+          nombre: item.name,
+          descripcion: item.description,
+          imagen: item.imageUrl,
+          cantidad: item.quantity,
+        })),
         mensaje_privado_url: userId !== myId ? `/mensajes/nueva?para=${userId}` : '',
         editar_url: '/account',
         comunidades_creadas: communities(profile.communities.created),
         comunidades_miembro: communities(profile.communities.memberOf),
       },
     };
-  }, [profile, userId, myId, showInventory]);
+  }, [profile, userId, myId, showInventory, inventory, currency]);
 
   if (error) {
     return (
@@ -176,17 +201,41 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
             <strong>{profile.stats.posts}</strong> {profile.stats.posts === 1 ? 'mensaje' : 'mensajes'}
           </Link>
         </p>
-        {showInventory && (
-          <p>
-            <Link href={`/inventario/${profile.id}`}>{profile.isSelf ? 'Mi inventario' : 'Su inventario'}</Link>
-          </p>
-        )}
         {profile.isSelf && (
           <p>
             <Link href="/account">Editar mi perfil</Link>
           </p>
         )}
       </section>
+
+      {showInventory && (
+        <section className="card profile-economy">
+          <h2>{currency ? currency.charAt(0).toUpperCase() + currency.slice(1) : 'Puntos'} e inventario</h2>
+          {inventory && (
+            <>
+              <p className="economy-balance">
+                <strong>{inventory.balance}</strong> {currency}
+              </p>
+              {inventory.items.length === 0 ? (
+                <p className="muted">{profile.isSelf ? 'Todavía no tienes nada.' : 'No tiene nada.'}</p>
+              ) : (
+                <ul className="profile-inventory">
+                  {inventory.items.map((item) => (
+                    <li key={item.id}>
+                      {item.imageUrl && <img className="profile-inventory-image" src={item.imageUrl} alt="" />}
+                      {item.name}
+                      {item.quantity > 1 && <span className="badge neutral">× {item.quantity}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          <p>
+            <Link href={`/inventario/${profile.id}`}>{profile.isSelf ? 'Ver mi inventario' : 'Ver su inventario'}</Link>
+          </p>
+        </section>
+      )}
 
       <CommunityList
         title="Comunidades que ha creado"

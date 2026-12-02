@@ -111,6 +111,14 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
         description: 'Enviarle un mensaje privado (vacío en tu propio perfil)',
       },
       { code: '{% si perfil.es_yo %}<a href="{{ perfil.editar_url }}">Editar</a>{% finsi %}', description: 'Solo en tu propio perfil' },
+      {
+        code: '{% si perfil.saldo != "" %}{{ perfil.saldo }} {{ perfil.moneda }}{% finsi %}',
+        description: 'Sus puntos y cómo se llaman (saldo vacío si no se puede ver su inventario)',
+      },
+      {
+        code: '{% para articulo en perfil.inventario %}{{ articulo.nombre }} × {{ articulo.cantidad }}{% finpara %}',
+        description: 'Sus artículos (cada uno: id, nombre, descripcion, imagen, cantidad; inventario_url: la página de su inventario)',
+      },
       { code: '{% para c en perfil.comunidades_miembro %}{{ c.nombre }}{% finpara %}', description: 'Comunidades a las que pertenece (comunidades_creadas: las que ha creado; cada una: nombre, host)' },
       { code: '{{ componentes.avatar }}', description: 'Avatar grande (con la inicial si no tiene)' },
       { code: '{{ componentes.campos }}', description: 'Campos de perfil de esta comunidad (y el formulario en el tuyo)' },
