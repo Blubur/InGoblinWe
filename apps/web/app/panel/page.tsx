@@ -712,7 +712,7 @@ export default function PanelPage() {
               />{' '}
               Mostrar este aviso en todas las comunidades
             </label>
-            <button type="submit" disabled={bannerBusy}>
+            <button className="margen" type="submit" disabled={bannerBusy}>
               {bannerBusy ? 'Guardando…' : 'Guardar aviso'}
             </button>
             {bannerSaved && <span className="muted"> Guardado.</span>}
