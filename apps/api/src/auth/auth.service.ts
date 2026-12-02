@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
 import {
   activeSanction,
   consumeEmailVerification,
+  consumePasswordReset,
   createEmailVerification,
+  createPasswordReset,
   addMembership,
   createSession,
   createUser,
@@ -35,6 +37,9 @@ export interface AuthServiceOptions {
 /** Cuánto vale un enlace de verificación. */
 export const VERIFICATION_TTL_SECONDS = 48 * 3600;
 
+/** Cuánto vale un enlace para restablecer la contraseña. */
+export const PASSWORD_RESET_TTL_SECONDS = 3600;
+
 /** Dónde se registró o pidió el enlace: el host al que lleva. */
 export interface LinkOrigin {
   host: string | undefined;
@@ -61,6 +66,8 @@ function canCreate(user: User, role: AuthRole): boolean {
 }
 
 export class AuthService {
+  private readonly logger = new Logger('Cuentas');
+
   constructor(
     private readonly pool: Pool,
     private readonly hasher: PasswordHasher,
@@ -229,6 +236,74 @@ export class AuthService {
         `<p><a href="${escapeMailHtml(link)}">Confirmar mi correo</a></p>` +
         `<p style="color:#666">Si no te has registrado tú, ignora este mensaje.</p>`,
     });
+  }
+
+  /**
+   * «He olvidado mi contraseña»: si hay una cuenta activa con ese correo, le envía un enlace para
+   * poner otra. La respuesta es la misma exista o no (y el envío va aparte, sin esperarlo), para que
+   * no sirva para averiguar qué correos tienen cuenta. 'unavailable' solo si este sitio no puede
+   * enviar correos, que no depende de la cuenta.
+   */
+  async requestPasswordReset(email: string, origin: LinkOrigin): Promise<'sent' | 'unavailable'> {
+    if (!this.options.mailer?.enabled || !origin.host) return 'unavailable';
+    void (async () => {
+      const user = await findUserByEmail(this.pool, email);
+      if (user && user.status === 'active') await this.sendPasswordResetEmail(user, origin, null);
+    })().catch((error: unknown) => this.logger.error(`No se pudo preparar el enlace para restablecer la contraseña: ${String(error)}`));
+    return 'sent';
+  }
+
+  /**
+   * El propietario envía desde el panel central un enlace para restablecer la contraseña de una
+   * cuenta. 'not_found' si no existe o está suspendida; 'unavailable' si no se pueden enviar correos
+   * o el envío falló.
+   */
+  async sendPasswordResetFor(userId: string, origin: LinkOrigin, requestedBy: string): Promise<'sent' | 'unavailable' | 'not_found'> {
+    const user = await findActiveUserById(this.pool, userId);
+    if (!user) return 'not_found';
+    return (await this.sendPasswordResetEmail(user, origin, requestedBy)) ? 'sent' : 'unavailable';
+  }
+
+  private async sendPasswordResetEmail(user: User, origin: LinkOrigin, requestedBy: string | null): Promise<boolean> {
+    const mailer = this.options.mailer;
+    if (!mailer?.enabled || !origin.host) return false;
+    const token = generateSessionToken();
+    await createPasswordReset(this.pool, {
+      userId: user.id,
+      email: user.email,
+      tokenHash: hashToken(token),
+      ttlSeconds: PASSWORD_RESET_TTL_SECONDS,
+      requestedBy,
+    });
+    const link = `${this.options.secureLinks ? 'https' : 'http'}://${origin.host}/restablecer?token=${encodeURIComponent(token)}`;
+    const site = origin.communityName ?? 'Goblins';
+    const why = requestedBy
+      ? `El equipo de ${site} te envía este enlace para que pongas una contraseña nueva.`
+      : `Alguien (seguramente tú) ha pedido restablecer la contraseña de tu cuenta en ${site}.`;
+    return mailer.send({
+      to: user.email,
+      subject: `Restablece tu contraseña en ${site}`,
+      text: `Hola, ${user.displayName}:\n\n${why} Para elegir una contraseña nueva, abre este enlace (vale 1 hora y solo una vez):\n\n${link}\n\nAl cambiarla se cerrarán todas tus sesiones abiertas. Si no lo has pedido tú, ignora este mensaje: tu contraseña sigue igual.`,
+      html:
+        `<p>Hola, ${escapeMailHtml(user.displayName)}:</p>` +
+        `<p>${escapeMailHtml(why)} Para elegir una contraseña nueva, pulsa el enlace (vale 1 hora y solo una vez):</p>` +
+        `<p><a href="${escapeMailHtml(link)}">Poner una contraseña nueva</a></p>` +
+        `<p style="color:#666">Al cambiarla se cerrarán todas tus sesiones abiertas. Si no lo has pedido tú, ignora este mensaje: tu contraseña sigue igual.</p>`,
+    });
+  }
+
+  /** Usa un enlace para restablecer la contraseña: pone la nueva y cierra todas las sesiones. */
+  async resetPassword(token: string, password: string): Promise<void> {
+    const result = await consumePasswordReset(this.pool, hashToken(token), await this.hasher.hash(password));
+    if (result.ok) return;
+    switch (result.reason) {
+      case 'expired':
+        throw new BadRequestException('El enlace ha caducado (vale 1 hora): pide otro desde «¿Has olvidado tu contraseña?»');
+      case 'changed':
+        throw new BadRequestException('Ese enlace era para otro correo: la cuenta lo ha cambiado. Pide otro enlace');
+      default:
+        throw new BadRequestException('El enlace no es válido o ya se usó');
+    }
   }
 
   /** Usa un enlace de verificación. */

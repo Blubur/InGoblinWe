@@ -70,9 +70,10 @@ test('mantenimiento activo: las peticiones a una comunidad responden 503 con el 
   assert.deepEqual(anonymous.out.body, { statusCode: 503, message: DEFAULT_MAINTENANCE_MESSAGE, maintenance: true });
 });
 
-test('mantenimiento activo: /tenant, entrar, salir y ver la sesión siguen abiertos; registrarse no', async () => {
+test('mantenimiento activo: /tenant, entrar, salir, ver la sesión y recuperar la contraseña siguen abiertos; registrarse no', async () => {
   const { run } = setup({ enabled: true, message: 'Mantenimiento' });
-  for (const path of ['/api/v1/tenant', '/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/auth/me']) {
+  const open = ['/api/v1/tenant', '/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/auth/me', '/api/v1/auth/forgot-password', '/api/v1/auth/reset-password'];
+  for (const path of open) {
     const { req, out } = await run({ path });
     assert.equal(out.nextCalled, true, path);
     assert.deepEqual(req.maintenance, { message: 'Mantenimiento', bypass: false }, path);

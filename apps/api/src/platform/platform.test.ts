@@ -277,6 +277,66 @@ test('controlador: el modo mantenimiento solo lo ve y lo cambia el propietario, 
   await assert.rejects(controller.setMaintenance(owner, { message: 'x'.repeat(501), enabled: true }), (e) => e instanceof BadRequestException);
 });
 
+test('controlador: enviar el enlace de restablecimiento es solo del propietario; el id y el cuerpo se validan', async () => {
+  const recorded: { method: string; args: unknown[] }[] = [];
+  const service = {
+    sendPasswordReset: async (...args: unknown[]) => {
+      recorded.push({ method: 'sendPasswordReset', args });
+      return { status: 'sent', sessionsClosed: 0 };
+    },
+  } as unknown as PlatformService;
+  const controller = new PlatformController(service);
+  await assert.rejects(controller.sendPasswordReset(requestOf(platform), USER_ID, { closeSessions: true }), (e) => e instanceof UnauthorizedException);
+  await assert.rejects(controller.sendPasswordReset(requestOf(platform, userAuth), USER_ID, { closeSessions: true }), (e) => e instanceof ForbiddenException);
+  await assert.rejects(controller.sendPasswordReset(requestOf(inCommunity, ownerAuth), USER_ID, { closeSessions: true }), (e) => e instanceof ForbiddenException);
+  assert.equal(recorded.length, 0);
+  const req = { tenant: platform, auth: ownerAuth, headers: { host: 'panel.test' } } as unknown as AuthRequest;
+  assert.deepEqual(await controller.sendPasswordReset(req, USER_ID, { closeSessions: true }), { status: 'sent', sessionsClosed: 0 });
+  assert.deepEqual(recorded[0]!.args, [USER_ID, { closeSessions: true, host: 'panel.test' }, 'u1']);
+  await assert.rejects(controller.sendPasswordReset(req, 'no-es-uuid', { closeSessions: true }), (e) => e instanceof BadRequestException);
+  await assert.rejects(controller.sendPasswordReset(req, USER_ID, { closeSessions: 'si' }), (e) => e instanceof BadRequestException);
+});
+
+test('servicio: enviar el enlace de restablecimiento cierra las sesiones si se pide y queda en el registro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const sentTo: string[] = [];
+  let answer: 'sent' | 'unavailable' | 'not_found' = 'sent';
+  const withResets = new PlatformService(pool, {
+    sendPasswordResetFor: async (userId) => {
+      sentTo.push(userId);
+      return answer;
+    },
+  });
+  const r = await pool.query(`INSERT INTO users (email, display_name, password_hash) VALUES ('olvidadiza@example.com', 'Olvidadiza', 'x') RETURNING id`);
+  const id = r.rows[0].id as string;
+  await pool.query(
+    `INSERT INTO sessions (token_hash, user_id, community_id, expires_at) VALUES ('ses-a', $1, NULL, now() + interval '1 day'), ('ses-b', $1, NULL, now() + interval '1 day')`,
+    [id],
+  );
+
+  assert.deepEqual(await withResets.sendPasswordReset(id, { closeSessions: false, host: 'panel.test' }, actorId), { status: 'sent', sessionsClosed: 0 });
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM sessions WHERE user_id = $1`, [id])).rows[0].n, 2);
+  assert.deepEqual(await withResets.sendPasswordReset(id, { closeSessions: true, host: 'panel.test' }, actorId), { status: 'sent', sessionsClosed: 2 });
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM sessions WHERE user_id = $1`, [id])).rows[0].n, 0);
+  assert.deepEqual(sentTo, [id, id]);
+  const entries = await withResets.auditLog();
+  assert.ok(entries.some((e) => e.action === 'account.password_reset' && e.targetId === id && e.detail.sessionsClosed === 2));
+
+  // Sin correo configurado: error claro y no se cierra nada.
+  answer = 'unavailable';
+  await assert.rejects(withResets.sendPasswordReset(id, { closeSessions: true, host: 'panel.test' }, actorId), (e) => e instanceof BadRequestException);
+  // Cuenta suspendida o inexistente.
+  answer = 'sent';
+  await pool.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [id]);
+  await assert.rejects(withResets.sendPasswordReset(id, { closeSessions: false, host: 'panel.test' }, actorId), (e) => e instanceof BadRequestException);
+  await assert.rejects(
+    withResets.sendPasswordReset('00000000-0000-0000-0000-000000000000', { closeSessions: false, host: 'panel.test' }, actorId),
+    (e) => e instanceof NotFoundException,
+  );
+  // Sin el emisor de enlaces (como en el resto de estas pruebas), no se puede.
+  await assert.rejects(service.sendPasswordReset(id, { closeSessions: false, host: 'panel.test' }, actorId), (e) => e instanceof BadRequestException);
+});
+
 test('servicio: el modo mantenimiento se guarda, se recupera y queda en el registro', async (t) => {
   if (skipIfNoDb(t)) return;
   assert.deepEqual(await service.maintenance(), { message: '', enabled: false });

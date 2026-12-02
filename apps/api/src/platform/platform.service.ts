@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
+  deleteAllUserSessions,
   getPlatformBanner,
   getPlatformMaintenance,
   listAccountMemberships,
@@ -26,9 +27,45 @@ import {
   type UserSummary,
 } from '@goblins/database';
 
+/** Lo que el panel necesita para enviar enlaces de restablecimiento (AuthService lo cumple). */
+export interface PasswordResetSender {
+  sendPasswordResetFor(userId: string, origin: { host: string | undefined }, requestedBy: string): Promise<'sent' | 'unavailable' | 'not_found'>;
+}
+
 /** Gestión de cuentas y estadísticas desde el panel del propietario. */
 export class PlatformService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly resets?: PasswordResetSender,
+  ) {}
+
+  /**
+   * Envía a una cuenta un enlace para restablecer su contraseña y, si se pide, cierra todas sus
+   * sesiones (quien tuviera la contraseña ya no sigue dentro). Queda en el registro.
+   */
+  async sendPasswordReset(
+    id: string,
+    options: { closeSessions: boolean; host: string | undefined },
+    actorUserId: string,
+  ): Promise<{ status: 'sent'; sessionsClosed: number }> {
+    if (!this.resets) throw new BadRequestException('No se pueden enviar enlaces desde aquí');
+    const user = await this.findSummary(id);
+    if (user.status !== 'active') throw new BadRequestException('La cuenta está suspendida: reactívala antes de enviarle el enlace');
+    const status = await this.resets.sendPasswordResetFor(id, { host: options.host }, actorUserId);
+    if (status === 'not_found') throw new NotFoundException('Cuenta no encontrada');
+    if (status === 'unavailable') {
+      throw new BadRequestException('No se pudo enviar el correo: revisa que el envío de correos (Resend) esté configurado');
+    }
+    const sessionsClosed = options.closeSessions ? await deleteAllUserSessions(this.pool, id) : 0;
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'account.password_reset',
+      targetType: 'user',
+      targetId: id,
+      detail: { email: user.email, closeSessions: options.closeSessions, sessionsClosed },
+    });
+    return { status: 'sent', sessionsClosed };
+  }
 
   listUsers(): Promise<UserSummary[]> {
     return listUsers(this.pool);

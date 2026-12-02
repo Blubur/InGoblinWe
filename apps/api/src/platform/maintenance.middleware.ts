@@ -26,10 +26,19 @@ export interface MaintenanceMiddlewareOptions {
 
 /**
  * Lo que sigue abierto con el mantenimiento activo: saber a qué comunidad se va (para enseñar la
- * página de mantenimiento) y entrar, salir y ver la sesión (para que una cuenta propietaria pueda
- * iniciar sesión en la comunidad y comprobarla). El registro y todo lo demás quedan cerrados.
+ * página de mantenimiento), entrar, salir y ver la sesión (para que una cuenta propietaria pueda
+ * iniciar sesión en la comunidad y comprobarla) y recuperar la contraseña. El registro y todo lo
+ * demás quedan cerrados.
  */
-const OPEN_PATHS = new Set(['/api/v1/tenant', '/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/auth/me']);
+const OPEN_PATHS = new Set([
+  '/api/v1/tenant',
+  '/api/v1/auth/login',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/me',
+  // Una cuenta propietaria que no recuerde su contraseña tiene que poder recuperarla.
+  '/api/v1/auth/forgot-password',
+  '/api/v1/auth/reset-password',
+]);
 
 export const DEFAULT_MAINTENANCE_MESSAGE = 'Estamos haciendo tareas de mantenimiento. Vuelve dentro de un rato.';
 

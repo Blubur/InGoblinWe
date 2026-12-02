@@ -3,9 +3,11 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
   Inject,
   Param,
   Patch,
+  Post,
   Put,
   Query,
   Req,
@@ -14,7 +16,7 @@ import {
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { PlatformService } from './platform.service';
-import { auditLogQuery, setBannerSchema, setMaintenanceSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
+import { auditLogQuery, sendPasswordResetSchema, setBannerSchema, setMaintenanceSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
 
 /** Solo el propietario de la plataforma, y solo desde el panel central. */
 function requireOwner(req: AuthRequest): AuthContext {
@@ -48,6 +50,15 @@ export class PlatformController {
     const auth = requireOwner(req);
     const user = await this.platform.promoteToOwner(parse(userIdSchema, id), auth.userId);
     return { user };
+  }
+
+  /** Enviar a una cuenta el enlace para restablecer su contraseña (y, si se pide, cerrar sus sesiones). */
+  @Post('users/:id/password-reset')
+  @HttpCode(200)
+  async sendPasswordReset(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    const { closeSessions } = parse(sendPasswordResetSchema, body);
+    return this.platform.sendPasswordReset(parse(userIdSchema, id), { closeSessions, host: req.effectiveHost ?? req.headers.host }, auth.userId);
   }
 
   @Patch('users/:id')

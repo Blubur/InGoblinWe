@@ -147,6 +147,7 @@ export interface PlatformAuditEntry {
     | 'account.can_create_communities'
     | 'account.status'
     | 'account.promote_owner'
+    | 'account.password_reset'
     | 'platform.banner'
     | 'platform.maintenance';
   targetType: string;

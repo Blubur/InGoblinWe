@@ -55,6 +55,9 @@ export default function LoginPage() {
       <button type="submit" disabled={busy}>
         {busy ? 'Entrando…' : 'Entrar'}
       </button>
+      <p className="small-text">
+        <Link href="/recuperar">¿Has olvidado tu contraseña?</Link>
+      </p>
     </form>
   );
 

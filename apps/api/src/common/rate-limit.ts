@@ -14,6 +14,8 @@ export const LIMITS = {
   registerPerIp: { limit: 10, windowSeconds: 60 * 60 },
   verifyPerIp: { limit: 30, windowSeconds: 60 * 60 },
   resendVerification: { limit: 3, windowSeconds: 60 * 60 },
+  passwordResetPerIp: { limit: 10, windowSeconds: 60 * 60 },
+  passwordResetPerEmail: { limit: 3, windowSeconds: 60 * 60 },
   accountChanges: { limit: 10, windowSeconds: 60 * 60 },
   topics: { limit: 10, windowSeconds: 10 * 60 },
   posts: { limit: 20, windowSeconds: 60 },

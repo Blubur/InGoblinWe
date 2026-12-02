@@ -491,3 +491,91 @@ test('verificación del correo: las cuentas nuevas la necesitan; el enlace vale 
   const plain = await register(foroA, newEmail());
   assert.equal(plain.auth.mustVerifyEmail, false);
 });
+
+// ---------- Restablecer la contraseña ----------
+
+/** El envío de «he olvidado mi contraseña» va aparte: espera a que llegue al buzón de prueba. */
+async function waitForMail(sent: unknown[], count: number): Promise<void> {
+  for (let i = 0; i < 100 && sent.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(sent.length, count, 'el correo debería haber salido');
+}
+
+test('restablecer la contraseña: el enlace llega, vale una vez, cierra las sesiones y la vieja deja de servir', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const sent: { to: string; text: string }[] = [];
+  const mailer = { enabled: true, send: async (message: { to: string; text: string }) => (sent.push(message), true) };
+  const resets = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), { sessionTtlSeconds: 3600, mailer });
+  const email = newEmail();
+  const first = await register(foroA, email);
+  const second = await service.login(platform, { email, password: PASSWORD });
+  await pool.query(`UPDATE users SET email_verified_at = NULL WHERE id = $1`, [first.auth.userId]);
+
+  // Un correo sin cuenta responde igual y no envía nada.
+  assert.equal(await resets.requestPasswordReset('nadie@example.com', { host: 'foro-a.test' }), 'sent');
+  assert.equal(await resets.requestPasswordReset(email, { host: 'foro-a.test', communityName: 'Foro A' }), 'sent');
+  await waitForMail(sent, 1);
+  assert.equal(sent[0]!.to, email);
+  const link = /http:\/\/foro-a\.test\/restablecer\?token=(\S+)/.exec(sent[0]!.text);
+  assert.ok(link, 'el correo lleva el enlace al mismo sitio');
+  const token = decodeURIComponent(link[1]!);
+  const stored = await pool.query(`SELECT token_hash, requested_by FROM password_resets WHERE user_id = $1`, [first.auth.userId]);
+  assert.equal(stored.rows[0].token_hash, hashToken(token), 'solo se guarda el hash');
+  assert.equal(stored.rows[0].requested_by, null);
+
+  const NEW = 'otra-contraseña-segura-2';
+  await rejectsWith(resets.resetPassword('x'.repeat(43), NEW), Error);
+  await resets.resetPassword(token, NEW);
+  await rejectsWith(resets.resetPassword(token, 'una-tercera-contraseña-3'), Error);
+
+  // Todas las sesiones cerradas, la contraseña vieja ya no vale, la nueva sí, y el correo queda confirmado.
+  assert.equal(await resets.resolve(foroA, first.token), null);
+  assert.equal(await resets.resolve(platform, second.token), null);
+  await rejectsWith(service.login(foroA, { email, password: PASSWORD }), UnauthorizedException);
+  await service.login(foroA, { email, password: NEW });
+  const user = await pool.query(`SELECT email_verified_at FROM users WHERE id = $1`, [first.auth.userId]);
+  assert.notEqual(user.rows[0].email_verified_at, null);
+});
+
+test('restablecer la contraseña: un enlace caducado o de otro correo no vale; usar uno anula los demás', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const sent: { to: string; text: string }[] = [];
+  const mailer = { enabled: true, send: async (message: { to: string; text: string }) => (sent.push(message), true) };
+  const resets = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), { sessionTtlSeconds: 3600, mailer });
+  const email = newEmail();
+  const { auth } = await register(foroA, email);
+  const tokenOf = (i: number) => decodeURIComponent(/token=(\S+)/.exec(sent[i]!.text)![1]!);
+
+  // Dos enlaces pedidos: usar el segundo anula el primero.
+  assert.equal(await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId), 'sent');
+  assert.equal(await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId), 'sent');
+  const requested = await pool.query(`SELECT requested_by FROM password_resets WHERE user_id = $1 LIMIT 1`, [auth.userId]);
+  assert.equal(requested.rows[0].requested_by, auth.userId);
+  await resets.resetPassword(tokenOf(1), 'contraseña-nueva-segura-4');
+  await rejectsWith(resets.resetPassword(tokenOf(0), 'contraseña-nueva-segura-5'), Error);
+
+  // Caducado.
+  await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId);
+  await pool.query(`UPDATE password_resets SET expires_at = now() - interval '1 minute' WHERE token_hash = $1`, [hashToken(tokenOf(2))]);
+  await assert.rejects(resets.resetPassword(tokenOf(2), 'contraseña-nueva-segura-6'), /caducado/);
+
+  // La cuenta cambió de correo después de pedirlo.
+  await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId);
+  await pool.query(`UPDATE users SET email = $2 WHERE id = $1`, [auth.userId, newEmail()]);
+  await assert.rejects(resets.resetPassword(tokenOf(3), 'contraseña-nueva-segura-7'), /otro correo/);
+
+  // Cuenta suspendida: ni se envía ni vale lo pendiente.
+  await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId);
+  await pool.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [auth.userId]);
+  assert.equal(await resets.sendPasswordResetFor(auth.userId, { host: 'panel.test' }, auth.userId), 'not_found');
+  await rejectsWith(resets.resetPassword(tokenOf(4), 'contraseña-nueva-segura-8'), Error);
+});
+
+test('restablecer la contraseña: sin correo configurado responde «unavailable» y no guarda nada', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const email = newEmail();
+  const { auth } = await register(foroA, email);
+  assert.equal(await service.requestPasswordReset(email, { host: 'foro-a.test' }), 'unavailable');
+  assert.equal(await service.sendPasswordResetFor(auth.userId, { host: 'foro-a.test' }, auth.userId), 'unavailable');
+  const count = await pool.query(`SELECT count(*)::int AS n FROM password_resets WHERE user_id = $1`, [auth.userId]);
+  assert.equal(count.rows[0].n, 0);
+});

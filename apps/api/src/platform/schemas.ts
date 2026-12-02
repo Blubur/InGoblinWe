@@ -30,3 +30,8 @@ export const setMaintenanceSchema = z.object({
   message: z.string().trim().max(500, 'Como mucho 500 caracteres'),
   enabled: z.boolean({ message: 'enabled debe ser true o false' }),
 });
+
+/** Enviar a una cuenta el enlace para restablecer la contraseña desde el panel. */
+export const sendPasswordResetSchema = z.object({
+  closeSessions: z.boolean({ message: 'closeSessions debe ser true o false' }),
+});

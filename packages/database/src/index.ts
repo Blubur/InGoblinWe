@@ -331,6 +331,8 @@ export type {
 } from './economy';
 export { createEmailVerification, consumeEmailVerification } from './users';
 export type { VerifyEmailResult } from './users';
+export { createPasswordReset, consumePasswordReset, deleteAllUserSessions } from './password-resets';
+export type { PasswordResetResult } from './password-resets';
 export {
   DEFAULT_REPORT_REASONS,
   getModerationSettings,

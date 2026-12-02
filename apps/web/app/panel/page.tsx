@@ -30,6 +30,7 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'account.can_create_communities': 'cambió el permiso de crear comunidades de',
   'account.status': 'cambió el estado de la cuenta',
   'account.promote_owner': 'nombró propietaria a la cuenta',
+  'account.password_reset': 'envió un enlace para restablecer la contraseña de la cuenta',
   'platform.banner': 'cambió el aviso global',
   'platform.maintenance': 'cambió el modo mantenimiento',
 };
@@ -49,6 +50,9 @@ export default function PanelPage() {
   const [accountSearch, setAccountSearch] = useState('');
   const [accountDetail, setAccountDetail] = useState<AccountDetail | undefined>();
   const [accountDetailError, setAccountDetailError] = useState<string | undefined>();
+  const [resetCloseSessions, setResetCloseSessions] = useState(true);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | undefined>();
   const [communityDetail, setCommunityDetail] = useState<{ community: CommunitySummary; overview: CommunityOverviewData } | undefined>();
   const [communityDetailError, setCommunityDetailError] = useState<string | undefined>();
   const [growth, setGrowth] = useState<GrowthWeek[]>([]);
@@ -143,6 +147,30 @@ export default function PanelPage() {
     }
     setAccountDetail(result.data);
     setCommunityDetail(undefined);
+    setResetNotice(undefined);
+  }
+
+  /** Envía a la cuenta abierta en la ficha un enlace para restablecer su contraseña. */
+  async function sendPasswordReset(detail: AccountDetail) {
+    const extra = resetCloseSessions ? ' y se cerrarán todas sus sesiones abiertas' : '';
+    if (!window.confirm(`¿Enviar a ${detail.user.email} un enlace para poner una contraseña nueva${extra}?`)) return;
+    setResetBusy(true);
+    setAccountDetailError(undefined);
+    setResetNotice(undefined);
+    const result = await api<{ status: 'sent'; sessionsClosed: number }>(`/platform/users/${detail.user.id}/password-reset`, {
+      method: 'POST',
+      body: { closeSessions: resetCloseSessions },
+    });
+    setResetBusy(false);
+    if (!result.ok) {
+      setAccountDetailError(result.message);
+      return;
+    }
+    const closed = result.data.sessionsClosed;
+    setResetNotice(
+      `Enlace enviado (vale 1 hora).${resetCloseSessions ? ` ${closed === 1 ? 'Se cerró 1 sesión' : `Se cerraron ${closed} sesiones`}.` : ''}`,
+    );
+    await loadAuditLog();
   }
 
   async function openCommunity(community: CommunitySummary) {
@@ -592,6 +620,26 @@ export default function PanelPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+              <h4>Contraseña</h4>
+              {accountDetail.user.status === 'active' ? (
+                <>
+                  <p className="muted">
+                    Le llega por correo un enlace (vale 1 hora) para poner una contraseña nueva. Hasta que la cambie, la de ahora sigue sirviendo.
+                  </p>
+                  <label>
+                    <input type="checkbox" checked={resetCloseSessions} onChange={(event) => setResetCloseSessions(event.target.checked)} /> Cerrar
+                    también todas sus sesiones abiertas
+                  </label>
+                  <p>
+                    <button type="button" disabled={resetBusy} onClick={() => sendPasswordReset(accountDetail)}>
+                      {resetBusy ? 'Enviando…' : 'Enviar enlace para restablecer la contraseña'}
+                    </button>
+                  </p>
+                  {resetNotice && <p className="success">{resetNotice}</p>}
+                </>
+              ) : (
+                <p className="muted">La cuenta está suspendida: reactívala para poder enviarle el enlace.</p>
               )}
               <button type="button" className="secondary" onClick={() => setAccountDetail(undefined)}>
                 Cerrar

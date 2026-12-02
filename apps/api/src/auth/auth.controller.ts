@@ -17,7 +17,7 @@ import { parse } from '../common/parse';
 import { APP_CONFIG, RATE_LIMITER } from '../infra/tokens';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 import { clientIp } from './tenant-ip';
-import { verifyEmailSchema } from './schemas';
+import { forgotPasswordSchema, resetPasswordSchema, verifyEmailSchema } from './schemas';
 import type { Tenant } from '../tenant/tenant';
 import type { AuthContext, AuthRequest } from './auth';
 import { AuthService, type SessionResult } from './auth.service';
@@ -100,6 +100,28 @@ export class AuthController {
     if (!req.auth) throw new UnauthorizedException('No has iniciado sesión');
     await this.limiter.hit(`verificar:reenvio:${req.auth.userId}`, LIMITS.resendVerification);
     return { status: await this.auth.sendVerification(req.auth.userId, this.origin(req)) };
+  }
+
+  /** «He olvidado mi contraseña»: la respuesta no dice si el correo tiene cuenta. */
+  @Post('forgot-password')
+  @HttpCode(200)
+  async forgotPassword(@Req() req: AuthRequest, @Body() body: unknown) {
+    const { email } = parse(forgotPasswordSchema, body);
+    await this.limiter.hit(`restablecer:ip:${this.ip(req)}`, LIMITS.passwordResetPerIp);
+    await this.limiter.hit(`restablecer:email:${email}`, LIMITS.passwordResetPerEmail);
+    return { status: await this.auth.requestPasswordReset(email, this.origin(req)) };
+  }
+
+  /** Poner la contraseña nueva con el enlace recibido (no hace falta tener la sesión abierta). */
+  @Post('reset-password')
+  @HttpCode(200)
+  async resetPassword(@Req() req: AuthRequest, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    await this.limiter.hit(`restablecer:uso:${this.ip(req)}`, LIMITS.verifyPerIp);
+    const { token, password } = parse(resetPasswordSchema, body);
+    await this.auth.resetPassword(token, password);
+    // Todas las sesiones de la cuenta se han cerrado: también la de este navegador, si la había.
+    res.clearCookie(this.cookieName, sessionCookieOptions(this.production, 0));
+    return { reset: true };
   }
 
   @Get('me')
