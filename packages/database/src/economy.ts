@@ -501,15 +501,18 @@ async function addToInventory(client: PoolClient, communityId: string, userId: s
 
 /** Quita cantidad (dentro de una transacción, ya comprobado que la hay). Devuelve lo que queda. */
 async function removeFromInventory(client: PoolClient, communityId: string, userId: string, itemId: string, quantity: number): Promise<number> {
+  // Si no va a quedar nada, la fila se borra directamente: la tabla no admite cantidades de 0
+  // (CHECK quantity > 0), así que restar primero y borrar después fallaría al quitar las últimas.
+  const removed = await client.query(
+    'DELETE FROM inventory_items WHERE community_id = $1 AND user_id = $2 AND item_id = $3 AND quantity <= $4',
+    [communityId, userId, itemId, quantity],
+  );
+  if ((removed.rowCount ?? 0) > 0) return 0;
   const result = await client.query<{ quantity: number }>(
     `UPDATE inventory_items SET quantity = quantity - $4 WHERE community_id = $1 AND user_id = $2 AND item_id = $3 RETURNING quantity`,
     [communityId, userId, itemId, quantity],
   );
-  const left = result.rows[0]?.quantity ?? 0;
-  if (left <= 0) {
-    await client.query('DELETE FROM inventory_items WHERE community_id = $1 AND user_id = $2 AND item_id = $3', [communityId, userId, itemId]);
-  }
-  return Math.max(left, 0);
+  return result.rows[0]?.quantity ?? 0;
 }
 
 async function logMovement(
