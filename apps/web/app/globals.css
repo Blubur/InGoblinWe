@@ -2042,6 +2042,21 @@ button.usercard-button:active:not(:disabled) {
   font-size: 0.85rem;
 }
 
+/* Dentro de un formulario, «.form label» (cuadrícula) ganaba por especificidad y la casilla, a todo
+   lo ancho como cualquier input, quedaba centrada encima del texto. Casilla y texto, en una línea. */
+.form label.inline-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.inline-check input[type='checkbox'],
+.inline-check input[type='radio'] {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
 .version-list {
   display: grid;
   gap: 4px;
