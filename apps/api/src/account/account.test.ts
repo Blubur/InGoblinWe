@@ -181,11 +181,28 @@ test('perfil público: solo dentro de una comunidad y como miembro; id y paginac
   await controller.profile(member, ID);
   await controller.topics(member, ID, { limit: '10', offset: '20' });
   const viewer = { communityId: COMMUNITY_ID, userId: 'user-member', isAdmin: false };
+  // Antes de profile/topics/posts, el id (o número de miembro) se resuelve a un userId real.
   assert.deepEqual(calls[0]!.args, [viewer, ID]);
-  assert.deepEqual(calls[1]!.args, [viewer, ID, { limit: 10, offset: 20 }]);
+  assert.equal(calls[0]!.method, 'resolveMember');
+  assert.deepEqual(calls[1]!.args, [viewer, []]);
+  assert.equal(calls[1]!.method, 'getProfile');
+  assert.deepEqual(calls[2]!.args, [viewer, ID]);
+  assert.equal(calls[2]!.method, 'resolveMember');
+  assert.deepEqual(calls[3]!.args, [viewer, [], { limit: 10, offset: 20 }]);
+  assert.equal(calls[3]!.method, 'listTopics');
+  // Un id mal formado se rechaza antes de llegar al servicio: ni siquiera se llama a resolveMember.
   await assert.rejects(controller.profile(member, 'no-es-uuid'), (e) => e instanceof BadRequestException);
+  assert.equal(calls.length, 4);
+  // La paginación inválida se valida después de resolver el id, así que esa llamada sí se hace.
   await assert.rejects(controller.posts(member, ID, { limit: '500' }), (e) => e instanceof BadRequestException);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls[4]!.args, [viewer, ID]);
+  assert.equal(calls[4]!.method, 'resolveMember');
+  // Un número de miembro (/u23) también se acepta: se valida y llega tal cual a resolveMember.
+  await controller.profile(member, '23');
+  assert.deepEqual(calls[5]!.args, [viewer, '23']);
+  assert.equal(calls[5]!.method, 'resolveMember');
+  assert.equal(calls.length, 7);
 });
 
 test('directorio: solo miembros de una comunidad; los filtros se validan y llegan como números', async () => {
