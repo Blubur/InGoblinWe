@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Account } from '../lib/api';
 import { Avatar } from './Avatar';
+import { TwoFactorSection } from './TwoFactorSection';
 
 const PASSWORD_MIN = 10;
 
@@ -32,7 +33,7 @@ function useFormState() {
 }
 
 /**
- * Formularios de la cuenta: perfil, email y contraseña. La cuenta es global, así que estos
+ * Formularios de la cuenta: perfil, email, contraseña y verificación en dos pasos. La cuenta es global, así que estos
  * mismos formularios valen en el panel central y en cualquier comunidad.
  */
 export function AccountForms() {
@@ -62,6 +63,7 @@ export function AccountForms() {
       <ProfileForm account={account} onSaved={setAccount} />
       <EmailForm account={account} onSaved={setAccount} />
       <PasswordForm />
+      <TwoFactorSection />
     </>
   );
 }

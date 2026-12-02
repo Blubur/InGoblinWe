@@ -62,6 +62,20 @@ export const changeEmailSchema = z.object({
     .pipe(z.email({ message: 'El email no es válido' })),
 });
 
+/** Verificación en dos pasos: empezar a configurarla pide la contraseña. */
+export const twoFactorSetupSchema = z.object({ currentPassword });
+
+/** Confirmarla, con el primer código de la app. */
+export const twoFactorEnableSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'El código son 6 cifras'),
+});
+
+/** Quitarla: la contraseña y un código (de la app o de recuperación). */
+export const twoFactorDisableSchema = z.object({
+  currentPassword,
+  code: z.string().trim().min(1, 'Escribe un código de la app o de recuperación').max(20),
+});
+
 export const snippetSchema = z.object({
   name: z.string().trim().min(1, 'El nombre es obligatorio').max(100, 'Máximo 100 caracteres'),
   body: z.string().trim().min(1, 'El código está vacío').max(100_000, 'Máximo 100.000 caracteres'),

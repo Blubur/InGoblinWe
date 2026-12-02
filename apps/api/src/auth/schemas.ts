@@ -15,12 +15,16 @@ export const registerSchema = z.object({
     .string()
     .min(PASSWORD_MIN_LENGTH, `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`)
     .max(PASSWORD_MAX_LENGTH, `La contraseña admite como máximo ${PASSWORD_MAX_LENGTH} caracteres`),
+  /** Código de la verificación en dos pasos, si una cuenta que ya existe se une a la comunidad. */
+  code: z.string().trim().max(20).optional(),
 });
 
 // En el login no se aplica la política de longitud: solo se comprueba la contraseña.
 export const loginSchema = z.object({
   email,
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  /** Código de la verificación en dos pasos (de la app o de recuperación), si la cuenta la tiene. */
+  code: z.string().trim().max(20).optional(),
 });
 
 export const verifyEmailSchema = z.object({

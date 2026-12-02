@@ -4658,3 +4658,29 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Verificación en dos pasos (Mi cuenta) ---------- */
+
+.two-factor-secret code {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--moss) 8%, #ffffff);
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px 14px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recovery-codes code {
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+}

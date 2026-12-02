@@ -6,7 +6,8 @@ import { useState, type FormEvent } from 'react';
 import { PublicTemplates, TemplatePage } from '../../components/CommunityCustomization';
 import { useCommunityName } from '../../components/useCommunityName';
 import { useRedirectIfSignedIn } from '../../components/useRedirectIfSignedIn';
-import { api, setCsrfToken, type Me } from '../../lib/api';
+import { TwoFactorField } from '../../components/TwoFactorField';
+import { api, setCsrfToken, TWO_FACTOR_CODES, type Me } from '../../lib/api';
 
 /** Los datos de estas páginas son los generales (comunidad, enlaces, variables propias). */
 const NO_DATA: Record<string, unknown> = {};
@@ -19,15 +20,21 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // La cuenta tiene la verificación en dos pasos: se pide también el código.
+  const [needCode, setNeedCode] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const password = String(new FormData(event.currentTarget).get('password') ?? '');
+    const data = new FormData(event.currentTarget);
+    const password = String(data.get('password') ?? '');
+    const code = needCode ? String(data.get('code') ?? '').trim() : undefined;
     setBusy(true);
     setError(undefined);
-    const result = await api<Me>('/auth/register', { method: 'POST', body: { email, displayName, password } });
+    const result = await api<Me>('/auth/register', { method: 'POST', body: { email, displayName, password, ...(code ? { code } : {}) } });
     if (!result.ok) {
-      setError(result.message);
+      if (result.code && TWO_FACTOR_CODES.includes(result.code)) setNeedCode(true);
+      // La primera vez basta con que aparezca el campo; si el código no vale, sí se explica.
+      setError(result.code === 'two_factor_required' ? undefined : result.message);
       setBusy(false);
       return;
     }
@@ -57,6 +64,7 @@ export default function RegisterPage() {
           // Sin value: así lo escrito nunca pasa al HTML (un CSS con [value$="a"] podría leerlo).
         />
       </label>
+      {needCode && <TwoFactorField />}
       {error && <p className="error">{error}</p>}
       <button type="submit" disabled={busy}>
         {busy ? 'Creando cuenta…' : 'Crear cuenta'}

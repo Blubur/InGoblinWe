@@ -2,7 +2,7 @@ import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { createTempDatabase, type Pool, type TempDatabase } from '@goblins/database';
+import { createTempDatabase, enableTwoFactor, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import type { Tenant } from '../tenant/tenant';
 import { PlatformController } from './platform.controller';
@@ -335,6 +335,33 @@ test('servicio: enviar el enlace de restablecimiento cierra las sesiones si se p
   );
   // Sin el emisor de enlaces (como en el resto de estas pruebas), no se puede.
   await assert.rejects(service.sendPasswordReset(id, { closeSessions: false, host: 'panel.test' }, actorId), (e) => e instanceof BadRequestException);
+});
+
+test('servicio: quitar la verificación en dos pasos de otra cuenta (no la propia), con registro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const r = await pool.query(`INSERT INTO users (email, display_name, password_hash) VALUES ('sin-movil@example.com', 'Sin móvil', 'x') RETURNING id`);
+  const id = r.rows[0].id as string;
+  assert.equal((await service.accountDetail(id)).twoFactorEnabled, false);
+  await assert.rejects(service.resetTwoFactor(id, actorId), (e) => e instanceof BadRequestException, 'sin activar no hay nada que quitar');
+  await startTwoFactorSetup(pool, id, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  await enableTwoFactor(pool, id, { step: 1, recoveryCodeHashes: ['h'] });
+  assert.equal((await service.accountDetail(id)).twoFactorEnabled, true);
+  await assert.rejects(service.resetTwoFactor(actorId, actorId), (e) => e instanceof BadRequestException, 'la propia, desde Mi cuenta');
+  await service.resetTwoFactor(id, actorId);
+  assert.equal((await service.accountDetail(id)).twoFactorEnabled, false);
+  assert.ok((await service.auditLog()).some((e) => e.action === 'account.two_factor_reset' && e.targetId === id));
+});
+
+test('controlador: quitar la verificación en dos pasos es solo del propietario', async () => {
+  const recorded: unknown[][] = [];
+  const controller = new PlatformController({ resetTwoFactor: async (...args: unknown[]) => void recorded.push(args) } as unknown as PlatformService);
+  await assert.rejects(controller.resetTwoFactor(requestOf(platform), USER_ID), (e) => e instanceof UnauthorizedException);
+  await assert.rejects(controller.resetTwoFactor(requestOf(platform, userAuth), USER_ID), (e) => e instanceof ForbiddenException);
+  await assert.rejects(controller.resetTwoFactor(requestOf(inCommunity, ownerAuth), USER_ID), (e) => e instanceof ForbiddenException);
+  await assert.rejects(controller.resetTwoFactor(requestOf(platform, ownerAuth), 'no-es-uuid'), (e) => e instanceof BadRequestException);
+  assert.equal(recorded.length, 0);
+  await controller.resetTwoFactor(requestOf(platform, ownerAuth), USER_ID);
+  assert.deepEqual(recorded, [[USER_ID, 'u1']]);
 });
 
 test('servicio: el modo mantenimiento se guarda, se recupera y queda en el registro', async (t) => {

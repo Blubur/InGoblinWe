@@ -25,7 +25,17 @@ import { APP_CONFIG, RATE_LIMITER } from '../infra/tokens';
 import { LIMITS, RateLimiter } from '../common/rate-limit';
 import { AuthService } from '../auth/auth.service';
 import { AccountService } from './account.service';
-import { changeEmailSchema, changePasswordSchema, directorySchema, snippetSchema, updateProfileSchema, updateSnippetSchema } from './schemas';
+import {
+  changeEmailSchema,
+  changePasswordSchema,
+  directorySchema,
+  snippetSchema,
+  twoFactorDisableSchema,
+  twoFactorEnableSchema,
+  twoFactorSetupSchema,
+  updateProfileSchema,
+  updateSnippetSchema,
+} from './schemas';
 
 /** Cualquier sesión válida, en el panel central o en una comunidad. */
 function requireSession(req: AuthRequest): AuthContext {
@@ -85,6 +95,40 @@ export class AccountController {
       });
     }
     return { account };
+  }
+
+  // Verificación en dos pasos (TOTP): de la cuenta, así que vale en todas partes.
+
+  @Get('two-factor')
+  async twoFactor(@Req() req: AuthRequest) {
+    return this.account.twoFactorStatus(requireSession(req).userId);
+  }
+
+  @Post('two-factor/setup')
+  @HttpCode(200)
+  async twoFactorSetup(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireSession(req);
+    const { currentPassword } = parse(twoFactorSetupSchema, body);
+    await this.limiter.hit(`cuenta:${auth.userId}`, LIMITS.accountChanges);
+    return this.account.startTwoFactor(auth.userId, currentPassword);
+  }
+
+  @Post('two-factor/enable')
+  @HttpCode(200)
+  async twoFactorEnable(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireSession(req);
+    const { code } = parse(twoFactorEnableSchema, body);
+    await this.limiter.hit(`cuenta:2fa:${auth.userId}`, LIMITS.loginPerEmail);
+    return this.account.enableTwoFactor(auth.userId, code);
+  }
+
+  @Post('two-factor/disable')
+  @HttpCode(204)
+  async twoFactorDisable(@Req() req: AuthRequest, @Body() body: unknown): Promise<void> {
+    const auth = requireSession(req);
+    const { currentPassword, code } = parse(twoFactorDisableSchema, body);
+    await this.limiter.hit(`cuenta:${auth.userId}`, LIMITS.accountChanges);
+    await this.account.disableTwoFactor(auth.userId, currentPassword, code);
   }
 
   // Biblioteca personal de códigos: la misma en todas las comunidades.

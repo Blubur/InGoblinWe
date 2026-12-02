@@ -60,6 +60,7 @@ export type PlatformAuditAction =
   | 'account.status'
   | 'account.promote_owner'
   | 'account.password_reset'
+  | 'account.two_factor_reset'
   | 'platform.banner'
   | 'platform.maintenance';
 

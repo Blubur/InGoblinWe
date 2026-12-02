@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import type { NextFunction, Response } from 'express';
 import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { createTempDatabase, setCanCreateCommunities, type Pool, type TempDatabase } from '@goblins/database';
+import { createTempDatabase, enableTwoFactor, setCanCreateCommunities, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
 import type { Tenant } from '../tenant/tenant';
 import type { AuthRequest } from './auth';
 import { createAuthMiddleware } from './auth.middleware';
 import { AuthService } from './auth.service';
 import { PasswordHasher } from './password';
 import { hashToken } from './tokens';
+import { generateTotpSecret, hashRecoveryCode, totpCode, totpStep } from './totp';
+import { TWO_FACTOR_INVALID, TWO_FACTOR_REQUIRED } from './two-factor';
 
 loadRootEnv();
 
@@ -578,4 +580,42 @@ test('restablecer la contraseña: sin correo configurado responde «unavailable�
   assert.equal(await service.sendPasswordResetFor(auth.userId, { host: 'foro-a.test' }, auth.userId), 'unavailable');
   const count = await pool.query(`SELECT count(*)::int AS n FROM password_resets WHERE user_id = $1`, [auth.userId]);
   assert.equal(count.rows[0].n, 0);
+});
+
+// ---------- Verificación en dos pasos ----------
+
+/** El código (code) que la API devuelve en el 401 para que la web pida el código. */
+function twoFactorCode(error: unknown): string | undefined {
+  const response = (error as { getResponse?: () => unknown }).getResponse?.();
+  return typeof response === 'object' && response !== null ? (response as { code?: string }).code : undefined;
+}
+
+test('dos pasos: entrar pide el código; uno no vale dos veces; los de recuperación se gastan', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const email = newEmail();
+  const { auth } = await register(foroA, email);
+  const secret = generateTotpSecret();
+  assert.ok(await startTwoFactorSetup(pool, auth.userId, secret));
+  // A medio configurar todavía no se pide nada.
+  await service.login(foroA, { email, password: PASSWORD });
+  const recovery = ['abcd-efgh', 'ijkl-mnop'];
+  assert.ok(await enableTwoFactor(pool, auth.userId, { step: 0, recoveryCodeHashes: recovery.map(hashRecoveryCode) }));
+
+  // Sin código: 401 con code para que la web lo pida. La contraseña mal sigue dando el error de siempre.
+  await assert.rejects(service.login(foroA, { email, password: PASSWORD }), (e) => e instanceof UnauthorizedException && twoFactorCode(e) === TWO_FACTOR_REQUIRED);
+  await assert.rejects(service.login(foroA, { email, password: 'otra-cosa-123', code: '000000' }), (e) => e instanceof UnauthorizedException && twoFactorCode(e) === undefined);
+  await assert.rejects(service.login(foroA, { email, password: PASSWORD, code: '000000' }), (e) => twoFactorCode(e) === TWO_FACTOR_INVALID);
+
+  const code = totpCode(secret, totpStep(Date.now()));
+  await service.login(foroA, { email, password: PASSWORD, code });
+  await assert.rejects(service.login(platform, { email, password: PASSWORD, code }), (e) => twoFactorCode(e) === TWO_FACTOR_INVALID, 'el mismo código no vale otra vez');
+
+  // Código de recuperación (da igual cómo se escriba), una sola vez.
+  await service.login(platform, { email, password: PASSWORD, code: 'ABCD EFGH' });
+  await assert.rejects(service.login(platform, { email, password: PASSWORD, code: 'abcd-efgh' }), (e) => twoFactorCode(e) === TWO_FACTOR_INVALID);
+
+  // Unirse a otra comunidad con la cuenta existente también pide el código.
+  await assert.rejects(service.register(foroB, { email, displayName: 'X', password: PASSWORD }), (e) => twoFactorCode(e) === TWO_FACTOR_REQUIRED);
+  const joined = await service.register(foroB, { email, displayName: 'X', password: PASSWORD, code: 'ijkl-mnop' });
+  assert.equal(joined.auth.role, 'member');
 });

@@ -22,6 +22,7 @@ import type { AuthContext, AuthRole } from './auth';
 import type { PasswordHasher } from './password';
 import type { LoginInput, RegisterInput } from './schemas';
 import { deriveCsrfToken, generateSessionToken, hashToken } from './tokens';
+import { checkSecondFactor, requireSecondFactor } from './two-factor';
 import { escapeMailHtml, type Mailer } from '../mail/mailer';
 
 export interface AuthServiceOptions {
@@ -93,6 +94,8 @@ export class AuthService {
       const matches =
         existing.status === 'active' && (await this.hasher.verify(existing.passwordHash, input.password));
       if (!matches) throw unavailable;
+      // Con la verificación en dos pasos, unirse a otra comunidad también pide el código.
+      requireSecondFactor(await checkSecondFactor(this.pool, existing.id, input.code));
       user = existing;
       if (communityId === null) {
         throw new ConflictException('Ya tienes una cuenta: inicia sesión');
@@ -132,6 +135,7 @@ export class AuthService {
     }
     const passwordOk = await this.hasher.verify(user.passwordHash, input.password);
     if (!passwordOk || user.status !== 'active') throw new UnauthorizedException(INVALID_CREDENTIALS);
+    requireSecondFactor(await checkSecondFactor(this.pool, user.id, input.code));
 
     if (tenant.kind === 'platform') {
       return this.openSession(user, null, platformRole(user));

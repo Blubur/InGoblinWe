@@ -31,6 +31,7 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'account.status': 'cambió el estado de la cuenta',
   'account.promote_owner': 'nombró propietaria a la cuenta',
   'account.password_reset': 'envió un enlace para restablecer la contraseña de la cuenta',
+  'account.two_factor_reset': 'quitó la verificación en dos pasos de la cuenta',
   'platform.banner': 'cambió el aviso global',
   'platform.maintenance': 'cambió el modo mantenimiento',
 };
@@ -148,6 +149,19 @@ export default function PanelPage() {
     setAccountDetail(result.data);
     setCommunityDetail(undefined);
     setResetNotice(undefined);
+  }
+
+  /** Quita la verificación en dos pasos de la cuenta abierta en la ficha (si ha perdido el móvil). */
+  async function resetTwoFactor(detail: AccountDetail) {
+    if (!window.confirm(`¿Quitar la verificación en dos pasos de ${detail.user.email}? Podrá entrar solo con la contraseña hasta que la vuelva a activar.`)) return;
+    setAccountDetailError(undefined);
+    const result = await api(`/platform/users/${detail.user.id}/two-factor`, { method: 'DELETE' });
+    if (!result.ok) {
+      setAccountDetailError(result.message);
+      return;
+    }
+    setAccountDetail({ ...detail, twoFactorEnabled: false });
+    await loadAuditLog();
   }
 
   /** Envía a la cuenta abierta en la ficha un enlace para restablecer su contraseña. */
@@ -620,6 +634,19 @@ export default function PanelPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+              <h4>Verificación en dos pasos</h4>
+              {accountDetail.twoFactorEnabled ? (
+                <p>
+                  <span className="badge active">Activada</span>{' '}
+                  {accountDetail.user.id !== me?.id && (
+                    <button type="button" className="secondary" onClick={() => resetTwoFactor(accountDetail)}>
+                      Quitarla (si ha perdido el móvil)
+                    </button>
+                  )}
+                </p>
+              ) : (
+                <p className="muted">Sin activar.</p>
               )}
               <h4>Contraseña</h4>
               {accountDetail.user.status === 'active' ? (

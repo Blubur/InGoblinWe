@@ -333,6 +333,8 @@ export { createEmailVerification, consumeEmailVerification } from './users';
 export type { VerifyEmailResult } from './users';
 export { createPasswordReset, consumePasswordReset, deleteAllUserSessions } from './password-resets';
 export type { PasswordResetResult } from './password-resets';
+export { getTwoFactor, startTwoFactorSetup, enableTwoFactor, disableTwoFactor, claimTotpStep, useRecoveryCode } from './two-factor';
+export type { TwoFactorState } from './two-factor';
 export {
   DEFAULT_REPORT_REASONS,
   getModerationSettings,

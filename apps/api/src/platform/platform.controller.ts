@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -59,6 +60,14 @@ export class PlatformController {
     const auth = requireOwner(req);
     const { closeSessions } = parse(sendPasswordResetSchema, body);
     return this.platform.sendPasswordReset(parse(userIdSchema, id), { closeSessions, host: req.effectiveHost ?? req.headers.host }, auth.userId);
+  }
+
+  /** Quitar la verificación en dos pasos de otra cuenta (si ha perdido el móvil). */
+  @Delete('users/:id/two-factor')
+  @HttpCode(204)
+  async resetTwoFactor(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    const auth = requireOwner(req);
+    await this.platform.resetTwoFactor(parse(userIdSchema, id), auth.userId);
   }
 
   @Patch('users/:id')

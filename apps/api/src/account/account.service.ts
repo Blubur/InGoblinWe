@@ -4,6 +4,8 @@ import {
   changePasswordHash,
   countContentByAuthor,
   deleteOtherSessions,
+  disableTwoFactor,
+  enableTwoFactor,
   findAccount,
   findActiveUserById,
   findMemberProfile,
@@ -15,7 +17,9 @@ import {
   listMemberDirectory,
   listDirectoryFieldValues,
   listDirectoryGroups,
+  getTwoFactor,
   loadResolver,
+  startTwoFactorSetup,
   updateProfile,
   createSnippet,
   deleteSnippet,
@@ -32,6 +36,8 @@ import {
   type UserTopic,
 } from '@goblins/database';
 import type { PasswordHasher } from '../auth/password';
+import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchTotp, otpauthUri } from '../auth/totp';
+import { checkSecondFactor } from '../auth/two-factor';
 import { ranksFor } from '../economy/ranks';
 import type { Viewer } from '../forum/viewer';
 import type { ChangeEmailInput, ChangePasswordInput, DirectoryQuery, UpdateProfileInput } from './schemas';
@@ -102,6 +108,56 @@ export class AccountService {
     if (!(await this.hasher.verify(user.passwordHash, password))) {
       throw new ForbiddenException('La contraseña actual no es correcta');
     }
+  }
+
+  // ---------- Verificación en dos pasos ----------
+
+  async twoFactorStatus(userId: string): Promise<{ enabled: boolean; recoveryCodesLeft: number }> {
+    const state = await getTwoFactor(this.pool, userId);
+    if (!state) throw new NotFoundException('La cuenta no existe');
+    return { enabled: state.enabledAt !== null, recoveryCodesLeft: state.enabledAt ? state.recoveryCodesLeft : 0 };
+  }
+
+  /**
+   * Empieza a configurarla (pide la contraseña): genera una clave nueva, aún sin activar, y devuelve
+   * la clave y el enlace otpauth:// para la app. Hasta confirmar un código, nada cambia al entrar.
+   */
+  async startTwoFactor(userId: string, currentPassword: string): Promise<{ secret: string; uri: string }> {
+    await this.requirePassword(userId, currentPassword);
+    const account = await findAccount(this.pool, userId);
+    if (!account) throw new NotFoundException('La cuenta no existe');
+    const secret = generateTotpSecret();
+    if (!(await startTwoFactorSetup(this.pool, userId, secret))) {
+      throw new ConflictException('La verificación en dos pasos ya está activada');
+    }
+    return { secret, uri: otpauthUri(secret, account.email) };
+  }
+
+  /** La activa con el primer código de la app; devuelve los códigos de recuperación (solo esta vez). */
+  async enableTwoFactor(userId: string, code: string, nowMs = Date.now()): Promise<{ recoveryCodes: string[] }> {
+    const state = await getTwoFactor(this.pool, userId);
+    if (!state) throw new NotFoundException('La cuenta no existe');
+    if (state.enabledAt) throw new ConflictException('La verificación en dos pasos ya está activada');
+    if (!state.secret) throw new BadRequestException('Empieza por «Configurar»: todavía no hay ninguna clave');
+    const step = matchTotp(state.secret, code, nowMs);
+    if (step === null) throw new BadRequestException('El código no es correcto: comprueba que la hora del móvil está bien y prueba con el siguiente');
+    const recoveryCodes = generateRecoveryCodes();
+    const ok = await enableTwoFactor(this.pool, userId, { step, recoveryCodeHashes: recoveryCodes.map(hashRecoveryCode) });
+    if (!ok) throw new ConflictException('No se pudo activar: vuelve a empezar la configuración');
+    return { recoveryCodes };
+  }
+
+  /** La quita: pide la contraseña y un código válido (de la app o de recuperación). */
+  async disableTwoFactor(userId: string, currentPassword: string, code: string): Promise<void> {
+    await this.requirePassword(userId, currentPassword);
+    const state = await getTwoFactor(this.pool, userId);
+    if (!state?.secret) throw new BadRequestException('La verificación en dos pasos no está activada');
+    // A medio configurar (sin confirmar) se puede cancelar sin código.
+    if (state.enabledAt) {
+      const result = await checkSecondFactor(this.pool, userId, code);
+      if (result !== 'ok') throw new ForbiddenException('El código no es correcto o ya se usó');
+    }
+    await disableTwoFactor(this.pool, userId);
   }
 
   /**

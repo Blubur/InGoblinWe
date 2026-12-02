@@ -13,6 +13,7 @@ import { addMembership, createCommunity, createTempDatabase, type TempDatabase }
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { AuthService } from '../auth/auth.service';
 import { PasswordHasher } from '../auth/password';
+import { totpCode, totpStep } from '../auth/totp';
 import { AccessController } from '../forum/access.controller';
 import { AccessService } from '../forum/access.service';
 import { ForumController } from '../forum/forum.controller';
@@ -486,4 +487,30 @@ test('perfil público: un foro secreto esconde también los temas públicos que 
   assert.deepEqual(await stats('admin'), { topics: 1, posts: 1 });
   assert.deepEqual(((await s.users.topics(s.as('other'), s.memberId, {})) as { topics: unknown[] }).topics, []);
   assert.deepEqual(((await s.users.posts(s.as('other'), s.memberId, {})) as { posts: unknown[] }).posts, []);
+});
+
+test('dos pasos desde Mi cuenta: configurar con la contraseña, activar con un código, quitar con contraseña y código', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const s = await site();
+  const me = s.as('member');
+  assert.deepEqual(await s.account.twoFactor(me), { enabled: false, recoveryCodesLeft: 0 });
+  await assert.rejects(s.account.twoFactorSetup(me, { currentPassword: 'no-es-la-buena' }), FORBIDDEN);
+
+  const { secret, uri } = (await s.account.twoFactorSetup(me, { currentPassword: PASSWORD })) as { secret: string; uri: string };
+  assert.match(secret, /^[A-Z2-7]{32}$/);
+  assert.ok(uri.startsWith('otpauth://totp/'));
+  await assert.rejects(s.account.twoFactorEnable(me, { code: '12345' }), (e) => e instanceof BadRequestException);
+  await assert.rejects(s.account.twoFactorEnable(me, { code: '000000' }), (e) => e instanceof BadRequestException);
+
+  const first = totpCode(secret, totpStep(Date.now()));
+  const { recoveryCodes } = (await s.account.twoFactorEnable(me, { code: first })) as { recoveryCodes: string[] };
+  assert.equal(recoveryCodes.length, 10);
+  assert.deepEqual(await s.account.twoFactor(me), { enabled: true, recoveryCodesLeft: 10 });
+  // Ya activa: ni otra configuración ni otra activación.
+  await assert.rejects(s.account.twoFactorSetup(me, { currentPassword: PASSWORD }), (e) => e instanceof ConflictException);
+
+  // Quitarla: el primer código ya se usó al activarla; con uno de recuperación sí.
+  await assert.rejects(s.account.twoFactorDisable(me, { currentPassword: PASSWORD, code: first }), FORBIDDEN);
+  await s.account.twoFactorDisable(me, { currentPassword: PASSWORD, code: recoveryCodes[0]! });
+  assert.deepEqual(await s.account.twoFactor(me), { enabled: false, recoveryCodesLeft: 0 });
 });

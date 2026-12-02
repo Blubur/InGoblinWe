@@ -1,6 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   deleteAllUserSessions,
+  disableTwoFactor,
+  getTwoFactor,
   getPlatformBanner,
   getPlatformMaintenance,
   listAccountMemberships,
@@ -118,10 +120,28 @@ export class PlatformService {
   }
 
   /** Ficha de una cuenta: sus datos de siempre más las comunidades de las que es miembro. */
-  async accountDetail(id: string): Promise<{ user: UserSummary; memberships: AccountMembership[] }> {
+  async accountDetail(id: string): Promise<{ user: UserSummary; memberships: AccountMembership[]; twoFactorEnabled: boolean }> {
     const user = await this.findSummary(id);
     const memberships = await listAccountMemberships(this.pool, id);
-    return { user, memberships };
+    const twoFactor = await getTwoFactor(this.pool, id);
+    return { user, memberships, twoFactorEnabled: Boolean(twoFactor?.enabledAt) };
+  }
+
+  /**
+   * Quita la verificación en dos pasos de una cuenta que ha perdido el móvil y los códigos de
+   * recuperación. La propia no: esa se quita desde Mi cuenta (con un código). Queda en el registro.
+   */
+  async resetTwoFactor(id: string, actorUserId: string): Promise<void> {
+    if (id === actorUserId) throw new BadRequestException('La tuya quítala desde Mi cuenta');
+    const user = await this.findSummary(id);
+    if (!(await disableTwoFactor(this.pool, id))) throw new BadRequestException('Esa cuenta no tiene la verificación en dos pasos');
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'account.two_factor_reset',
+      targetType: 'user',
+      targetId: id,
+      detail: { email: user.email },
+    });
   }
 
   /**

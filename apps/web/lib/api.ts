@@ -1,7 +1,11 @@
 // Cliente mínimo para hablar con la API a través del proxy de la web (mismo origen).
 // El token CSRF se obtiene de /auth/me o del login y se envía en cada petición que modifica datos.
 
-export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; message: string };
+/** code: identificador del error cuando la API lo da (por ejemplo, two_factor_required). */
+export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; message: string; code?: string };
+
+/** Errores de la API que piden el código de la verificación en dos pasos. */
+export const TWO_FACTOR_CODES = ['two_factor_required', 'two_factor_invalid'];
 
 export interface Me {
   user: {
@@ -148,6 +152,7 @@ export interface PlatformAuditEntry {
     | 'account.status'
     | 'account.promote_owner'
     | 'account.password_reset'
+    | 'account.two_factor_reset'
     | 'platform.banner'
     | 'platform.maintenance';
   targetType: string;
@@ -169,6 +174,8 @@ export interface AccountMembership {
 export interface AccountDetail {
   user: AccountSummary;
   memberships: AccountMembership[];
+  /** Si tiene activada la verificación en dos pasos. */
+  twoFactorEnabled?: boolean;
 }
 
 /** GET /communities/:id/overview */
@@ -1031,7 +1038,8 @@ export async function api<T = unknown>(
     if (response.status === 403 && message === CSRF_REJECTED && method !== 'GET' && !retried && (await renewCsrfToken())) {
       return api<T>(path, options, true);
     }
-    return { ok: false, status: response.status, message };
+    const code = body && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string' ? (body as { code: string }).code : undefined;
+    return { ok: false, status: response.status, message, ...(code ? { code } : {}) };
   }
   return { ok: true, status: response.status, data: body as T };
 }
