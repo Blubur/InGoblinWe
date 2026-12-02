@@ -740,7 +740,7 @@ export default function PanelPage() {
               />{' '}
               Activar el modo mantenimiento
             </label>
-            <button type="submit" disabled={maintenanceBusy}>
+            <button style ="margin-left: 25px;" type="submit" disabled={maintenanceBusy}>
               {maintenanceBusy ? 'Guardando…' : 'Guardar'}
             </button>
             <p className="muted small-text">El cambio tarda unos segundos en llegar a todas las comunidades.</p>
