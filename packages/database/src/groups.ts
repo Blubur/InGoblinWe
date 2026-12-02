@@ -27,6 +27,19 @@ const GROUP_COLUMNS = `g.id, g.community_id AS "communityId", g.name, g.descript
   (SELECT count(*)::int FROM memberships ms
     WHERE ms.community_id = g.community_id AND goblins_in_group(g.community_id, g.id, ms.user_id)) AS "memberCount"`;
 
+/**
+ * Lee un grupo con su recuento de miembros. Va en una consulta aparte, nunca en el mismo
+ * `WITH … RETURNING` que lo crea o lo cambia: dentro de esa consulta, goblins_in_group todavía
+ * ve el grupo como era antes (las condiciones automáticas viejas) y el recuento saldría mal.
+ */
+async function selectGroup(db: Queryable, communityId: string, groupId: string): Promise<Group | null> {
+  const result = await db.query<Group>(`SELECT ${GROUP_COLUMNS} FROM groups g WHERE g.community_id = $1 AND g.id = $2`, [
+    communityId,
+    groupId,
+  ]);
+  return result.rows[0] ?? null;
+}
+
 export type CreateGroupResult = { ok: true; group: Group } | { ok: false; reason: 'name_taken' };
 
 export async function createGroup(
@@ -35,13 +48,11 @@ export async function createGroup(
   input: { name: string; description?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
 ): Promise<CreateGroupResult> {
   try {
-    const result = await db.query<Group>(
-      `WITH inserted AS (
-         INSERT INTO groups (community_id, name, description, auto_min_posts, auto_min_days) VALUES ($1, $2, $3, $4, $5) RETURNING *
-       ) SELECT ${GROUP_COLUMNS} FROM inserted g`,
+    const inserted = await db.query<{ id: string }>(
+      `INSERT INTO groups (community_id, name, description, auto_min_posts, auto_min_days) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [communityId, input.name, input.description ?? '', input.autoMinPosts ?? null, input.autoMinDays ?? null],
     );
-    return { ok: true, group: result.rows[0]! };
+    return { ok: true, group: (await selectGroup(db, communityId, inserted.rows[0]!.id))! };
   } catch (error) {
     if (pgCode(error) === UNIQUE_VIOLATION) return { ok: false, reason: 'name_taken' };
     throw error;
@@ -66,13 +77,11 @@ export async function updateGroup(
 ): Promise<UpdateGroupResult> {
   try {
     // En las condiciones automáticas, undefined deja el valor y null lo quita.
-    const result = await db.query<Group>(
-      `WITH updated AS (
-         UPDATE groups SET name = COALESCE($3, name), description = COALESCE($4, description),
-                auto_min_posts = CASE WHEN $5::boolean THEN $6::integer ELSE auto_min_posts END,
-                auto_min_days = CASE WHEN $7::boolean THEN $8::integer ELSE auto_min_days END
-          WHERE community_id = $1 AND id = $2 RETURNING *
-       ) SELECT ${GROUP_COLUMNS} FROM updated g`,
+    const result = await db.query(
+      `UPDATE groups SET name = COALESCE($3, name), description = COALESCE($4, description),
+              auto_min_posts = CASE WHEN $5::boolean THEN $6::integer ELSE auto_min_posts END,
+              auto_min_days = CASE WHEN $7::boolean THEN $8::integer ELSE auto_min_days END
+        WHERE community_id = $1 AND id = $2`,
       [
         communityId,
         groupId,
@@ -84,7 +93,7 @@ export async function updateGroup(
         changes.autoMinDays ?? null,
       ],
     );
-    const group = result.rows[0];
+    const group = (result.rowCount ?? 0) > 0 ? await selectGroup(db, communityId, groupId) : null;
     return group ? { ok: true, group } : { ok: false, reason: 'not_found' };
   } catch (error) {
     if (pgCode(error) === UNIQUE_VIOLATION) return { ok: false, reason: 'name_taken' };
