@@ -134,6 +134,19 @@ export async function setCanCreateCommunities(db: Queryable, id: string, enabled
   return (result.rowCount ?? 0) > 0;
 }
 
+/**
+ * Suspende o reactiva una cuenta global desde el panel central. Nunca toca una cuenta
+ * propietaria (eso no es cosa de este interruptor); el llamador comprueba eso antes.
+ * Devuelve false si la cuenta no existe o es propietaria.
+ */
+export async function setUserStatus(db: Queryable, id: string, status: UserStatus): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE users SET status = $2, updated_at = now() WHERE id = $1 AND is_platform_owner = false`,
+    [id, status],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 // ---------- Verificación del correo ----------
 
 /** Guarda un enlace de verificación (solo su hash) para el correo actual de la cuenta. */

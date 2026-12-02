@@ -123,6 +123,29 @@ export interface AccountSummary {
   adminOf: number;
 }
 
+/** GET /platform/stats: escritorio del panel central. */
+export interface PlatformStats {
+  communitiesTotal: number;
+  communitiesActive: number;
+  communitiesSuspended: number;
+  accountsTotal: number;
+  accountsDisabled: number;
+  membershipsTotal: number;
+  topicsTotal: number;
+  postsTotal: number;
+}
+
+/** GET /platform/audit-log: una línea del registro del propietario. */
+export interface PlatformAuditEntry {
+  id: string;
+  actorEmail: string | null;
+  action: 'community.create' | 'community.status' | 'account.can_create_communities' | 'account.status';
+  targetType: string;
+  targetId: string | null;
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface CreatedCommunity {
   id: string;
   slug: string;

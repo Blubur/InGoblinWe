@@ -11,7 +11,17 @@ import {
   type CommunitySummary,
   type CreatedCommunity,
   type Me,
+  type PlatformAuditEntry,
+  type PlatformStats,
 } from '../../lib/api';
+
+/** Para dejarlo en palabras en el registro, sin que cada fila necesite su propia frase. */
+const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
+  'community.create': 'creó la comunidad',
+  'community.status': 'cambió el estado de la comunidad',
+  'account.can_create_communities': 'cambió el permiso de crear comunidades de',
+  'account.status': 'cambió el estado de la cuenta',
+};
 
 export default function PanelPage() {
   const router = useRouter();
@@ -20,6 +30,11 @@ export default function PanelPage() {
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [loadError, setLoadError] = useState<string | undefined>();
   const [accountsError, setAccountsError] = useState<string | undefined>();
+  const [stats, setStats] = useState<PlatformStats | undefined>();
+  const [serviceStatus, setServiceStatus] = useState<'cargando' | 'ok' | 'error'>('cargando');
+  const [auditLog, setAuditLog] = useState<PlatformAuditEntry[]>([]);
+  const [auditError, setAuditError] = useState<string | undefined>();
+  const [auditDone, setAuditDone] = useState(false);
 
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
@@ -49,6 +64,29 @@ export default function PanelPage() {
     }
   }, []);
 
+  const loadStats = useCallback(async () => {
+    const result = await api<PlatformStats>('/platform/stats');
+    if (result.ok) setStats(result.data);
+  }, []);
+
+  const loadAuditLog = useCallback(async (before?: string) => {
+    const query = before ? `?before=${encodeURIComponent(before)}` : '';
+    const result = await api<{ entries: PlatformAuditEntry[] }>(`/platform/audit-log${query}`);
+    if (!result.ok) {
+      setAuditError(result.message);
+      return;
+    }
+    setAuditError(undefined);
+    setAuditLog((current) => (before ? [...current, ...result.data.entries] : result.data.entries));
+    setAuditDone(result.data.entries.length < 50);
+  }, []);
+
+  // El estado de los servicios se consulta aparte: si falla, no debe tirar abajo el resto del panel.
+  const loadServiceStatus = useCallback(async () => {
+    const result = await api('/health/ready');
+    setServiceStatus(result.ok ? 'ok' : 'error');
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -61,12 +99,14 @@ export default function PanelPage() {
       setCsrfToken(result.data.csrfToken);
       setMe(result.data.user);
       await loadCommunities(result.data.user.role);
-      if (result.data.user.role === 'owner') await loadAccounts();
+      if (result.data.user.role === 'owner') {
+        await Promise.all([loadAccounts(), loadStats(), loadServiceStatus(), loadAuditLog()]);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [router, loadCommunities, loadAccounts]);
+  }, [router, loadCommunities, loadAccounts, loadStats, loadServiceStatus, loadAuditLog]);
 
   async function createCommunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,7 +128,7 @@ export default function PanelPage() {
     setAdminEmail('');
     if (me) {
       await loadCommunities(me.role);
-      if (me.role === 'owner') await loadAccounts();
+      if (me.role === 'owner') await Promise.all([loadAccounts(), loadStats(), loadAuditLog()]);
     }
   }
 
@@ -99,7 +139,9 @@ export default function PanelPage() {
       setLoadError(result.message);
       return;
     }
-    if (me) await loadCommunities(me.role);
+    if (!me) return;
+    await loadCommunities(me.role);
+    if (me.role === 'owner') await Promise.all([loadStats(), loadAuditLog()]);
   }
 
   async function toggleCreator(account: AccountSummary) {
@@ -111,7 +153,17 @@ export default function PanelPage() {
       setAccountsError(result.message);
       return;
     }
-    await loadAccounts();
+    await Promise.all([loadAccounts(), loadAuditLog()]);
+  }
+
+  async function toggleAccountStatus(account: AccountSummary) {
+    const status = account.status === 'active' ? 'disabled' : 'active';
+    const result = await api(`/platform/users/${account.id}/status`, { method: 'PATCH', body: { status } });
+    if (!result.ok) {
+      setAccountsError(result.message);
+      return;
+    }
+    await Promise.all([loadAccounts(), loadStats(), loadAuditLog()]);
   }
 
   async function logout() {
@@ -254,6 +306,7 @@ export default function PanelPage() {
                     <th>Email</th>
                     <th>Administra</th>
                     <th>Puede crear</th>
+                    <th>Estado</th>
                     <th />
                   </tr>
                 </thead>
@@ -272,17 +325,87 @@ export default function PanelPage() {
                           </span>
                         )}
                       </td>
+                      <td>
+                        <span className={`badge ${account.status === 'active' ? 'active' : 'suspended'}`}>
+                          {account.status === 'active' ? 'Activa' : 'Suspendida'}
+                        </span>
+                      </td>
                       <td className="actions">
                         {!account.isPlatformOwner && (
-                          <button type="button" className="secondary" onClick={() => toggleCreator(account)}>
-                            {account.canCreateCommunities ? 'Retirar permiso' : 'Dar permiso'}
-                          </button>
+                          <>
+                            <button type="button" className="secondary" onClick={() => toggleCreator(account)}>
+                              {account.canCreateCommunities ? 'Retirar permiso' : 'Dar permiso'}
+                            </button>
+                            <button type="button" className="secondary" onClick={() => toggleAccountStatus(account)}>
+                              {account.status === 'active' ? 'Suspender' : 'Reactivar'}
+                            </button>
+                          </>
                         )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </section>
+      )}
+      {isOwner && (
+        <section>
+          <h2>Escritorio</h2>
+          <p className={`notice ${serviceStatus === 'error' ? 'error' : ''}`}>
+            Estado de los servicios:{' '}
+            {serviceStatus === 'cargando' ? 'comprobando…' : serviceStatus === 'ok' ? 'todo en orden.' : 'hay un problema con la base de datos o Redis.'}
+          </p>
+          {stats && (
+            <div className="stats-row">
+              <StatCard label="Cuentas" value={stats.accountsTotal} note={`${stats.accountsDisabled} suspendidas`} tone="lilac" />
+              <StatCard
+                label="Comunidades"
+                value={stats.communitiesTotal}
+                note={`${stats.communitiesSuspended} suspendidas`}
+                tone="orchid"
+              />
+              <StatCard label="Temas y mensajes" value={stats.topicsTotal + stats.postsTotal} note="en toda la plataforma" tone="periwinkle" />
+            </div>
+          )}
+        </section>
+      )}
+      {isOwner && (
+        <section>
+          <h2>Registro</h2>
+          {auditError && <p className="error">{auditError}</p>}
+          {auditLog.length === 0 && !auditError ? (
+            <p className="muted">Todavía no hay nada que registrar.</p>
+          ) : (
+            <div className="card table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cuándo</th>
+                    <th>Quién</th>
+                    <th>Qué</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditLog.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{new Date(entry.createdAt).toLocaleString('es-ES')}</td>
+                      <td>{entry.actorEmail ?? '—'}</td>
+                      <td>
+                        {AUDIT_LABELS[entry.action]} <code>{entry.targetId ?? entry.targetType}</code>
+                        {typeof entry.detail.status === 'string' && ` → ${entry.detail.status}`}
+                        {typeof entry.detail.canCreateCommunities === 'boolean' && (entry.detail.canCreateCommunities ? ' → sí' : ' → no')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!auditDone && (
+                <button type="button" className="secondary" onClick={() => loadAuditLog(auditLog[auditLog.length - 1]?.createdAt)}>
+                  Cargar más
+                </button>
+              )}
             </div>
           )}
         </section>

@@ -17,6 +17,7 @@ export {
   findActiveUserById,
   listUsers,
   setCanCreateCommunities,
+  setUserStatus,
 } from './users';
 export type { User, UserStatus, NewUser, UserSummary } from './users';
 export {
@@ -357,3 +358,5 @@ export type {
   ModerationLogEntry,
 } from './moderation';
 export { listShortIds, findCharacterIdByNumber } from './short-ids';
+export { platformStats, logPlatformAction, listPlatformAuditLog } from './platform-audit';
+export type { PlatformStats, PlatformAuditAction, PlatformAuditEntry } from './platform-audit';

@@ -4,6 +4,7 @@ import {
   findMembershipRole,
   findUserByEmail,
   listCommunities,
+  logPlatformAction,
   setCommunityStatus,
   type CommunityRef,
   type CommunityStatus,
@@ -45,6 +46,13 @@ export class CommunitiesService {
     if (!result.ok) {
       throw new ConflictException('Ya existe una comunidad con ese identificador');
     }
+    await logPlatformAction(this.pool, {
+      actorUserId: creator.userId,
+      action: 'community.create',
+      targetType: 'community',
+      targetId: result.community.id,
+      detail: { slug: result.community.slug, name: result.community.name, adminEmail },
+    });
     return { ...result.community, host };
   }
 
@@ -68,6 +76,13 @@ export class CommunitiesService {
     }
     const community = await setCommunityStatus(this.pool, id, status);
     if (!community) throw new NotFoundException('Comunidad no encontrada');
+    await logPlatformAction(this.pool, {
+      actorUserId: actor.userId,
+      action: 'community.status',
+      targetType: 'community',
+      targetId: community.id,
+      detail: { slug: community.slug, status },
+    });
     return community;
   }
 }

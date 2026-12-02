@@ -8,3 +8,13 @@ export const updateUserSchema = z.object({
 });
 
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+/** PATCH /platform/users/:id/status */
+export const setUserStatusSchema = z.object({
+  status: z.enum(['active', 'disabled'], { message: 'status debe ser "active" o "disabled"' }),
+});
+
+/** GET /platform/audit-log?before=… (fecha ISO de la última entrada ya vista, para paginar). */
+export const auditLogQuery = z.object({
+  before: z.iso.datetime({ offset: true, message: 'before debe ser una fecha ISO' }).optional(),
+});
