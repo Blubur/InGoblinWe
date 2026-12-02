@@ -2042,19 +2042,22 @@ button.usercard-button:active:not(:disabled) {
   font-size: 0.85rem;
 }
 
-/* Dentro de un formulario, «.form label» (cuadrícula) ganaba por especificidad y la casilla, a todo
-   lo ancho como cualquier input, quedaba centrada encima del texto. Casilla y texto, en una línea. */
-.form label.inline-check {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.inline-check input[type='checkbox'],
-.inline-check input[type='radio'] {
+/* Casillas y botones de opción: nunca a todo lo ancho como los demás campos. */
+input[type='checkbox'],
+input[type='radio'] {
   flex: none;
   width: auto;
   margin: 0;
+  padding: 0;
+}
+
+/* Dentro de un formulario, «.form label» es una cuadrícula (texto encima del campo): con una casilla
+   dentro, la casilla quedaba centrada encima del texto. Casilla y texto, en una línea. Con :where la
+   especificidad es la de «.form label», así que reglas más concretas (.appearance-group…) siguen mandando. */
+.form label:where(:has(> input[type='checkbox'], > input[type='radio'])) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .version-list {
