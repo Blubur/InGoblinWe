@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { InternalServerErrorException } from '@nestjs/common';
 import type { Pool } from '@goblins/database';
+import type { MaintenanceRequest } from '../platform/maintenance.middleware';
 import type { TenantRequest } from './tenant';
 import { TenantController } from './tenant.controller';
 
@@ -22,6 +23,18 @@ test('tenant: en una comunidad responde solo nombre e identificador, y el aviso 
 
   const withIt = await new TenantController(withBanner).get(requestOf({ kind: 'community', community }));
   assert.equal(withIt.banner, 'Mantenimiento el sábado');
+});
+
+test('tenant: con el modo mantenimiento activo, devuelve su mensaje y si quien pide lo salta', async () => {
+  const community = { id: 'id-interno', slug: 'foro', name: 'Mi foro', status: 'active' as const };
+  const req = { tenant: { kind: 'community', community }, maintenance: { message: 'Volvemos pronto', bypass: false } } as unknown as MaintenanceRequest;
+  const result = await new TenantController(noBanner).get(req);
+  assert.deepEqual(result, {
+    kind: 'community',
+    community: { name: 'Mi foro', slug: 'foro' },
+    banner: null,
+    maintenance: { message: 'Volvemos pronto', bypass: false },
+  });
 });
 
 test('tenant: sin contexto resuelto es un error del servidor', async () => {

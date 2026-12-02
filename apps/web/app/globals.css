@@ -3307,6 +3307,23 @@ svg.icono:not([width]) {
   font-weight: 600;
 }
 
+/* Modo mantenimiento: aviso para las cuentas propietarias (ellas siguen viendo la comunidad). */
+.maintenance-banner {
+  border-color: var(--moss);
+  background: color-mix(in srgb, var(--moss) 12%, #ffffff);
+}
+
+/* En el panel central, la tarjeta del modo mantenimiento cuando está activo. */
+.maintenance-on {
+  border-color: #f5b99a;
+}
+
+/* Página de mantenimiento: la que ve todo el mundo menos las cuentas propietarias. */
+.maintenance-page .card p {
+  margin: 0;
+  white-space: pre-line;
+}
+
 .sanction-banner {
   margin: 0 0 14px;
   padding: 10px 14px;

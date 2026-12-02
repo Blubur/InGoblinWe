@@ -59,7 +59,8 @@ export type PlatformAuditAction =
   | 'account.can_create_communities'
   | 'account.status'
   | 'account.promote_owner'
-  | 'platform.banner';
+  | 'platform.banner'
+  | 'platform.maintenance';
 
 /** Una línea del registro del panel central. */
 export interface PlatformAuditEntry {
@@ -229,5 +230,26 @@ export async function setPlatformBanner(db: Queryable, banner: PlatformBanner): 
   await db.query(
     `UPDATE platform_settings SET banner_message = $1, banner_enabled = $2, updated_at = now() WHERE id = true`,
     [banner.message, banner.enabled],
+  );
+}
+
+/** Modo mantenimiento: con enabled, las comunidades solo se abren para las cuentas propietarias. */
+export interface PlatformMaintenance {
+  message: string;
+  enabled: boolean;
+}
+
+export async function getPlatformMaintenance(db: Queryable): Promise<PlatformMaintenance> {
+  const result = await db.query<{ maintenance_message: string; maintenance_enabled: boolean }>(
+    `SELECT maintenance_message, maintenance_enabled FROM platform_settings WHERE id = true`,
+  );
+  const row = result.rows[0];
+  return { message: row?.maintenance_message ?? '', enabled: row?.maintenance_enabled ?? false };
+}
+
+export async function setPlatformMaintenance(db: Queryable, maintenance: PlatformMaintenance): Promise<void> {
+  await db.query(
+    `UPDATE platform_settings SET maintenance_message = $1, maintenance_enabled = $2, updated_at = now() WHERE id = true`,
+    [maintenance.message, maintenance.enabled],
   );
 }

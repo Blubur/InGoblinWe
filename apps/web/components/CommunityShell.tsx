@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type Me, type ModerationSummary, type TenantInfo } from '../lib/api';
+import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type MaintenanceState, type Me, type ModerationSummary, type TenantInfo } from '../lib/api';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
@@ -92,6 +92,38 @@ function PlatformBanner({ message }: { message: string }) {
   return (
     <div className="platform-banner" role="status">
       {message}
+    </div>
+  );
+}
+
+/**
+ * Página de mantenimiento: la plataforma está cerrada para todo el mundo salvo las cuentas
+ * propietarias. No pasa por las plantillas de la comunidad (la API no sirve nada más mientras dura),
+ * así que es siempre el diseño de Goblins.
+ */
+function MaintenancePage({ communityName, message }: { communityName: string; message: string }) {
+  return (
+    <main className="auth maintenance-page">
+      <span className="logo hex auth-logo" aria-hidden="true">
+        G
+      </span>
+      <h1>{communityName}</h1>
+      <p className="subtitle">En mantenimiento</p>
+      <div className="card">
+        <p>{message}</p>
+      </div>
+      <p className="hint">
+        ¿Eres propietario de la plataforma? <Link href="/login">Entra con tu cuenta</Link> para seguir usando la comunidad.
+      </p>
+    </main>
+  );
+}
+
+/** Aviso para las cuentas propietarias: ellas ven la comunidad, pero el resto ve la página de mantenimiento. */
+function MaintenanceBypassNotice({ message }: { message: string }) {
+  return (
+    <div className="platform-banner maintenance-banner" role="status">
+      <strong>Modo mantenimiento activo.</strong> Solo las cuentas propietarias pueden usar la comunidad; el resto ve: «{message}»
     </div>
   );
 }
@@ -213,6 +245,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [mustVerifyEmail, setMustVerifyEmail] = useState(false);
   const [sanction, setSanction] = useState<Me['sanction']>(null);
   const [platformBanner, setPlatformBanner] = useState<string | null>(null);
+  const [maintenance, setMaintenance] = useState<MaintenanceState | undefined>();
   const [moderation, setModeration] = useState<ModerationSummary | undefined>();
   const [economy, setEconomy] = useState<EconomyInfo | undefined>();
   // Para que «Mi perfil» pase a /u<número> en cuanto se sepa.
@@ -255,6 +288,9 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       }
       setCommunityName(tenant.data.community.name);
       setPlatformBanner(tenant.data.banner ?? null);
+      setMaintenance(tenant.data.maintenance);
+      // En mantenimiento, a quien no es propietario solo se le enseña la página de mantenimiento.
+      if (tenant.data.maintenance && !tenant.data.maintenance.bypass) return;
       const me = await api<Me>('/auth/me');
       if (cancelled) return;
       if (!me.ok) {
@@ -305,6 +341,9 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         <p className="error">{problem}</p>
       </main>
     );
+  }
+  if (communityName && maintenance && !maintenance.bypass) {
+    return <MaintenancePage communityName={communityName} message={maintenance.message} />;
   }
   if (!session || !communityName) {
     return (
@@ -383,6 +422,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
         extensions={extensions}
       />
+      {maintenance?.bypass && <MaintenanceBypassNotice message={maintenance.message} />}
       {platformBanner && <PlatformBanner message={platformBanner} />}
       {mustVerifyEmail && <VerifyEmailNotice email={session.email} />}
       {sanction?.kind === 'silencio' && <SilenceNotice sanction={sanction} />}

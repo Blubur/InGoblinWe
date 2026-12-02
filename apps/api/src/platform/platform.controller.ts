@@ -14,7 +14,7 @@ import {
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { PlatformService } from './platform.service';
-import { auditLogQuery, setBannerSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
+import { auditLogQuery, setBannerSchema, setMaintenanceSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
 
 /** Solo el propietario de la plataforma, y solo desde el panel central. */
 function requireOwner(req: AuthRequest): AuthContext {
@@ -98,6 +98,19 @@ export class PlatformController {
   async setBanner(@Req() req: AuthRequest, @Body() body: unknown) {
     const auth = requireOwner(req);
     return this.platform.setBanner(parse(setBannerSchema, body), auth.userId);
+  }
+
+  /** Modo mantenimiento: GET lo lee, PUT lo activa o lo apaga. */
+  @Get('maintenance')
+  async getMaintenance(@Req() req: AuthRequest) {
+    requireOwner(req);
+    return this.platform.maintenance();
+  }
+
+  @Put('maintenance')
+  async setMaintenance(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    return this.platform.setMaintenance(parse(setMaintenanceSchema, body), auth.userId);
   }
 
   /** Lo que ha hecho el propietario en el panel central, lo más reciente primero. */

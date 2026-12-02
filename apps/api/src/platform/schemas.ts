@@ -24,3 +24,9 @@ export const setBannerSchema = z.object({
   message: z.string().trim().max(500, 'Como mucho 500 caracteres'),
   enabled: z.boolean({ message: 'enabled debe ser true o false' }),
 });
+
+/** Modo mantenimiento: el mensaje puede ir vacío (se usa uno por defecto). */
+export const setMaintenanceSchema = z.object({
+  message: z.string().trim().max(500, 'Como mucho 500 caracteres'),
+  enabled: z.boolean({ message: 'enabled debe ser true o false' }),
+});

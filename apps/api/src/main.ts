@@ -4,12 +4,13 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigError, loadRootEnv, parseConfig } from '@goblins/core';
-import { findCommunityByHost, type Pool } from '@goblins/database';
+import { findActiveUserById, findCommunityByHost, getPlatformMaintenance, type Pool } from '@goblins/database';
 import { AppModule } from './app.module';
 import { AuthService } from './auth/auth.service';
 import { createAuthMiddleware } from './auth/auth.middleware';
 import { sessionCookieName } from './auth/session-cookie';
 import { DB_POOL } from './infra/tokens';
+import { createMaintenanceMiddleware } from './platform/maintenance.middleware';
 import { createTenantMiddleware } from './tenant/tenant.middleware';
 
 async function bootstrap(): Promise<void> {
@@ -47,6 +48,13 @@ async function bootstrap(): Promise<void> {
     createAuthMiddleware({
       service: app.get(AuthService),
       cookieName: sessionCookieName(config.NODE_ENV === 'production'),
+    }),
+  );
+  // Modo mantenimiento: después de la sesión, porque las cuentas propietarias lo saltan.
+  app.use(
+    createMaintenanceMiddleware({
+      load: () => getPlatformMaintenance(pool),
+      isOwner: async (userId) => (await findActiveUserById(pool, userId))?.isPlatformOwner === true,
     }),
   );
   app.enableShutdownHooks();

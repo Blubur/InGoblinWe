@@ -376,7 +376,9 @@ export {
   getActivePlatformBanner,
   getPlatformBanner,
   setPlatformBanner,
+  getPlatformMaintenance,
+  setPlatformMaintenance,
 } from './platform-audit';
-export type { PlatformStats, PlatformAuditAction, PlatformAuditEntry, GrowthWeek, ActiveCommunity, PlatformBanner } from './platform-audit';
+export type { PlatformStats, PlatformAuditAction, PlatformAuditEntry, GrowthWeek, ActiveCommunity, PlatformBanner, PlatformMaintenance } from './platform-audit';
 export { listAccountMemberships, communityOverview } from './platform-directory';
 export type { AccountMembership, RecentMember, CommunityOverview } from './platform-directory';

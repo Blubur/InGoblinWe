@@ -249,3 +249,42 @@ test('servicio: el aviso global se guarda y se recupera', async (t) => {
   assert.ok(entries.some((e) => e.action === 'platform.banner' && e.detail.enabled === true));
   await service.setBanner({ message: '', enabled: false }, actorId);
 });
+
+test('controlador: el modo mantenimiento solo lo ve y lo cambia el propietario, y el cuerpo se valida', async () => {
+  const recorded: { method: string; args: unknown[] }[] = [];
+  const service = {
+    maintenance: async () => {
+      recorded.push({ method: 'maintenance', args: [] });
+      return { message: '', enabled: false };
+    },
+    setMaintenance: async (...args: unknown[]) => {
+      recorded.push({ method: 'setMaintenance', args });
+      return args[0];
+    },
+  } as unknown as PlatformService;
+  const controller = new PlatformController(service);
+  const body = { message: '  Volvemos pronto ', enabled: true };
+  await assert.rejects(controller.getMaintenance(requestOf(platform)), (e) => e instanceof UnauthorizedException);
+  await assert.rejects(controller.setMaintenance(requestOf(platform, userAuth), body), (e) => e instanceof ForbiddenException);
+  await assert.rejects(controller.setMaintenance(requestOf(inCommunity, ownerAuth), body), (e) => e instanceof ForbiddenException);
+  assert.equal(recorded.length, 0);
+
+  const owner = requestOf(platform, ownerAuth);
+  assert.deepEqual(await controller.getMaintenance(owner), { message: '', enabled: false });
+  await controller.setMaintenance(owner, body);
+  assert.deepEqual(recorded[1], { method: 'setMaintenance', args: [{ message: 'Volvemos pronto', enabled: true }, 'u1'] });
+  await assert.rejects(controller.setMaintenance(owner, { message: 'x', enabled: 'si' }), (e) => e instanceof BadRequestException);
+  await assert.rejects(controller.setMaintenance(owner, { message: 'x'.repeat(501), enabled: true }), (e) => e instanceof BadRequestException);
+});
+
+test('servicio: el modo mantenimiento se guarda, se recupera y queda en el registro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  assert.deepEqual(await service.maintenance(), { message: '', enabled: false });
+  const saved = await service.setMaintenance({ message: 'Volvemos a las 20:00', enabled: true }, actorId);
+  assert.deepEqual(saved, { message: 'Volvemos a las 20:00', enabled: true });
+  assert.deepEqual(await service.maintenance(), { message: 'Volvemos a las 20:00', enabled: true });
+  const entries = await service.auditLog();
+  assert.ok(entries.some((e) => e.action === 'platform.maintenance' && e.detail.enabled === true));
+  await service.setMaintenance({ message: '', enabled: false }, actorId);
+  assert.deepEqual(await service.maintenance(), { message: '', enabled: false });
+});

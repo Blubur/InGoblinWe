@@ -147,7 +147,8 @@ export interface PlatformAuditEntry {
     | 'account.can_create_communities'
     | 'account.status'
     | 'account.promote_owner'
-    | 'platform.banner';
+    | 'platform.banner'
+    | 'platform.maintenance';
   targetType: string;
   targetId: string | null;
   detail: Record<string, unknown>;
@@ -200,6 +201,18 @@ export interface PlatformBannerSetting {
   enabled: boolean;
 }
 
+/** GET y PUT /platform/maintenance */
+export interface PlatformMaintenanceSetting {
+  message: string;
+  enabled: boolean;
+}
+
+/** Modo mantenimiento visto desde una comunidad (en GET /tenant): bypass, si quien mira es propietario. */
+export interface MaintenanceState {
+  message: string;
+  bypass: boolean;
+}
+
 export interface CreatedCommunity {
   id: string;
   slug: string;
@@ -213,7 +226,7 @@ export interface CreatedCommunity {
 /** Lo que devuelve GET /tenant: a qué parte de Goblins va dirigido el host. */
 export type TenantInfo =
   | { kind: 'platform' }
-  | { kind: 'community'; community: { name: string; slug: string }; banner?: string | null };
+  | { kind: 'community'; community: { name: string; slug: string }; banner?: string | null; maintenance?: MaintenanceState };
 
 export type AccessMode = 'public' | 'private';
 export type VisibilityMode = 'visible' | 'secret';

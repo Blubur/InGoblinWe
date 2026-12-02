@@ -17,6 +17,7 @@ import {
   type Me,
   type PlatformAuditEntry,
   type PlatformBannerSetting,
+  type PlatformMaintenanceSetting,
   type PlatformStats,
 } from '../../lib/api';
 
@@ -30,6 +31,7 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'account.status': 'cambió el estado de la cuenta',
   'account.promote_owner': 'nombró propietaria a la cuenta',
   'platform.banner': 'cambió el aviso global',
+  'platform.maintenance': 'cambió el modo mantenimiento',
 };
 
 export default function PanelPage() {
@@ -54,6 +56,9 @@ export default function PanelPage() {
   const [banner, setBannerState] = useState<PlatformBannerSetting>({ message: '', enabled: false });
   const [bannerBusy, setBannerBusy] = useState(false);
   const [bannerSaved, setBannerSaved] = useState(false);
+  const [maintenance, setMaintenanceState] = useState<PlatformMaintenanceSetting>({ message: '', enabled: false });
+  const [maintenanceSaved, setMaintenanceSaved] = useState<PlatformMaintenanceSetting | undefined>();
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
 
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
@@ -114,6 +119,14 @@ export default function PanelPage() {
   const loadActiveCommunities = useCallback(async () => {
     const result = await api<{ communities: ActiveCommunityEntry[] }>('/platform/active-communities');
     if (result.ok) setActiveCommunities(result.data.communities);
+  }, []);
+
+  const loadMaintenance = useCallback(async () => {
+    const result = await api<PlatformMaintenanceSetting>('/platform/maintenance');
+    if (result.ok) {
+      setMaintenanceState(result.data);
+      setMaintenanceSaved(result.data);
+    }
   }, []);
 
   const loadBanner = useCallback(async () => {
@@ -178,6 +191,27 @@ export default function PanelPage() {
     await Promise.all([loadStats(), loadAuditLog()]);
   }
 
+  async function saveMaintenance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // Activarlo cierra todas las comunidades a la vez: mejor confirmarlo.
+    if (maintenance.enabled && !maintenanceSaved?.enabled) {
+      const ok = window.confirm(
+        'Al activar el modo mantenimiento, todas las comunidades mostrarán la página de mantenimiento a todo el mundo salvo a las cuentas propietarias. ¿Activarlo?',
+      );
+      if (!ok) return;
+    }
+    setMaintenanceBusy(true);
+    const result = await api<PlatformMaintenanceSetting>('/platform/maintenance', { method: 'PUT', body: maintenance });
+    setMaintenanceBusy(false);
+    if (!result.ok) {
+      setAccountsError(result.message);
+      return;
+    }
+    setMaintenanceState(result.data);
+    setMaintenanceSaved(result.data);
+    await loadAuditLog();
+  }
+
   async function saveBanner(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBannerBusy(true);
@@ -213,6 +247,7 @@ export default function PanelPage() {
           loadGrowth(),
           loadActiveCommunities(),
           loadBanner(),
+          loadMaintenance(),
         ]);
       }
     })();
@@ -229,6 +264,7 @@ export default function PanelPage() {
     loadGrowth,
     loadActiveCommunities,
     loadBanner,
+    loadMaintenance,
   ]);
 
   async function createCommunity(event: FormEvent<HTMLFormElement>) {
@@ -605,6 +641,34 @@ export default function PanelPage() {
               {bannerBusy ? 'Guardando…' : 'Guardar aviso'}
             </button>
             {bannerSaved && <span className="muted"> Guardado.</span>}
+          </form>
+          <h3>Modo mantenimiento</h3>
+          <form className={`card${maintenanceSaved?.enabled ? ' maintenance-on' : ''}`} onSubmit={saveMaintenance}>
+            <p className={maintenanceSaved?.enabled ? 'error' : 'muted'}>
+              {maintenanceSaved?.enabled
+                ? 'Activo: las comunidades muestran la página de mantenimiento a todo el mundo salvo a las cuentas propietarias.'
+                : 'Apagado. Al activarlo, las comunidades se cierran para todos menos para las cuentas propietarias; el panel central sigue funcionando.'}
+            </p>
+            <label htmlFor="maintenance-message">Mensaje (vacío: «Estamos haciendo tareas de mantenimiento. Vuelve dentro de un rato.»)</label>
+            <textarea
+              id="maintenance-message"
+              value={maintenance.message}
+              maxLength={500}
+              rows={2}
+              onChange={(event) => setMaintenanceState((current) => ({ ...current, message: event.target.value }))}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={maintenance.enabled}
+                onChange={(event) => setMaintenanceState((current) => ({ ...current, enabled: event.target.checked }))}
+              />{' '}
+              Activar el modo mantenimiento
+            </label>
+            <button type="submit" disabled={maintenanceBusy}>
+              {maintenanceBusy ? 'Guardando…' : 'Guardar'}
+            </button>
+            <p className="muted small-text">El cambio tarda unos segundos en llegar a todas las comunidades.</p>
           </form>
           <h3>Crecimiento (últimas semanas)</h3>
           {growth.length === 0 ? (

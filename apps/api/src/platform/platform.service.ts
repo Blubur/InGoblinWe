@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   getPlatformBanner,
+  getPlatformMaintenance,
   listAccountMemberships,
   listPlatformAuditLog,
   listUsers,
@@ -11,6 +12,7 @@ import {
   promoteToPlatformOwner,
   setCanCreateCommunities,
   setPlatformBanner,
+  setPlatformMaintenance,
   setUserStatus,
   type AccountMembership,
   type ActiveCommunity,
@@ -18,6 +20,7 @@ import {
   type Pool,
   type PlatformAuditEntry,
   type PlatformBanner,
+  type PlatformMaintenance,
   type PlatformStats,
   type UserStatus,
   type UserSummary,
@@ -56,6 +59,21 @@ export class PlatformService {
       detail: { message: banner.message, enabled: banner.enabled },
     });
     return banner;
+  }
+
+  maintenance(): Promise<PlatformMaintenance> {
+    return getPlatformMaintenance(this.pool);
+  }
+
+  async setMaintenance(maintenance: PlatformMaintenance, actorUserId: string): Promise<PlatformMaintenance> {
+    await setPlatformMaintenance(this.pool, maintenance);
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'platform.maintenance',
+      targetType: 'platform',
+      detail: { message: maintenance.message, enabled: maintenance.enabled },
+    });
+    return maintenance;
   }
 
   auditLog(options: { before?: string; limit?: number } = {}): Promise<PlatformAuditEntry[]> {

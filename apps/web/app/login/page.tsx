@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { PublicTemplates, TemplatePage } from '../../components/CommunityCustomization';
-import { useCommunityName } from '../../components/useCommunityName';
+import { useCommunityTenant } from '../../components/useCommunityName';
 import { useRedirectIfSignedIn } from '../../components/useRedirectIfSignedIn';
 import { api, setCsrfToken, type Me } from '../../lib/api';
 
@@ -13,7 +13,7 @@ const NO_DATA: Record<string, unknown> = {};
 
 export default function LoginPage() {
   const router = useRouter();
-  const communityName = useCommunityName();
+  const { name: communityName, maintenance } = useCommunityTenant();
   useRedirectIfSignedIn();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -67,6 +67,12 @@ export default function LoginPage() {
       <p className="subtitle">
         {communityName ? 'Entra con tu cuenta para participar' : 'Entra con tu cuenta para gestionar tus comunidades'}
       </p>
+
+      {maintenance && (
+        <p className="notice" role="status">
+          {maintenance.message} Mientras tanto, solo pueden entrar las cuentas propietarias de la plataforma.
+        </p>
+      )}
 
       {form}
 
