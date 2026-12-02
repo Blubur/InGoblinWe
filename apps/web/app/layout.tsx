@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
-import { DM_Sans, Lora } from 'next/font/google';
+import { DM_Sans, Lora, Nunito } from 'next/font/google';
 import type { ReactNode } from 'react';
 
 // Se descargan al compilar y se sirven desde el propio dominio.
 const body = DM_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-body' });
 const display = Lora({ subsets: ['latin'], display: 'swap', variable: '--font-display' });
+// Letra redondeada de Administración (diseño «Estudio, un poco kawaii»).
+const admin = Nunito({ subsets: ['latin'], display: 'swap', variable: '--font-admin' });
 
 export const metadata: Metadata = {
   title: 'Goblins',
@@ -13,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es" className={`${body.variable} ${display.variable}`}>
+    <html lang="es" className={`${body.variable} ${display.variable} ${admin.variable}`}>
       <head>
         {/* CSS base de Goblins (app/globals.css, copiado a public/ al compilar). Va aparte para que una
             comunidad pueda desactivarlo en sus páginas; Administración siempre lo lleva. */}

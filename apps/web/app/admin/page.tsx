@@ -1,9 +1,9 @@
 'use client';
 
-import { AdminHome } from '../../components/AdminTabs';
+import { AdminDashboard } from '../../components/AdminDashboard';
 import { CommunityShell } from '../../components/CommunityShell';
 
-/** /admin lleva a la primera sección que puede abrir quien mira. */
+/** /admin: el Escritorio de Administración. */
 export default function AdminPage() {
-  return <CommunityShell>{() => <AdminHome />}</CommunityShell>;
+  return <CommunityShell>{(session) => <AdminDashboard session={session} />}</CommunityShell>;
 }

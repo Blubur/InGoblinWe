@@ -225,8 +225,8 @@ export function AppShell({
     </>
   );
 
-  // Administración y el panel central usan casi todo el ancho (el editor necesita sitio).
-  const wide = ['/admin', '/panel'].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  // El panel central usa casi todo el ancho (Administración tiene su propio marco: AdminShell).
+  const wide = pathname === '/panel' || pathname.startsWith('/panel/');
 
   return (
     <div className={wide ? 'app app-wide' : 'app'}>

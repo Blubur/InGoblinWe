@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, setCsrfToken, type ActiveExtension, type EconomyInfo, type MaintenanceState, type Me, type ModerationSummary, type TenantInfo } from '../lib/api';
+import { AdminShell } from './AdminShell';
 import { AppShell, isNavActive, type NavItem, type SidebarParts } from './AppShell';
 import {
   CommunityCustomization,
@@ -27,6 +28,12 @@ const NO_TEMPLATES: Record<string, string> = {};
 const AdminToolsContext = createContext<string[] | undefined>(undefined);
 export function useAdminTools(): string[] | undefined {
   return useContext(AdminToolsContext);
+}
+
+/** Nombre de la comunidad para las páginas que van dentro del marco (por ejemplo, el Escritorio). */
+const CommunityNameContext = createContext<string>('');
+export function useShellCommunityName(): string {
+  return useContext(CommunityNameContext);
 }
 
 /**
@@ -142,6 +149,11 @@ function SilenceNotice({ sanction }: { sanction: NonNullable<Me['sanction']> }) 
 /** Avisa a la barra lateral de que el número de avisos sin leer ha cambiado (al leerlos). */
 export function refreshNotificationCount(): void {
   window.dispatchEvent(new Event('goblins:avisos'));
+}
+
+/** Avisa de que han cambiado los reportes abiertos (al cerrar uno): se vuelve a pedir el resumen. */
+export function refreshModerationSummary(): void {
+  window.dispatchEvent(new Event('goblins:moderacion'));
 }
 
 /** Avisa de que el número de conversaciones sin leer ha cambiado (al abrir una). */
@@ -268,7 +280,8 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     return { ...rawTemplateData, usuario: { ...usuario, es_admin: false } };
   }, [rawTemplateData, asMember]);
   // Las zonas de la comunidad no se muestran en Administración.
-  const zones = isAdminPath(pathname) ? NO_TEMPLATES : (custom.site?.zones ?? NO_TEMPLATES);
+  const inAdmin = isAdminPath(pathname);
+  const zones = inAdmin ? NO_TEMPLATES : (custom.site?.zones ?? NO_TEMPLATES);
   // El mismo objeto mientras no cambie la personalización: si no, cada aviso nuevo repintaría las
   // plantillas (y los formularios montados en ellas perderían lo escrito).
   const templates = useMemo(() => (custom.site === undefined ? undefined : (custom.site?.zones ?? NO_TEMPLATES)), [custom.site]);
@@ -317,6 +330,13 @@ export function CommunityShell({ children }: { children: (session: Session) => R
       cancelled = true;
     };
   }, [router]);
+
+  // El número de reportes abiertos (menú y Administración) se refresca cuando alguien cierra uno.
+  useEffect(() => {
+    const reload = () => void api<ModerationSummary>('/moderation/summary').then((result) => result.ok && setModeration(result.data));
+    window.addEventListener('goblins:moderacion', reload);
+    return () => window.removeEventListener('goblins:moderacion', reload);
+  }, []);
 
   async function logout() {
     await api('/auth/logout', { method: 'POST' });
@@ -394,29 +414,9 @@ export function CommunityShell({ children }: { children: (session: Session) => R
     user: { name: session.displayName, role, avatarUrl: session.avatarUrl, profileUrl: userHref(session.id) },
   };
 
-  return (
-    <AdminToolsContext.Provider value={tools}>
-    <ActiveExtensionsContext.Provider value={extensions}>
-    <EconomyContext.Provider value={economyValue}>
-    <TemplateDataProvider
-      value={{
-        data: templateData,
-        isAdmin: session.role === 'admin' && !asMember,
-        templates,
-      }}
-    >
-    <AppShell
-      brand={communityName}
-      tagline="comunidad"
-      user={{ name: session.displayName, avatarUrl: session.avatarUrl, role }}
-      nav={nav}
-      sidebarExtra={<HtmlZone html={zones.sidebar} zone="sidebar" />}
-      // En Administración, siempre la barra de Goblins: una plantilla rota no puede dejar fuera al admin.
-      sidebarTemplate={isAdminPath(pathname) ? undefined : (parts) => <TemplateSidebar parts={parts} info={sidebarInfo} />}
-      quick={quick}
-      userMenu={userMenu}
-      onLogout={logout}
-    >
+  // Lo mismo dentro de los dos marcos: personalización, avisos y la página.
+  const content = (
+    <>
       <CommunityCustomization
         {...custom}
         viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
@@ -440,10 +440,52 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         children(session)
       )}
       <HtmlZone html={zones.footer} zone="footer" />
+    </>
+  );
+
+  return (
+    <CommunityNameContext.Provider value={communityName}>
+    <AdminToolsContext.Provider value={tools}>
+    <ActiveExtensionsContext.Provider value={extensions}>
+    <EconomyContext.Provider value={economyValue}>
+    <TemplateDataProvider
+      value={{
+        data: templateData,
+        isAdmin: session.role === 'admin' && !asMember,
+        templates,
+      }}
+    >
+    {inAdmin ? (
+      <AdminShell
+        communityName={communityName}
+        user={{ name: session.displayName, avatarUrl: session.avatarUrl, role }}
+        tools={tools}
+        canModerate={Boolean(moderation?.canModerate)}
+        openReports={moderation?.openReports ?? 0}
+        userMenu={userMenu}
+        onLogout={logout}
+      >
+        {content}
+      </AdminShell>
+    ) : (
+    <AppShell
+      brand={communityName}
+      tagline="comunidad"
+      user={{ name: session.displayName, avatarUrl: session.avatarUrl, role }}
+      nav={nav}
+      sidebarExtra={<HtmlZone html={zones.sidebar} zone="sidebar" />}
+      sidebarTemplate={(parts) => <TemplateSidebar parts={parts} info={sidebarInfo} />}
+      quick={quick}
+      userMenu={userMenu}
+      onLogout={logout}
+    >
+      {content}
     </AppShell>
+    )}
     </TemplateDataProvider>
     </EconomyContext.Provider>
     </ActiveExtensionsContext.Provider>
     </AdminToolsContext.Provider>
+    </CommunityNameContext.Provider>
   );
 }

@@ -17,7 +17,8 @@ const CSS_ID = 'goblins-custom-css';
 
 /** Las páginas de administración nunca llevan la personalización (ni CSS ni JS). */
 export function isAdminPath(pathname: string): boolean {
-  return pathname === '/admin' || pathname.startsWith('/admin/');
+  // Moderación se pinta dentro del marco de Administración: tampoco lleva el CSS ni el JS de la comunidad.
+  return ['/admin', '/moderacion'].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
 const BASE_ID = 'goblins-css-base';

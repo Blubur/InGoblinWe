@@ -4,13 +4,13 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, type ModerationLogEntry, type ModerationSettings, type ModerationSummary, type Report, type Sanction } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import type { Session } from '../CommunityShell';
+import { refreshModerationSummary, type Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
 import { userHref, useShortLinks } from '../../lib/shortLinks';
 
 type Tab = 'reportes' | 'sanciones' | 'historial' | 'ajustes';
 
-const ACTION_LABELS: Record<string, string> = {
+export const ACTION_LABELS: Record<string, string> = {
   borrar_mensaje: 'Borró un mensaje',
   borrar_tema: 'Borró un tema',
   cerrar_tema: 'Cerró un tema',
@@ -575,9 +575,6 @@ export function ModerationPage({ session }: { session: Session }) {
 
   return (
     <>
-      <p className="crumbs">
-        <Link href="/">Inicio</Link> › Moderación
-      </p>
       <h2 className="page-title">Moderación</h2>
       <nav className="economy-tabs" aria-label="Secciones">
         {tabs.map(([key, label]) => (
@@ -586,7 +583,14 @@ export function ModerationPage({ session }: { session: Session }) {
           </button>
         ))}
       </nav>
-      {tab === 'reportes' && <ReportsTab onChanged={() => void loadSummary()} />}
+      {tab === 'reportes' && (
+        <ReportsTab
+          onChanged={() => {
+            void loadSummary();
+            refreshModerationSummary();
+          }}
+        />
+      )}
       {tab === 'sanciones' && summary.canManage && <SanctionsTab session={session} />}
       {tab === 'historial' && summary.canManage && <LogTab />}
       {tab === 'ajustes' && summary.canManage && <SettingsTab />}

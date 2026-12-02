@@ -1,0 +1,342 @@
+'use client';
+
+import Link from 'next/link';
+import { Fragment, useEffect, useState } from 'react';
+import { api, type Category, type Forum, type Group, type ModerationLogEntry, type ModerationSettings, type ModerationSummary, type Report } from '../lib/api';
+import { formatDate } from '../lib/format';
+import { userHref, useShortLinks } from '../lib/shortLinks';
+import { refreshModerationSummary, useAdminTools, useShellCommunityName, type Session } from './CommunityShell';
+import { ACTION_LABELS } from './moderation/ModerationPage';
+
+/** «hace 12 min», «hace 3 h», «ayer» o la fecha. */
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const minutes = Math.round((Date.now() - then) / 60_000);
+  if (minutes < 1) return 'ahora mismo';
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  if (hours < 48) return 'ayer';
+  return formatDate(iso);
+}
+
+const KIND_LABELS: Record<Report['targetKind'], string> = { mensaje: 'Mensaje', perfil: 'Perfil', privado: 'Privado' };
+
+/** Qué se reportó, en una línea. */
+function reportTitle(report: Report): string {
+  const who = report.reportedUserName ?? 'alguien';
+  if (report.targetKind === 'perfil') return `Perfil de ${who}`;
+  if (report.targetKind === 'privado') return `Mensaje privado de ${who}`;
+  return report.topicTitle ? `Mensaje de ${who} en «${report.topicTitle}»` : `Mensaje de ${who} (ya borrado)`;
+}
+
+function reportLink(report: Report): string | undefined {
+  if (report.targetKind === 'mensaje' && report.topicId && report.postId) return `/topics/${report.topicId}#post-${report.postId}`;
+  if (report.targetKind === 'perfil' && report.reportedUserId) return userHref(report.reportedUserId);
+  return undefined;
+}
+
+/** Público, privado (se lista pero no se entra) o secreto (solo quien tiene permiso lo ve). */
+function visibilityOf(item: { access?: string; visibility?: string }): { label: string; tone: string } | undefined {
+  if (!item.access && !item.visibility) return undefined;
+  if (item.visibility === 'secret') return { label: 'Secreto', tone: 'rose' };
+  if (item.access === 'private') return { label: 'Privado', tone: 'butter' };
+  return { label: 'Público', tone: 'mint' };
+}
+
+/** Cola de moderación: los reportes abiertos más recientes, con botones para cerrarlos aquí mismo. */
+function ModerationQueue({ open }: { open: number }) {
+  const [reports, setReports] = useState<Report[] | undefined>();
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  useShortLinks();
+
+  useEffect(() => {
+    void Promise.all([
+      api<{ reports: Report[] }>('/moderation/reports?estado=abierto&limit=5'),
+      api<{ settings: Pick<ModerationSettings, 'reportReasons'> }>('/moderation/settings'),
+    ]).then(([list, settings]) => {
+      if (list.ok) setReports(list.data.reports);
+      else setError(list.message);
+      if (settings.ok) setLabels(Object.fromEntries(settings.data.settings.reportReasons.map((reason) => [reason.clave, reason.etiqueta])));
+    });
+  }, []);
+
+  async function close(report: Report, status: 'resuelto' | 'descartado') {
+    setBusy(report.id);
+    setError(undefined);
+    const result = await api(`/moderation/reports/${report.id}/close`, { method: 'POST', body: { status, note: '' } });
+    setBusy(undefined);
+    if (!result.ok) return setError(result.message);
+    setReports((current) => current?.filter((item) => item.id !== report.id));
+    refreshModerationSummary();
+  }
+
+  return (
+    <section className="admin-panel admin-queue" aria-labelledby="admin-queue-title">
+      <div className="admin-panel-head">
+        <h2 id="admin-queue-title">
+          Cola de moderación {open > 0 && <span className="admin-accent">· {open}</span>}
+        </h2>
+        <Link href="/moderacion" className="admin-quiet-link">
+          Ver todo
+        </Link>
+      </div>
+      {error && <p className="error admin-panel-note">{error}</p>}
+      {!reports ? (
+        !error && <p className="admin-panel-note muted">Cargando…</p>
+      ) : reports.length === 0 ? (
+        <p className="admin-panel-note muted">No hay reportes abiertos. Todo en calma.</p>
+      ) : (
+        <ul className="admin-queue-list">
+          {reports.map((report) => {
+            const link = reportLink(report);
+            return (
+              <li key={report.id}>
+                <span className={`admin-pill tone-${report.targetKind === 'perfil' ? 'lavender' : report.targetKind === 'privado' ? 'butter' : 'rose'}`}>
+                  {KIND_LABELS[report.targetKind]}
+                </span>
+                <div className="admin-queue-text">
+                  {link ? <Link href={link}>{reportTitle(report)}</Link> : <strong>{reportTitle(report)}</strong>}
+                  <small>
+                    {labels[report.reason] ?? report.reason} · lo reportó {report.reporterName ?? 'alguien'} · {timeAgo(report.createdAt)}
+                  </small>
+                </div>
+                <span className="admin-queue-actions">
+                  <button type="button" className="small" disabled={busy === report.id} onClick={() => void close(report, 'resuelto')}>
+                    Resolver
+                  </button>
+                  <button type="button" className="small secondary" disabled={busy === report.id} onClick={() => void close(report, 'descartado')}>
+                    Descartar
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface Stat {
+  label: string;
+  value: string;
+  note: string;
+  tone: 'mint' | 'lavender' | 'rose' | 'butter';
+}
+
+/**
+ * /admin: el Escritorio. Cifras, la cola de moderación (si modera algo), la estructura del foro,
+ * el registro del equipo y los grupos. Cada bloque sale solo si quien mira puede verlo.
+ */
+export function AdminDashboard({ session }: { session: Session }) {
+  const tools = useAdminTools();
+  const communityName = useShellCommunityName();
+  const [summary, setSummary] = useState<ModerationSummary | undefined>();
+  const [members, setMembers] = useState<number | undefined>();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [forums, setForums] = useState<Forum[]>([]);
+  const [groups, setGroups] = useState<Group[] | undefined>();
+  const [log, setLog] = useState<ModerationLogEntry[] | undefined>();
+  const [loadedAt] = useState(() => new Date());
+  const canGroups = Boolean(tools?.includes('groups.manage'));
+  const canAccess = Boolean(tools?.includes('access.manage'));
+
+  useEffect(() => {
+    document.title = 'Escritorio · Administración';
+    void Promise.all([
+      api<ModerationSummary>('/moderation/summary'),
+      api<{ total: number }>('/directory?limit=1'),
+      api<{ categories: Category[] }>('/categories'),
+      api<{ forums: Forum[] }>('/forums'),
+    ]).then(([mod, dir, cats, fors]) => {
+      if (mod.ok) setSummary(mod.data);
+      if (dir.ok) setMembers(dir.data.total);
+      if (cats.ok) setCategories(cats.data.categories);
+      if (fors.ok) setForums(fors.data.forums);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!canGroups) return;
+    void api<{ groups: Group[] }>('/groups').then((result) => result.ok && setGroups(result.data.groups));
+  }, [canGroups]);
+
+  useEffect(() => {
+    if (!summary?.canManage) return;
+    void api<{ entries: ModerationLogEntry[] }>('/moderation/log?limit=6').then((result) => result.ok && setLog(result.data.entries));
+  }, [summary?.canManage]);
+
+  // Mantener al día la cifra de reportes cuando se cierra uno desde la cola.
+  useEffect(() => {
+    const reload = () => void api<ModerationSummary>('/moderation/summary').then((result) => result.ok && setSummary(result.data));
+    window.addEventListener('goblins:moderacion', reload);
+    return () => window.removeEventListener('goblins:moderacion', reload);
+  }, []);
+
+  if (tools === undefined || !summary) return <p className="notice">Cargando…</p>;
+  if (tools.length === 0 && !summary.canModerate) {
+    return <p className="notice">No tienes ninguna herramienta de administración en esta comunidad.</p>;
+  }
+
+  const topics = forums.reduce((total, forum) => total + forum.topicCount, 0);
+  const stats: Stat[] = [
+    { label: 'Miembros', value: members === undefined ? '—' : String(members), note: 'en la comunidad', tone: 'mint' },
+    { label: 'Temas', value: String(topics), note: `en ${forums.length} ${forums.length === 1 ? 'foro' : 'foros'}`, tone: 'lavender' },
+  ];
+  if (summary.canModerate) {
+    stats.push({ label: 'Reportes', value: String(summary.openReports), note: 'por revisar', tone: 'rose' });
+  }
+  if (groups) stats.push({ label: 'Grupos', value: String(groups.length), note: 'en la comunidad', tone: 'butter' });
+  else stats.push({ label: 'Categorías', value: String(categories.length), note: 'en el foro', tone: 'butter' });
+
+  const sortedCategories = [...categories].sort((a, b) => a.position - b.position);
+  const byPosition = (a: Forum, b: Forum) => a.position - b.position;
+  /** Foros de una categoría en orden, cada subforo justo debajo de su foro. */
+  const forumsOf = (categoryId: string): { forum: Forum; depth: number }[] => {
+    const out: { forum: Forum; depth: number }[] = [];
+    const walk = (parent: string | null, depth: number) => {
+      forums
+        .filter((forum) => forum.categoryId === categoryId && forum.parentForumId === parent)
+        .sort(byPosition)
+        .forEach((forum) => {
+          out.push({ forum, depth });
+          walk(forum.id, depth + 1);
+        });
+    };
+    walk(null, 0);
+    return out;
+  };
+
+  return (
+    <div className="admin-dashboard">
+      <h1 className="admin-title">Escritorio</h1>
+      <dl className="admin-props">
+        <dt>Comunidad</dt>
+        <dd>
+          {communityName}
+          {members !== undefined && ` · ${members} ${members === 1 ? 'miembro' : 'miembros'}`}
+        </dd>
+        <dt>Actualizado</dt>
+        <dd>Hoy, {loadedAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</dd>
+      </dl>
+
+      <div className="admin-stats">
+        {stats.map((stat) => (
+          <div key={stat.label} className={`admin-stat tone-${stat.tone}`}>
+            <span className="admin-stat-label">{stat.label}</span>
+            <strong>{stat.value}</strong>
+            <span className="admin-stat-note">{stat.note}</span>
+          </div>
+        ))}
+      </div>
+
+      {summary.canModerate && <ModerationQueue open={summary.openReports} />}
+
+      <section className="admin-block" aria-labelledby="admin-structure-title">
+        <div className="admin-block-head">
+          <h2 id="admin-structure-title">Estructura</h2>
+          {session.role === 'admin' && (
+            <Link href="/" className="admin-accent-link">
+              + Crear o reordenar en la portada
+            </Link>
+          )}
+        </div>
+        {sortedCategories.length === 0 ? (
+          <p className="muted">Todavía no hay categorías.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Foro</th>
+                  <th scope="col">Visibilidad</th>
+                  <th scope="col">Temas</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedCategories.map((category) => {
+                  const catVisibility = visibilityOf(category);
+                  return (
+                    <Fragment key={category.id}>
+                      <tr id={`categoria-${category.id}`} className="admin-cat-row">
+                        <th scope="colgroup" colSpan={4}>
+                          {category.name}
+                          {catVisibility && catVisibility.label !== 'Público' && <span className={`admin-pill tone-${catVisibility.tone}`}>{catVisibility.label}</span>}
+                        </th>
+                      </tr>
+                      {forumsOf(category.id).map(({ forum, depth }) => {
+                        const visibility = visibilityOf(forum);
+                        return (
+                          <tr key={forum.id}>
+                            <td style={{ paddingLeft: `${16 + depth * 20}px` }}>
+                              <span className="admin-forum-name">{forum.name}</span>
+                              {forum.isLocked && <span className="muted"> · cerrado</span>}
+                            </td>
+                            <td>{visibility ? <span className={`admin-pill tone-${visibility.tone}`}>{visibility.label}</span> : <span className="muted">—</span>}</td>
+                            <td>{forum.topicCount}</td>
+                            <td className="actions">
+                              <Link href={`/forums/${forum.id}`}>Abrir</Link>
+                              {canAccess && <Link href="/admin/permissions">Permisos</Link>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {(log || groups) && (
+        <div className="admin-two">
+          {log && (
+            <section className="admin-block" aria-labelledby="admin-log-title">
+              <h2 id="admin-log-title">Registro del equipo</h2>
+              {log.length === 0 ? (
+                <p className="muted">Todavía no hay acciones de moderación.</p>
+              ) : (
+                <ul className="admin-log">
+                  {log.map((entry) => (
+                    <li key={entry.id}>
+                      <strong>{entry.actorName ?? 'Automático'}</strong> {(ACTION_LABELS[entry.action] ?? entry.action).toLocaleLowerCase('es')}
+                      {entry.targetUserName ? ` a ${entry.targetUserName}` : ''} <span className="muted">{timeAgo(entry.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {groups && (
+            <section className="admin-block" aria-labelledby="admin-groups-title">
+              <h2 id="admin-groups-title">Grupos</h2>
+              {groups.length === 0 ? (
+                <p className="muted">
+                  Aún no hay grupos. <Link href="/admin/groups">Crear uno</Link>
+                </p>
+              ) : (
+                <ul className="admin-groups">
+                  {groups.map((group) => (
+                    <li key={group.id}>
+                      <Link href="/admin/groups">{group.name}</Link>
+                      <span>{group.memberCount}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
