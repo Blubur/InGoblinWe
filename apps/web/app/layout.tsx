@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 // Se descargan al compilar y se sirven desde el propio dominio.
 const body = DM_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-body' });
 const display = Lora({ subsets: ['latin'], display: 'swap', variable: '--font-display' });
-// Letra redondeada de Administración (diseño «Estudio, un poco kawaii»).
+// Letra redondeada del diseño «Estudio» (todo el sitio; la variable se llama así por Administración).
 const admin = Nunito({ subsets: ['latin'], display: 'swap', variable: '--font-admin' });
 
 export const metadata: Metadata = {
