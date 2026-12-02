@@ -975,9 +975,29 @@ function messageFrom(body: unknown, status: number): string {
   return `Error inesperado (HTTP ${status})`;
 }
 
+const CSRF_REJECTED = 'Token CSRF no válido';
+
+/**
+ * Si el servidor rechaza el token CSRF (la sesión cambió en otra pestaña, se volvió a entrar con
+ * otra cuenta…), se pide el de la sesión actual. Devuelve si se pudo renovar.
+ */
+async function renewCsrfToken(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/v1/auth/me', { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return false;
+    const body = (await response.json()) as { csrfToken?: unknown };
+    if (typeof body.csrfToken !== 'string') return false;
+    csrfToken = body.csrfToken;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function api<T = unknown>(
   path: string,
   options: { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown } = {},
+  retried = false,
 ): Promise<ApiResult<T>> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -1004,6 +1024,13 @@ export async function api<T = unknown>(
   } catch {
     body = undefined;
   }
-  if (!response.ok) return { ok: false, status: response.status, message: messageFrom(body, response.status) };
+  if (!response.ok) {
+    const message = messageFrom(body, response.status);
+    // Token caducado o de otra sesión: se renueva y se repite la petición una sola vez.
+    if (response.status === 403 && message === CSRF_REJECTED && method !== 'GET' && !retried && (await renewCsrfToken())) {
+      return api<T>(path, options, true);
+    }
+    return { ok: false, status: response.status, message };
+  }
   return { ok: true, status: response.status, data: body as T };
 }
