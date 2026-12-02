@@ -583,7 +583,9 @@ button {
   cursor: pointer;
   transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
 }
-
+.margen {
+  margin-left: 25px;
+}
 button:hover:not(:disabled) {
   filter: brightness(1.07);
 }
