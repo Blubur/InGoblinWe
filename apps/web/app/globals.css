@@ -620,6 +620,30 @@ button.small.secondary {
   box-shadow: 0 3px 0 var(--sage-soft);
 }
 
+button.danger {
+  padding: 7px 20px;
+  border: 2px solid #f5b99a;
+  background: #ffe3d6;
+  box-shadow: 0 4px 0 #f5b99a;
+  color: #8a3a1c;
+}
+
+button.danger:hover:not(:disabled) {
+  filter: none;
+  background: #ffd4bf;
+}
+
+button.danger:active:not(:disabled) {
+  box-shadow: 0 1px 0 #f5b99a;
+}
+
+input.search-input {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  margin: 8px 0 14px;
+}
+
 .form button[type='submit'] {
   justify-self: start;
 }
@@ -3229,6 +3253,16 @@ svg.icono:not([width]) {
 }
 
 /* ---------- Moderación ---------- */
+
+.platform-banner {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 2px solid #dcb95e;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--gold) 20%, #ffffff);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
 
 .sanction-banner {
   margin: 0 0 14px;

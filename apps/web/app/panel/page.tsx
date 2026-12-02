@@ -7,11 +7,16 @@ import { AppShell, StatCard, type NavItem } from '../../components/AppShell';
 import {
   api,
   setCsrfToken,
+  type AccountDetail,
   type AccountSummary,
+  type ActiveCommunityEntry,
+  type CommunityOverviewData,
   type CommunitySummary,
   type CreatedCommunity,
+  type GrowthWeek,
   type Me,
   type PlatformAuditEntry,
+  type PlatformBannerSetting,
   type PlatformStats,
 } from '../../lib/api';
 
@@ -19,8 +24,12 @@ import {
 const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'community.create': 'creó la comunidad',
   'community.status': 'cambió el estado de la comunidad',
+  'community.delete': 'borró la comunidad',
+  'community.transfer': 'traspasó la administración de la comunidad',
   'account.can_create_communities': 'cambió el permiso de crear comunidades de',
   'account.status': 'cambió el estado de la cuenta',
+  'account.promote_owner': 'nombró propietaria a la cuenta',
+  'platform.banner': 'cambió el aviso global',
 };
 
 export default function PanelPage() {
@@ -35,6 +44,16 @@ export default function PanelPage() {
   const [auditLog, setAuditLog] = useState<PlatformAuditEntry[]>([]);
   const [auditError, setAuditError] = useState<string | undefined>();
   const [auditDone, setAuditDone] = useState(false);
+  const [accountSearch, setAccountSearch] = useState('');
+  const [accountDetail, setAccountDetail] = useState<AccountDetail | undefined>();
+  const [accountDetailError, setAccountDetailError] = useState<string | undefined>();
+  const [communityDetail, setCommunityDetail] = useState<{ community: CommunitySummary; overview: CommunityOverviewData } | undefined>();
+  const [communityDetailError, setCommunityDetailError] = useState<string | undefined>();
+  const [growth, setGrowth] = useState<GrowthWeek[]>([]);
+  const [activeCommunities, setActiveCommunities] = useState<ActiveCommunityEntry[]>([]);
+  const [banner, setBannerState] = useState<PlatformBannerSetting>({ message: '', enabled: false });
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [bannerSaved, setBannerSaved] = useState(false);
 
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
@@ -87,6 +106,92 @@ export default function PanelPage() {
     setServiceStatus(result.ok ? 'ok' : 'error');
   }, []);
 
+  const loadGrowth = useCallback(async () => {
+    const result = await api<{ weeks: GrowthWeek[] }>('/platform/growth');
+    if (result.ok) setGrowth(result.data.weeks);
+  }, []);
+
+  const loadActiveCommunities = useCallback(async () => {
+    const result = await api<{ communities: ActiveCommunityEntry[] }>('/platform/active-communities');
+    if (result.ok) setActiveCommunities(result.data.communities);
+  }, []);
+
+  const loadBanner = useCallback(async () => {
+    const result = await api<PlatformBannerSetting>('/platform/banner');
+    if (result.ok) setBannerState(result.data);
+  }, []);
+
+  async function openAccount(id: string) {
+    setAccountDetailError(undefined);
+    const result = await api<AccountDetail>(`/platform/users/${id}`);
+    if (!result.ok) {
+      setAccountDetailError(result.message);
+      return;
+    }
+    setAccountDetail(result.data);
+    setCommunityDetail(undefined);
+  }
+
+  async function openCommunity(community: CommunitySummary) {
+    setCommunityDetailError(undefined);
+    const result = await api<CommunityOverviewData>(`/communities/${community.id}/overview`);
+    if (!result.ok) {
+      setCommunityDetailError(result.message);
+      return;
+    }
+    setCommunityDetail({ community, overview: result.data });
+    setAccountDetail(undefined);
+  }
+
+  async function promoteOwner(account: AccountSummary) {
+    if (!window.confirm(`¿Nombrar propietaria a «${account.displayName}»? No se puede deshacer desde el panel.`)) return;
+    const result = await api(`/platform/users/${account.id}/promote`, { method: 'PATCH' });
+    if (!result.ok) {
+      setAccountsError(result.message);
+      return;
+    }
+    await Promise.all([loadAccounts(), loadAuditLog()]);
+  }
+
+  async function transferAdmin(community: CommunitySummary, newAdminUserId: string) {
+    const result = await api(`/communities/${community.id}/admin`, { method: 'PATCH', body: { userId: newAdminUserId } });
+    if (!result.ok) {
+      setCommunityDetailError(result.message);
+      return;
+    }
+    if (me) await loadCommunities(me.role);
+    await Promise.all([loadAuditLog(), openCommunity(community)]);
+  }
+
+  async function deleteCommunity(community: CommunitySummary) {
+    const typed = window.prompt(
+      `Esto borra «${community.name}» y todo su contenido para siempre. Escribe su identificador (${community.slug}) para confirmarlo:`,
+    );
+    if (typed === null) return;
+    const result = await api(`/communities/${community.id}`, { method: 'DELETE', body: { slug: typed } });
+    if (!result.ok) {
+      setLoadError(result.message);
+      return;
+    }
+    setCommunityDetail(undefined);
+    if (me) await loadCommunities(me.role);
+    await Promise.all([loadStats(), loadAuditLog()]);
+  }
+
+  async function saveBanner(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBannerBusy(true);
+    setBannerSaved(false);
+    const result = await api<PlatformBannerSetting>('/platform/banner', { method: 'PUT', body: banner });
+    setBannerBusy(false);
+    if (!result.ok) {
+      setAccountsError(result.message);
+      return;
+    }
+    setBannerSaved(true);
+    await loadAuditLog();
+  }
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -100,13 +205,31 @@ export default function PanelPage() {
       setMe(result.data.user);
       await loadCommunities(result.data.user.role);
       if (result.data.user.role === 'owner') {
-        await Promise.all([loadAccounts(), loadStats(), loadServiceStatus(), loadAuditLog()]);
+        await Promise.all([
+          loadAccounts(),
+          loadStats(),
+          loadServiceStatus(),
+          loadAuditLog(),
+          loadGrowth(),
+          loadActiveCommunities(),
+          loadBanner(),
+        ]);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [router, loadCommunities, loadAccounts, loadStats, loadServiceStatus, loadAuditLog]);
+  }, [
+    router,
+    loadCommunities,
+    loadAccounts,
+    loadStats,
+    loadServiceStatus,
+    loadAuditLog,
+    loadGrowth,
+    loadActiveCommunities,
+    loadBanner,
+  ]);
 
   async function createCommunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -280,9 +403,19 @@ export default function PanelPage() {
                     </td>
                     <td>{community.memberCount}</td>
                     <td className="actions">
+                      {isOwner && (
+                        <button type="button" className="secondary" onClick={() => openCommunity(community)}>
+                          Ver
+                        </button>
+                      )}
                       <button type="button" className="secondary" onClick={() => toggleStatus(community)}>
                         {community.status === 'active' ? 'Suspender' : 'Reactivar'}
                       </button>
+                      {isOwner && community.status === 'suspended' && (
+                        <button type="button" className="danger" onClick={() => deleteCommunity(community)}>
+                          Borrar
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -290,10 +423,54 @@ export default function PanelPage() {
             </table>
           </div>
         )}
+        {communityDetailError && <p className="error">{communityDetailError}</p>}
+        {communityDetail && (
+          <div className="card">
+            <h3>{communityDetail.community.name}</h3>
+            <p className="muted">
+              {communityDetail.overview.topicsTotal} temas, {communityDetail.overview.postsTotal} mensajes
+              {communityDetail.overview.lastActivityAt
+                ? `, última actividad el ${new Date(communityDetail.overview.lastActivityAt).toLocaleString('es-ES')}`
+                : ', sin actividad todavía'}
+              .
+            </p>
+            <h4>Miembros recientes</h4>
+            {communityDetail.overview.recentMembers.length === 0 ? (
+              <p className="muted">Todavía no tiene miembros.</p>
+            ) : (
+              <ul className="plain-list">
+                {communityDetail.overview.recentMembers.map((member) => (
+                  <li key={member.userId}>
+                    {member.displayName} — {member.role === 'admin' ? 'administra' : 'miembro'}
+                    {member.role !== 'admin' && (
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => transferAdmin(communityDetail.community, member.userId)}
+                      >
+                        Hacer administradora
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="secondary" onClick={() => setCommunityDetail(undefined)}>
+              Cerrar
+            </button>
+          </div>
+        )}
       </section>
       {isOwner && (
         <section>
           <h2>Cuentas</h2>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Buscar por nombre o email…"
+            value={accountSearch}
+            onChange={(event) => setAccountSearch(event.target.value)}
+          />
           {accountsError && <p className="error">{accountsError}</p>}
           {accounts.length === 0 && !accountsError ? (
             <p className="muted">Todavía no hay cuentas.</p>
@@ -311,7 +488,15 @@ export default function PanelPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {accounts.map((account) => (
+                  {accounts
+                    .filter((account) => {
+                      const query = accountSearch.trim().toLowerCase();
+                      if (!query) return true;
+                      return (
+                        account.displayName.toLowerCase().includes(query) || account.email.toLowerCase().includes(query)
+                      );
+                    })
+                    .map((account) => (
                     <tr key={account.id}>
                       <td>{account.displayName}</td>
                       <td>{account.email}</td>
@@ -331,6 +516,9 @@ export default function PanelPage() {
                         </span>
                       </td>
                       <td className="actions">
+                        <button type="button" className="secondary" onClick={() => openAccount(account.id)}>
+                          Ver
+                        </button>
                         {!account.isPlatformOwner && (
                           <>
                             <button type="button" className="secondary" onClick={() => toggleCreator(account)}>
@@ -339,6 +527,9 @@ export default function PanelPage() {
                             <button type="button" className="secondary" onClick={() => toggleAccountStatus(account)}>
                               {account.status === 'active' ? 'Suspender' : 'Reactivar'}
                             </button>
+                            <button type="button" className="danger" onClick={() => promoteOwner(account)}>
+                              Nombrar propietaria
+                            </button>
                           </>
                         )}
                       </td>
@@ -346,6 +537,29 @@ export default function PanelPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {accountDetailError && <p className="error">{accountDetailError}</p>}
+          {accountDetail && (
+            <div className="card">
+              <h3>{accountDetail.user.displayName}</h3>
+              <p className="muted">{accountDetail.user.email}</p>
+              <h4>Comunidades</h4>
+              {accountDetail.memberships.length === 0 ? (
+                <p className="muted">No pertenece a ninguna comunidad.</p>
+              ) : (
+                <ul className="plain-list">
+                  {accountDetail.memberships.map((membership) => (
+                    <li key={membership.communityId}>
+                      {membership.name} ({membership.slug}) — {membership.role === 'admin' ? 'administra' : 'miembro'}, comunidad{' '}
+                      {membership.status === 'active' ? 'activa' : 'suspendida'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="secondary" onClick={() => setAccountDetail(undefined)}>
+                Cerrar
+              </button>
             </div>
           )}
         </section>
@@ -368,6 +582,69 @@ export default function PanelPage() {
               />
               <StatCard label="Temas y mensajes" value={stats.topicsTotal + stats.postsTotal} note="en toda la plataforma" tone="periwinkle" />
             </div>
+          )}
+          <h3>Aviso global</h3>
+          <form className="card" onSubmit={saveBanner}>
+            <label htmlFor="banner-message">Mensaje</label>
+            <textarea
+              id="banner-message"
+              value={banner.message}
+              maxLength={500}
+              rows={2}
+              onChange={(event) => setBannerState((current) => ({ ...current, message: event.target.value }))}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={banner.enabled}
+                onChange={(event) => setBannerState((current) => ({ ...current, enabled: event.target.checked }))}
+              />{' '}
+              Mostrar este aviso en todas las comunidades
+            </label>
+            <button type="submit" disabled={bannerBusy}>
+              {bannerBusy ? 'Guardando…' : 'Guardar aviso'}
+            </button>
+            {bannerSaved && <span className="muted"> Guardado.</span>}
+          </form>
+          <h3>Crecimiento (últimas semanas)</h3>
+          {growth.length === 0 ? (
+            <p className="muted">Todavía no hay datos suficientes.</p>
+          ) : (
+            <div className="card table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Semana</th>
+                    <th>Cuentas nuevas</th>
+                    <th>Comunidades nuevas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {growth.map((week) => (
+                    <tr key={week.weekStart}>
+                      <td>{new Date(week.weekStart).toLocaleDateString('es-ES')}</td>
+                      <td>{week.accounts}</td>
+                      <td>{week.communities}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h3>Comunidades más activas</h3>
+          {activeCommunities.length === 0 ? (
+            <p className="muted">Todavía no hay actividad que mostrar.</p>
+          ) : (
+            <ul className="plain-list">
+              {activeCommunities.map((community) => (
+                <li key={community.id}>
+                  {community.name} ({community.slug}) — {community.recentTopics} temas, {community.recentPosts} mensajes
+                  {community.lastActivityAt
+                    ? `, última actividad el ${new Date(community.lastActivityAt).toLocaleString('es-ES')}`
+                    : ''}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}

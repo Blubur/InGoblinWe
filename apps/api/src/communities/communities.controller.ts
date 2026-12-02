@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Inject,
@@ -13,7 +14,7 @@ import {
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { CommunitiesService } from './communities.service';
-import { communityIdSchema, createCommunitySchema, setStatusSchema } from './schemas';
+import { communityIdSchema, confirmDeleteSchema, createCommunitySchema, setStatusSchema, transferAdminSchema } from './schemas';
 
 /**
  * Gestión de comunidades: solo desde el panel central. El propietario de la
@@ -83,5 +84,30 @@ export class CommunitiesController {
       isOwner: auth.role === 'owner',
     });
     return { community };
+  }
+
+  /** Ficha de una comunidad sin entrar en ella: miembros recientes y actividad. Solo el propietario. */
+  @Get(':id/overview')
+  async overview(@Req() req: AuthRequest, @Param('id') id: string) {
+    requireOwner(req);
+    return this.communities.overview(parse(communityIdSchema, id));
+  }
+
+  /** Pasa la administración a otra cuenta, ya miembro de la comunidad. Solo el propietario. */
+  @Patch(':id/admin')
+  async transferAdmin(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    const { userId } = parse(transferAdminSchema, body);
+    await this.communities.transferAdmin(parse(communityIdSchema, id), userId, auth.userId);
+    return { ok: true };
+  }
+
+  /** Borra la comunidad de verdad. Solo si está suspendida, y escribiendo su identificador. Solo el propietario. */
+  @Delete(':id')
+  async delete(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    const { slug } = parse(confirmDeleteSchema, body);
+    await this.communities.delete(parse(communityIdSchema, id), slug, auth.userId);
+    return { ok: true };
   }
 }

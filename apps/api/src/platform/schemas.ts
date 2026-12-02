@@ -18,3 +18,9 @@ export const setUserStatusSchema = z.object({
 export const auditLogQuery = z.object({
   before: z.iso.datetime({ offset: true, message: 'before debe ser una fecha ISO' }).optional(),
 });
+
+/** PUT /platform/banner */
+export const setBannerSchema = z.object({
+  message: z.string().trim().max(500, 'Como mucho 500 caracteres'),
+  enabled: z.boolean({ message: 'enabled debe ser true o false' }),
+});

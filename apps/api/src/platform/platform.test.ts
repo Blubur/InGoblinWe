@@ -202,3 +202,50 @@ test('servicio: el registro pagina con before, lo más reciente primero', async 
     assert.ok(older.every((e) => new Date(e.createdAt).getTime() < new Date(page[0]!.createdAt).getTime()));
   }
 });
+
+test('servicio: ficha de cuenta con sus comunidades', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const r = await pool.query(
+    `INSERT INTO users (email, display_name, password_hash) VALUES ('con-ficha@example.com', 'Ficha', 'x') RETURNING id`,
+  );
+  const id = r.rows[0].id as string;
+  const detail = await service.accountDetail(id);
+  assert.equal(detail.user.id, id);
+  assert.deepEqual(detail.memberships, []);
+  await assert.rejects(service.accountDetail('00000000-0000-0000-0000-000000000000'), (e) => e instanceof NotFoundException);
+});
+
+test('servicio: nombra propietaria, deja constancia, y no admite deshacerlo desde aquí', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const r = await pool.query(
+    `INSERT INTO users (email, display_name, password_hash) VALUES ('futura-dueña@example.com', 'Futura', 'x') RETURNING id`,
+  );
+  const id = r.rows[0].id as string;
+  const promoted = await service.promoteToOwner(id, actorId);
+  assert.equal(promoted.isPlatformOwner, true);
+  const entries = await service.auditLog();
+  assert.ok(entries.some((e) => e.action === 'account.promote_owner' && e.targetId === id));
+  await assert.rejects(
+    service.promoteToOwner('00000000-0000-0000-0000-000000000000', actorId),
+    (e) => e instanceof NotFoundException,
+  );
+});
+
+test('servicio: crecimiento semanal y comunidades más activas no fallan sin datos', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const growth = await service.growth(4);
+  assert.equal(growth.length, 4);
+  assert.ok(growth.every((w) => typeof w.accounts === 'number' && typeof w.communities === 'number'));
+  const active = await service.activeCommunities({ days: 7, limit: 5 });
+  assert.ok(Array.isArray(active));
+});
+
+test('servicio: el aviso global se guarda y se recupera', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const saved = await service.setBanner({ message: 'Mantenimiento esta noche', enabled: true }, actorId);
+  assert.deepEqual(saved, { message: 'Mantenimiento esta noche', enabled: true });
+  assert.deepEqual(await service.banner(), { message: 'Mantenimiento esta noche', enabled: true });
+  const entries = await service.auditLog();
+  assert.ok(entries.some((e) => e.action === 'platform.banner' && e.detail.enabled === true));
+  await service.setBanner({ message: '', enabled: false }, actorId);
+});

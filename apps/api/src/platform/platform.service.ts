@@ -1,13 +1,23 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
+  getPlatformBanner,
+  listAccountMemberships,
   listPlatformAuditLog,
   listUsers,
   logPlatformAction,
+  mostActiveCommunities,
+  platformGrowth,
   platformStats,
+  promoteToPlatformOwner,
   setCanCreateCommunities,
+  setPlatformBanner,
   setUserStatus,
+  type AccountMembership,
+  type ActiveCommunity,
+  type GrowthWeek,
   type Pool,
   type PlatformAuditEntry,
+  type PlatformBanner,
   type PlatformStats,
   type UserStatus,
   type UserSummary,
@@ -25,8 +35,38 @@ export class PlatformService {
     return platformStats(this.pool);
   }
 
+  growth(weeks?: number): Promise<GrowthWeek[]> {
+    return platformGrowth(this.pool, weeks);
+  }
+
+  activeCommunities(options?: { days?: number; limit?: number }): Promise<ActiveCommunity[]> {
+    return mostActiveCommunities(this.pool, options);
+  }
+
+  banner(): Promise<PlatformBanner> {
+    return getPlatformBanner(this.pool);
+  }
+
+  async setBanner(banner: PlatformBanner, actorUserId: string): Promise<PlatformBanner> {
+    await setPlatformBanner(this.pool, banner);
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'platform.banner',
+      targetType: 'platform',
+      detail: { message: banner.message, enabled: banner.enabled },
+    });
+    return banner;
+  }
+
   auditLog(options: { before?: string; limit?: number } = {}): Promise<PlatformAuditEntry[]> {
     return listPlatformAuditLog(this.pool, options);
+  }
+
+  /** Ficha de una cuenta: sus datos de siempre más las comunidades de las que es miembro. */
+  async accountDetail(id: string): Promise<{ user: UserSummary; memberships: AccountMembership[] }> {
+    const user = await this.findSummary(id);
+    const memberships = await listAccountMemberships(this.pool, id);
+    return { user, memberships };
   }
 
   /**
@@ -67,6 +107,18 @@ export class PlatformService {
       targetId: id,
       detail: { status },
     });
+    return this.findSummary(id);
+  }
+
+  /**
+   * Nombra propietaria a otra cuenta. No se puede deshacer desde aquí (a propósito: evita
+   * dejar la plataforma sin nadie que pueda recuperarla si alguien se equivoca de cuenta).
+   */
+  async promoteToOwner(id: string, actorUserId: string): Promise<UserSummary> {
+    if (!(await promoteToPlatformOwner(this.pool, id))) {
+      throw new NotFoundException('Cuenta no encontrada');
+    }
+    await logPlatformAction(this.pool, { actorUserId, action: 'account.promote_owner', targetType: 'user', targetId: id });
     return this.findSummary(id);
   }
 

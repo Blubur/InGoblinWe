@@ -54,8 +54,12 @@ export async function platformStats(db: Queryable): Promise<PlatformStats> {
 export type PlatformAuditAction =
   | 'community.create'
   | 'community.status'
+  | 'community.delete'
+  | 'community.transfer'
   | 'account.can_create_communities'
-  | 'account.status';
+  | 'account.status'
+  | 'account.promote_owner'
+  | 'platform.banner';
 
 /** Una línea del registro del panel central. */
 export interface PlatformAuditEntry {
@@ -114,4 +118,116 @@ export async function listPlatformAuditLog(db: Queryable, options: { before?: st
     detail: row.detail,
     createdAt: row.created_at.toISOString(),
   }));
+}
+
+/** Una semana del gráfico de altas: cuántas cuentas y comunidades nuevas empezaron esa semana. */
+export interface GrowthWeek {
+  weekStart: string;
+  accounts: number;
+  communities: number;
+}
+
+interface GrowthRow {
+  week_start: Date;
+  accounts: string;
+  communities: string;
+}
+
+/**
+ * Altas por semana, de las últimas `weeks` semanas hacia atrás (la semana actual incluida,
+ * aunque esté a medias). Cuenta por `created_at`, así que no hace falta guardar nada aparte.
+ */
+export async function platformGrowth(db: Queryable, weeks = 12): Promise<GrowthWeek[]> {
+  const result = await db.query<GrowthRow>(
+    `WITH weeks AS (
+       SELECT date_trunc('week', now()) - (n || ' weeks')::interval AS week_start
+         FROM generate_series(0, $1 - 1) AS n
+     )
+     SELECT w.week_start,
+            (SELECT count(*) FROM users u WHERE date_trunc('week', u.created_at) = w.week_start) AS accounts,
+            (SELECT count(*) FROM communities c WHERE date_trunc('week', c.created_at) = w.week_start) AS communities
+       FROM weeks w
+      ORDER BY w.week_start`,
+    [weeks],
+  );
+  return result.rows.map((row) => ({
+    weekStart: row.week_start.toISOString(),
+    accounts: Number(row.accounts),
+    communities: Number(row.communities),
+  }));
+}
+
+/** Una comunidad en el ranking de actividad reciente. */
+export interface ActiveCommunity {
+  id: string;
+  slug: string;
+  name: string;
+  recentTopics: number;
+  recentPosts: number;
+  lastActivityAt: string | null;
+}
+
+interface ActiveCommunityRow {
+  id: string;
+  slug: string;
+  name: string;
+  recent_topics: string;
+  recent_posts: string;
+  last_activity_at: Date | null;
+}
+
+/** Las comunidades activas con más mensajes en los últimos `days` días, la más activa primero. */
+export async function mostActiveCommunities(db: Queryable, options: { days?: number; limit?: number } = {}): Promise<ActiveCommunity[]> {
+  const days = options.days ?? 7;
+  const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
+  const result = await db.query<ActiveCommunityRow>(
+    `SELECT c.id, c.slug, c.name,
+            (SELECT count(*) FROM topics t WHERE t.community_id = c.id AND t.created_at >= now() - ($1 || ' days')::interval) AS recent_topics,
+            (SELECT count(*) FROM posts p WHERE p.community_id = c.id AND p.created_at >= now() - ($1 || ' days')::interval) AS recent_posts,
+            (SELECT max(t.last_post_at) FROM topics t WHERE t.community_id = c.id) AS last_activity_at
+       FROM communities c
+      WHERE c.status = 'active'
+      ORDER BY recent_posts DESC, recent_topics DESC, last_activity_at DESC NULLS LAST
+      LIMIT $2`,
+    [days, limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    recentTopics: Number(row.recent_topics),
+    recentPosts: Number(row.recent_posts),
+    lastActivityAt: row.last_activity_at?.toISOString() ?? null,
+  }));
+}
+
+/** El aviso global de la plataforma (una fila única). */
+export interface PlatformBanner {
+  message: string;
+  enabled: boolean;
+}
+
+/** Lo que ve cualquier comunidad: null si está apagado, para no tener que comprobar `enabled` fuera. */
+export async function getActivePlatformBanner(db: Queryable): Promise<string | null> {
+  const result = await db.query<{ banner_message: string; banner_enabled: boolean }>(
+    `SELECT banner_message, banner_enabled FROM platform_settings WHERE id = true`,
+  );
+  const row = result.rows[0];
+  return row?.banner_enabled && row.banner_message.trim() ? row.banner_message : null;
+}
+
+/** Lo que ve el propietario en el panel: el mensaje tal cual y si está encendido, aunque esté vacío. */
+export async function getPlatformBanner(db: Queryable): Promise<PlatformBanner> {
+  const result = await db.query<{ banner_message: string; banner_enabled: boolean }>(
+    `SELECT banner_message, banner_enabled FROM platform_settings WHERE id = true`,
+  );
+  const row = result.rows[0];
+  return { message: row?.banner_message ?? '', enabled: row?.banner_enabled ?? false };
+}
+
+export async function setPlatformBanner(db: Queryable, banner: PlatformBanner): Promise<void> {
+  await db.query(
+    `UPDATE platform_settings SET banner_message = $1, banner_enabled = $2, updated_at = now() WHERE id = true`,
+    [banner.message, banner.enabled],
+  );
 }

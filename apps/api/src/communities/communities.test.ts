@@ -337,3 +337,50 @@ test('servicio: listAdministeredBy devuelve solo las comunidades que administra 
   const mine = (await service.listAdministeredBy(u.rows[0].id)).map((c) => c.slug).sort();
   assert.deepEqual(mine, ['mia-1', 'mia-2']);
 });
+
+test('servicio: overview cuenta temas y mensajes, y lista miembros recientes', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const created = await service.create({ slug: 'con-overview', name: 'O' }, creator());
+  const overview = await service.overview(created.id);
+  assert.equal(overview.topicsTotal, 0);
+  assert.equal(overview.postsTotal, 0);
+  assert.equal(overview.recentMembers.length, 1);
+  assert.equal(overview.recentMembers[0]!.role, 'admin');
+  await assert.rejects(service.overview('00000000-0000-0000-0000-000000000000'), (e) => e instanceof NotFoundException);
+});
+
+test('servicio: transferAdmin pasa la administración a otro miembro y deja constancia', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const created = await service.create({ slug: 'con-traspaso', name: 'T' }, creator());
+  const nuevo = await pool.query(
+    `INSERT INTO users (email, display_name, password_hash) VALUES ('nueva-admin@example.com', 'N', 'x') RETURNING id`,
+  );
+  const newAdminId = nuevo.rows[0].id as string;
+  await assert.rejects(
+    service.transferAdmin(created.id, newAdminId, ownerId),
+    (e) => e instanceof BadRequestException,
+  );
+  await pool.query(`INSERT INTO memberships (community_id, user_id, role) VALUES ($1, $2, 'member')`, [created.id, newAdminId]);
+  await service.transferAdmin(created.id, newAdminId, ownerId);
+  const roles = await pool.query(`SELECT user_id, role FROM memberships WHERE community_id = $1 AND role = 'admin'`, [created.id]);
+  assert.equal(roles.rowCount, 1);
+  assert.equal(roles.rows[0].user_id, newAdminId);
+  await assert.rejects(
+    service.transferAdmin('00000000-0000-0000-0000-000000000000', newAdminId, ownerId),
+    (e) => e instanceof NotFoundException,
+  );
+});
+
+test('servicio: delete exige que esté suspendida y que el slug coincida; borra en cascada', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const created = await service.create({ slug: 'para-borrar', name: 'B' }, creator());
+  await assert.rejects(service.delete(created.id, 'para-borrar', ownerId), (e) => e instanceof BadRequestException);
+  await service.setStatus(created.id, 'suspended', { userId: ownerId, isOwner: true });
+  await assert.rejects(service.delete(created.id, 'nombre-equivocado', ownerId), (e) => e instanceof BadRequestException);
+  await service.delete(created.id, 'para-borrar', ownerId);
+  assert.equal((await pool.query(`SELECT 1 FROM communities WHERE id = $1`, [created.id])).rowCount, 0);
+  await assert.rejects(
+    service.delete('00000000-0000-0000-0000-000000000000', 'x', ownerId),
+    (e) => e instanceof NotFoundException,
+  );
+});

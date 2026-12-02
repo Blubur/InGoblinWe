@@ -139,6 +139,16 @@ export async function setCanCreateCommunities(db: Queryable, id: string, enabled
  * propietaria (eso no es cosa de este interruptor); el llamador comprueba eso antes.
  * Devuelve false si la cuenta no existe o es propietaria.
  */
+/**
+ * Nombra propietaria de la plataforma a una cuenta existente. Solo añade el permiso: no hay
+ * forma de quitárselo a nadie desde aquí (eso es a propósito; se evita dejar la plataforma sin
+ * nadie que pueda recuperarla). Devuelve false si la cuenta no existe.
+ */
+export async function promoteToPlatformOwner(db: Queryable, id: string): Promise<boolean> {
+  const result = await db.query(`UPDATE users SET is_platform_owner = true, updated_at = now() WHERE id = $1`, [id]);
+  return (result.rowCount ?? 0) > 0;
+}
+
 export async function setUserStatus(db: Queryable, id: string, status: UserStatus): Promise<boolean> {
   const result = await db.query(
     `UPDATE users SET status = $2, updated_at = now() WHERE id = $1 AND is_platform_owner = false`,

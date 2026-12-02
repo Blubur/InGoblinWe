@@ -144,3 +144,42 @@ export async function setCommunityStatus(
   );
   return result.rows[0] ?? null;
 }
+
+export type TransferAdminResult = { ok: true } | { ok: false; reason: 'community_not_found' | 'not_a_member' };
+
+/**
+ * Pasa la administración de la comunidad a otra cuenta que ya sea miembro: los administradores
+ * actuales quedan como miembros normales y la cuenta indicada pasa a administrar. Una comunidad
+ * con varias administradoras (no es el caso normal, pero el esquema lo permite) se queda con una
+ * sola después de esto.
+ */
+export async function transferCommunityAdmin(pool: Pool, communityId: string, newAdminUserId: string): Promise<TransferAdminResult> {
+  return withTransaction(pool, async (client) => {
+    const exists = await client.query('SELECT 1 FROM communities WHERE id = $1', [communityId]);
+    if (exists.rowCount === 0) return { ok: false, reason: 'community_not_found' };
+    const isMember = await client.query(
+      `UPDATE memberships SET role = 'admin' WHERE community_id = $1 AND user_id = $2 RETURNING user_id`,
+      [communityId, newAdminUserId],
+    );
+    if (isMember.rowCount === 0) return { ok: false, reason: 'not_a_member' };
+    await client.query(
+      `UPDATE memberships SET role = 'member' WHERE community_id = $1 AND role = 'admin' AND user_id <> $2`,
+      [communityId, newAdminUserId],
+    );
+    return { ok: true };
+  });
+}
+
+/**
+ * Borra la comunidad de verdad, con todo lo suyo (la cascada de la base de datos se encarga de
+ * temas, mensajes, membresías, economía, moderación, personalización…). Solo si ya estaba
+ * suspendida: es la señal de que de verdad se quiere borrar, no solo cerrarla un rato. Devuelve
+ * null si no existía o no estaba suspendida.
+ */
+export async function deleteCommunity(db: Queryable, id: string): Promise<CommunityRef | null> {
+  const result = await db.query<CommunityRef>(
+    `DELETE FROM communities WHERE id = $1 AND status = 'suspended' RETURNING id, slug, name, status`,
+    [id],
+  );
+  return result.rows[0] ?? null;
+}

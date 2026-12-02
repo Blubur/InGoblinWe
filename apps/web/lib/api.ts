@@ -139,11 +139,65 @@ export interface PlatformStats {
 export interface PlatformAuditEntry {
   id: string;
   actorEmail: string | null;
-  action: 'community.create' | 'community.status' | 'account.can_create_communities' | 'account.status';
+  action:
+    | 'community.create'
+    | 'community.status'
+    | 'community.delete'
+    | 'community.transfer'
+    | 'account.can_create_communities'
+    | 'account.status'
+    | 'account.promote_owner'
+    | 'platform.banner';
   targetType: string;
   targetId: string | null;
   detail: Record<string, unknown>;
   createdAt: string;
+}
+
+/** Una comunidad de la que una cuenta es miembro, en su ficha del panel central. */
+export interface AccountMembership {
+  communityId: string;
+  slug: string;
+  name: string;
+  status: 'active' | 'suspended';
+  role: 'admin' | 'member';
+}
+
+/** GET /platform/users/:id */
+export interface AccountDetail {
+  user: AccountSummary;
+  memberships: AccountMembership[];
+}
+
+/** GET /communities/:id/overview */
+export interface CommunityOverviewData {
+  recentMembers: { userId: string; displayName: string; role: 'admin' | 'member'; joinedAt: string }[];
+  lastActivityAt: string | null;
+  topicsTotal: number;
+  postsTotal: number;
+}
+
+/** GET /platform/growth: una semana del gráfico de altas. */
+export interface GrowthWeek {
+  weekStart: string;
+  accounts: number;
+  communities: number;
+}
+
+/** GET /platform/active-communities */
+export interface ActiveCommunityEntry {
+  id: string;
+  slug: string;
+  name: string;
+  recentTopics: number;
+  recentPosts: number;
+  lastActivityAt: string | null;
+}
+
+/** GET y PUT /platform/banner */
+export interface PlatformBannerSetting {
+  message: string;
+  enabled: boolean;
 }
 
 export interface CreatedCommunity {
@@ -157,7 +211,9 @@ export interface CreatedCommunity {
 // ---------- Foro (dentro de una comunidad) ----------
 
 /** Lo que devuelve GET /tenant: a qué parte de Goblins va dirigido el host. */
-export type TenantInfo = { kind: 'platform' } | { kind: 'community'; community: { name: string; slug: string } };
+export type TenantInfo =
+  | { kind: 'platform' }
+  | { kind: 'community'; community: { name: string; slug: string }; banner?: string | null };
 
 export type AccessMode = 'public' | 'private';
 export type VisibilityMode = 'visible' | 'secret';

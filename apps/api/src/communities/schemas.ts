@@ -61,5 +61,13 @@ export const setStatusSchema = z.object({
   status: z.enum(['active', 'suspended'], { message: 'El estado debe ser "active" o "suspended"' }),
 });
 
+export const userIdSchema = z.uuid({ message: 'Identificador de cuenta no válido' });
+
+/** PATCH /communities/:id/admin */
+export const transferAdminSchema = z.object({ userId: userIdSchema });
+
+/** DELETE /communities/:id: hay que escribir el slug para confirmar que es la comunidad que se quiere borrar. */
+export const confirmDeleteSchema = z.object({ slug: z.string().trim() });
+
 export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
 export type SetStatusInput = z.infer<typeof setStatusSchema>;

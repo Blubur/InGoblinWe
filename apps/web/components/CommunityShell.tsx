@@ -87,6 +87,15 @@ function untilText(expiresAt: string | null): string {
   return `hasta el ${new Date(expiresAt).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' })}`;
 }
 
+/** Aviso del propietario de la plataforma para todas las comunidades a la vez. */
+function PlatformBanner({ message }: { message: string }) {
+  return (
+    <div className="platform-banner" role="status">
+      {message}
+    </div>
+  );
+}
+
 /** Aviso de silencio: se puede leer, pero no participar. */
 function SilenceNotice({ sanction }: { sanction: NonNullable<Me['sanction']> }) {
   return (
@@ -203,6 +212,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const [extensions, setExtensions] = useState<ActiveExtension[] | undefined>();
   const [mustVerifyEmail, setMustVerifyEmail] = useState(false);
   const [sanction, setSanction] = useState<Me['sanction']>(null);
+  const [platformBanner, setPlatformBanner] = useState<string | null>(null);
   const [moderation, setModeration] = useState<ModerationSummary | undefined>();
   const [economy, setEconomy] = useState<EconomyInfo | undefined>();
   // Para que «Mi perfil» pase a /u<número> en cuanto se sepa.
@@ -244,6 +254,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         return;
       }
       setCommunityName(tenant.data.community.name);
+      setPlatformBanner(tenant.data.banner ?? null);
       const me = await api<Me>('/auth/me');
       if (cancelled) return;
       if (!me.ok) {
@@ -372,6 +383,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         viewer={{ id: session.id, nombre: session.displayName, es_admin: session.role === 'admin' && !asMember }}
         extensions={extensions}
       />
+      {platformBanner && <PlatformBanner message={platformBanner} />}
       {mustVerifyEmail && <VerifyEmailNotice email={session.email} />}
       {sanction?.kind === 'silencio' && <SilenceNotice sanction={sanction} />}
       <HtmlZone html={zones.header} zone="header" />

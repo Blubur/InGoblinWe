@@ -1,6 +1,14 @@
 export { createPool } from './client';
 export { loadMigrations, runMigrations, MIGRATIONS_DIR } from './migrate';
-export { findCommunityByHost, createCommunity, listCommunities, setCommunityStatus } from './communities';
+export {
+  findCommunityByHost,
+  createCommunity,
+  listCommunities,
+  setCommunityStatus,
+  transferCommunityAdmin,
+  deleteCommunity,
+} from './communities';
+export type { TransferAdminResult } from './communities';
 export type {
   CommunityRef,
   CommunityStatus,
@@ -18,6 +26,7 @@ export {
   listUsers,
   setCanCreateCommunities,
   setUserStatus,
+  promoteToPlatformOwner,
 } from './users';
 export type { User, UserStatus, NewUser, UserSummary } from './users';
 export {
@@ -358,5 +367,16 @@ export type {
   ModerationLogEntry,
 } from './moderation';
 export { listShortIds, findCharacterIdByNumber } from './short-ids';
-export { platformStats, logPlatformAction, listPlatformAuditLog } from './platform-audit';
-export type { PlatformStats, PlatformAuditAction, PlatformAuditEntry } from './platform-audit';
+export {
+  platformStats,
+  logPlatformAction,
+  listPlatformAuditLog,
+  platformGrowth,
+  mostActiveCommunities,
+  getActivePlatformBanner,
+  getPlatformBanner,
+  setPlatformBanner,
+} from './platform-audit';
+export type { PlatformStats, PlatformAuditAction, PlatformAuditEntry, GrowthWeek, ActiveCommunity, PlatformBanner } from './platform-audit';
+export { listAccountMemberships, communityOverview } from './platform-directory';
+export type { AccountMembership, RecentMember, CommunityOverview } from './platform-directory';

@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Patch,
+  Put,
   Query,
   Req,
   UnauthorizedException,
@@ -13,7 +14,7 @@ import {
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { parse } from '../common/parse';
 import { PlatformService } from './platform.service';
-import { auditLogQuery, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
+import { auditLogQuery, setBannerSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
 
 /** Solo el propietario de la plataforma, y solo desde el panel central. */
 function requireOwner(req: AuthRequest): AuthContext {
@@ -33,6 +34,20 @@ export class PlatformController {
   async list(@Req() req: AuthRequest) {
     requireOwner(req);
     return { users: await this.platform.listUsers() };
+  }
+
+  /** Ficha de una cuenta: sus datos y las comunidades de las que es miembro. */
+  @Get('users/:id')
+  async detail(@Req() req: AuthRequest, @Param('id') id: string) {
+    requireOwner(req);
+    return this.platform.accountDetail(parse(userIdSchema, id));
+  }
+
+  @Patch('users/:id/promote')
+  async promote(@Req() req: AuthRequest, @Param('id') id: string) {
+    const auth = requireOwner(req);
+    const user = await this.platform.promoteToOwner(parse(userIdSchema, id), auth.userId);
+    return { user };
   }
 
   @Patch('users/:id')
@@ -56,6 +71,33 @@ export class PlatformController {
   async stats(@Req() req: AuthRequest) {
     requireOwner(req);
     return this.platform.stats();
+  }
+
+  /** Altas por semana (cuentas y comunidades), para el gráfico del escritorio. */
+  @Get('growth')
+  async growth(@Req() req: AuthRequest) {
+    requireOwner(req);
+    return { weeks: await this.platform.growth() };
+  }
+
+  /** Las comunidades con más actividad reciente. */
+  @Get('active-communities')
+  async activeCommunities(@Req() req: AuthRequest) {
+    requireOwner(req);
+    return { communities: await this.platform.activeCommunities() };
+  }
+
+  /** Aviso global: GET lo lee, PUT lo cambia. */
+  @Get('banner')
+  async getBanner(@Req() req: AuthRequest) {
+    requireOwner(req);
+    return this.platform.banner();
+  }
+
+  @Put('banner')
+  async setBanner(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    return this.platform.setBanner(parse(setBannerSchema, body), auth.userId);
   }
 
   /** Lo que ha hecho el propietario en el panel central, lo más reciente primero. */
