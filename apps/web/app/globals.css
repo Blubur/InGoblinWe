@@ -4421,6 +4421,15 @@ code {
   margin: 0;
   font-size: 1.15rem;
 }
+h2#admin-guides-title {
+    background: var(--moss);
+    width: fit-content;
+    padding: .5rem;
+    color: var(--button-text);
+    border-radius: 1rem;
+}
+
+
 
 .admin-accent {
   color: var(--moss);
