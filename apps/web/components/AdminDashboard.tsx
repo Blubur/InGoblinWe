@@ -121,6 +121,39 @@ function ModerationQueue({ open }: { open: number }) {
   );
 }
 
+/** Guías para administradores, en la raíz del repositorio (se abren en GitHub). */
+const GUIDES_BASE = 'https://github.com/Blubur/InGoblinWe/blob/main/';
+const GUIDES = [
+  {
+    file: 'Guía del administrador de un foro en Goblins.md',
+    title: 'Guía del administrador',
+    note: 'Primeros pasos, permisos, moderación y aspecto del foro',
+  },
+  {
+    file: 'Guía para crear componentes y JSON en Goblins.md',
+    title: 'Crear componentes y JSON',
+    note: 'Plantillas, theme.json, variables.json y extensiones',
+  },
+];
+
+function GuidesBlock() {
+  return (
+    <section className="admin-block" aria-labelledby="admin-guides-title">
+      <h2 id="admin-guides-title">Guías</h2>
+      <ul className="admin-groups admin-guides">
+        {GUIDES.map((guide) => (
+          <li key={guide.file}>
+            <a href={GUIDES_BASE + encodeURIComponent(guide.file)} target="_blank" rel="noopener noreferrer">
+              {guide.title}
+            </a>
+            <span className="admin-guide-note">{guide.note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 interface Stat {
   label: string;
   value: string;
@@ -233,6 +266,8 @@ export function AdminDashboard({ session }: { session: Session }) {
           </div>
         ))}
       </div>
+
+      <GuidesBlock />
 
       {summary.canModerate && <ModerationQueue open={summary.openReports} />}
 

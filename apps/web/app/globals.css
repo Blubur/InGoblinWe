@@ -4611,6 +4611,11 @@ h2#admin-guides-title {
   font-weight: 700;
 }
 
+.admin-groups li span.admin-guide-note {
+  font-weight: 400;
+  text-align: right;
+}
+
 .admin-shell .admin-groups a {
   color: var(--ink);
   font-weight: 600;
