@@ -19,6 +19,8 @@ Cada comunidad guarda un vínculo con lo que instaló. Cuando su autor publica u
 - los archivos que habéis cambiado desde que se instaló (se sobrescriben, pero su versión anterior queda en el historial del archivo),
 - en las extensiones, los permisos nuevos que pide (si estaba activa, se desactiva hasta revisarla).
 
+Con «Ver los cambios en el código» se comparan, archivo a archivo y lado a lado, la versión instalada y la nueva: qué archivos son nuevos, cuáles se quitan y cuáles cambian (con las líneas de más y de menos). En la ficha de cualquier recurso, cada versión tiene también «Ver cambios respecto a la anterior».
+
 El Escritorio de Administración también avisa cuando hay versiones nuevas.
 
 «Olvidar el vínculo» deja lo instalado donde está y deja de avisar.
@@ -40,7 +42,7 @@ Desde **Mis recursos** editas los datos, publicas versiones nuevas o retiras un 
 
 ## Reportes y moderación
 
-Cualquiera que use la biblioteca puede reportar un recurso. La propietaria de la plataforma, en el **panel central › Biblioteca**, revisa el código de lo pendiente (aprobar o rechazar con una nota para su autor), atiende los reportes, bloquea recursos y elige los destacados. Todo queda en el registro del panel.
+Cualquiera que use la biblioteca puede reportar un recurso. La propietaria de la plataforma, en el **panel central › Biblioteca**, revisa el código de lo pendiente (por defecto ve solo lo que cambia respecto a la última versión aprobada, y puede abrir todos los archivos; aprobar o rechazar con una nota para su autor), atiende los reportes, bloquea recursos y elige los destacados. Todo queda en el registro del panel.
 
 ## Límites
 

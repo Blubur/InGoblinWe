@@ -1155,6 +1155,21 @@ export interface LibraryInstallOutcome {
   environmentId?: string | null;
 }
 
+/** Qué cambia entre dos versiones de un recurso de la biblioteca. */
+export interface LibraryVersionDiff {
+  from: { number: number; label: string } | null;
+  to: { number: number; label: string };
+  files: {
+    path: string;
+    status: 'nuevo' | 'borrado' | 'cambiado';
+    before: string | null;
+    after: string | null;
+    added: number;
+    removed: number;
+  }[];
+  unchanged: number;
+}
+
 export interface LibraryPendingVersion extends LibraryVersionSummary {
   resourceName: string;
   resourceKind: LibraryKind;

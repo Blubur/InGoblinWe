@@ -4865,3 +4865,53 @@ h2#admin-guides-title {
     grid-template-columns: 1fr;
   }
 }
+
+/* Biblioteca: comparar versiones */
+.library-compare {
+  margin: 0.6rem 0;
+}
+.library-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.library-compare-head p {
+  margin: 0;
+}
+.library-compare-view {
+  min-width: 0;
+}
+.library-change-status {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0 0.35rem;
+  border-radius: 0.4rem;
+  margin-right: 0.25rem;
+}
+.library-change-status.nuevo {
+  background: #e3f3e6;
+  color: #2d6a3a;
+}
+.library-change-status.borrado {
+  background: #fbe4ea;
+  color: #9a2846;
+}
+.library-change-status.cambiado {
+  background: #ece6f8;
+  color: #5b3f99;
+}
+.library-change-lines {
+  margin-left: 0.35rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.library-change-lines .plus {
+  color: #2d6a3a;
+  margin-right: 0.25rem;
+}
+.library-change-lines .minus {
+  color: #9a2846;
+}

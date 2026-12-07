@@ -39,7 +39,7 @@ import { LIMITS, RateLimiter } from '../common/rate-limit';
 import type { CustomizationService } from '../customization/customization.service';
 import type { ExtensionsService } from '../extensions/extensions.service';
 import { compareVersions, parsePackage } from '../extensions/manifest';
-import { containsScripts, fileHashes, KIND_LABELS, modifiedPaths, needsReview, uniqueName } from './review';
+import { containsScripts, diffFiles, fileHashes, KIND_LABELS, modifiedPaths, needsReview, uniqueName, type FileChange } from './review';
 import type { LibrarySource, ResourceMeta } from './schemas';
 
 /** Lo que la biblioteca necesita de la personalización (en las pruebas se puede sustituir). */
@@ -98,6 +98,25 @@ export interface InstallOutcome {
   disabledForReview?: string[];
   /** Tema donde se copió (para ir a verlo). */
   environmentId?: string | null;
+}
+
+/** Qué cambia de una versión a otra. */
+export interface VersionDiff {
+  /** null: no hay versión anterior con la que comparar (todo es nuevo). */
+  from: { number: number; label: string } | null;
+  to: { number: number; label: string };
+  /** Solo los archivos que cambian, ordenados por ruta. */
+  files: FileChange[];
+  /** Archivos que se quedan igual. */
+  unchanged: number;
+}
+
+function compareVersionFiles(from: LibraryVersion | null, to: LibraryVersion): VersionDiff {
+  return {
+    from: from ? { number: from.number, label: from.label } : null,
+    to: { number: to.number, label: to.label },
+    ...diffFiles(from?.files ?? [], to.files),
+  };
 }
 
 function isVisible(resource: LibraryResource): boolean {
@@ -253,6 +272,30 @@ export class LibraryService {
       label: version.label,
       files: version.files,
     };
+  }
+
+  /**
+   * Compara dos versiones (las no aprobadas, solo su autor). Sin `hasta`, la última que ve quien
+   * mira; sin `desde`, la anterior a `hasta`.
+   */
+  async diff(viewer: Viewer, id: string, query: { desde?: number; hasta?: number }): Promise<VersionDiff> {
+    await this.requireBrowse(viewer);
+    const resource = await this.requireVisible(viewer, id);
+    const versions = await listLibraryVersions(this.pool, id, resource.authorUserId === viewer.userId);
+    const toNumber = query.hasta ?? versions[0]?.number;
+    if (toNumber === undefined || !versions.some((version) => version.number === toNumber)) throw new NotFoundException('Esa versión no existe');
+    let fromNumber = query.desde;
+    if (fromNumber === undefined) {
+      fromNumber = versions.find((version) => version.number < toNumber)?.number;
+    } else if (!versions.some((version) => version.number === fromNumber)) {
+      throw new NotFoundException('Esa versión no existe');
+    }
+    const [from, to] = await Promise.all([
+      fromNumber === undefined ? null : getLibraryVersion(this.pool, id, fromNumber),
+      getLibraryVersion(this.pool, id, toNumber),
+    ]);
+    if (!to) throw new NotFoundException('Esa versión no existe');
+    return compareVersionFiles(from, to);
   }
 
   // ---------- Publicar ----------
@@ -526,6 +569,15 @@ export class LibraryService {
     const version = await getLibraryVersionById(this.pool, versionId);
     if (!version) throw new NotFoundException('Esa versión no existe');
     return { version, resource: (await findLibraryResource(this.pool, version.resourceId))! };
+  }
+
+  /** Qué trae una versión respecto a la última aprobada anterior (para revisar solo lo nuevo). */
+  async ownerVersionDiff(versionId: string): Promise<VersionDiff> {
+    const version = await getLibraryVersionById(this.pool, versionId);
+    if (!version) throw new NotFoundException('Esa versión no existe');
+    const previous = (await listLibraryVersions(this.pool, version.resourceId)).find((entry) => entry.number < version.number);
+    const from = previous ? await getLibraryVersion(this.pool, version.resourceId, previous.number) : null;
+    return compareVersionFiles(from, version);
   }
 
   async ownerReview(versionId: string, input: { approve: boolean; note: string }, actorUserId: string): Promise<LibraryVersionSummary> {

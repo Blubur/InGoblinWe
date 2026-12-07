@@ -7,8 +7,8 @@ import type { Viewer } from '../forum/viewer';
 import { CustomizationService } from '../customization/customization.service';
 import { ExtensionsService } from '../extensions/extensions.service';
 import { LibraryService } from './library.service';
-import { containsScripts, fileHashes, modifiedPaths, needsReview, uniqueName } from './review';
-import { catalogQuerySchema, publishSchema } from './schemas';
+import { containsScripts, diffFiles, fileHashes, lineChanges, modifiedPaths, needsReview, uniqueName } from './review';
+import { catalogQuerySchema, diffQuerySchema, publishSchema } from './schemas';
 
 loadRootEnv();
 
@@ -65,6 +65,37 @@ test('biblioteca: datos al publicar', () => {
   const query = catalogQuerySchema.parse({ destacados: '1' });
   assert.equal(query.destacados, true);
   assert.equal(query.pagina, 1);
+});
+
+test('biblioteca: diferencias entre versiones', () => {
+  assert.deepEqual(lineChanges('a\nb\nc', 'a\nc\nd\ne'), { added: 2, removed: 1 });
+  assert.deepEqual(lineChanges('a\r\nb', 'a\nb'), { added: 0, removed: 0 });
+  assert.deepEqual(lineChanges('', 'x'), { added: 1, removed: 0 });
+  const result = diffFiles(
+    [
+      { path: 'styles/main.css', content: 'a{}\nb{}' },
+      { path: 'templates/Portada.html', content: '<h1></h1>' },
+      { path: 'config/theme.json', content: '{}' },
+    ],
+    [
+      { path: 'styles/main.css', content: 'a{}\nb{color:red}' },
+      { path: 'templates/portada.html', content: '<h1></h1>' },
+      { path: 'scripts/main.js', content: 'x()' },
+    ],
+  );
+  assert.equal(result.unchanged, 1);
+  assert.deepEqual(
+    result.files.map((f) => [f.path, f.status, f.added, f.removed]),
+    [
+      ['config/theme.json', 'borrado', 0, 1],
+      ['scripts/main.js', 'nuevo', 1, 0],
+      ['styles/main.css', 'cambiado', 1, 1],
+    ],
+  );
+  assert.equal(result.files[0]!.after, null);
+  assert.equal(result.files[1]!.before, null);
+  assert.equal(diffQuerySchema.safeParse({ desde: '2', hasta: '2' }).success, false);
+  assert.deepEqual(diffQuerySchema.parse({ hasta: '3' }), { hasta: 3 });
 });
 
 // ---------- Contra PostgreSQL ----------
@@ -161,6 +192,16 @@ test('biblioteca: publicar un tema, instalarlo en otra comunidad y actualizarlo'
   assert.equal(v2.label, '2.0');
   assert.equal(v2.reviewStatus, 'aprobada');
   assert.ok((await library.installed(b.admin)).find((i) => i.resourceId === id)?.hasUpdate);
+
+  // Qué cambió de la 1 a la 2 (sin decir nada, la última frente a la anterior).
+  const diff = await library.diff(b.admin, id, {});
+  assert.deepEqual(diff.from, { number: 1, label: '1.0' });
+  assert.deepEqual(diff.to, { number: 2, label: '2.0' });
+  assert.deepEqual(diff.files.map((f) => [f.path, f.status]), [['styles/main.css', 'cambiado']]);
+  assert.equal(diff.files[0]!.before, 'body { color: green; }');
+  assert.ok(diff.unchanged >= 1);
+  assert.equal((await library.diff(b.admin, id, { hasta: 1 })).from, null);
+  await assert.rejects(library.diff(b.admin, id, { desde: 1, hasta: 9 }), NotFoundException);
 
   await customization.importFiles(b.admin, [{ path: 'templates/portada.html', content: '<h1>Lo cambié</h1>' }], installed.environmentId!);
   const check = await library.updateCheck(b.admin, id);
@@ -276,6 +317,12 @@ test('biblioteca: una extensión espera revisión, se instala desactivada y se a
   const v2 = await library.addVersion(a.admin, id, { source: { kind: 'extension', extensionKey: 'saludo' }, changelog: 'Con estilos' });
   assert.equal(v2.label, '1.1.0');
   await assert.rejects(library.update(b.admin, id), BadRequestException); // aún sin aprobar
+  // La revisión de la 1.1.0 muestra solo lo que cambia respecto a la 1.0.0; el resto no ve la pendiente.
+  const reviewDiff = await library.ownerVersionDiff(v2.id);
+  assert.deepEqual(reviewDiff.from, { number: 1, label: '1.0.0' });
+  assert.deepEqual(reviewDiff.files.map((f) => [f.path, f.status]), [['manifest.json', 'cambiado'], ['styles/a.css', 'nuevo']]);
+  await assert.rejects(library.diff(b.admin, id, { hasta: 2 }), NotFoundException);
+  assert.deepEqual((await library.diff(a.admin, id, {})).to, { number: 2, label: '1.1.0' });
   await library.ownerReview(v2.id, { approve: true, note: '' }, a.admin.userId);
   const check = await library.updateCheck(b.admin, id);
   assert.deepEqual(check.newPermissions, ['pagina.estilos']);

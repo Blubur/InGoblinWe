@@ -87,6 +87,12 @@ export const installSchema = z.object({
 export const reportSchema = z.object({ reason: z.string().trim().min(3, 'Cuenta brevemente qué pasa').max(1000) });
 export const reviewSchema = z.object({ approve: z.boolean(), note: z.string().trim().max(1000).default('') });
 export const versionNumberSchema = z.coerce.number().int().min(1).optional();
+/** Comparar versiones: ?desde=n&hasta=m (sin hasta, la última; sin desde, la anterior a hasta). */
+export const diffQuerySchema = z
+  .object({ desde: z.coerce.number().int().min(1).optional(), hasta: z.coerce.number().int().min(1).optional() })
+  .refine((query) => query.desde === undefined || query.hasta === undefined || query.desde !== query.hasta, {
+    message: 'Elige dos versiones distintas',
+  });
 export const ownerListSchema = z.object({
   estado: z.enum(['activo', 'retirado', 'bloqueado']).optional(),
   buscar: z.string().trim().max(100).optional(),

@@ -11,6 +11,7 @@ import {
   type LibraryVersionSummary,
 } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { VersionCompare } from './VersionCompare';
 
 /**
  * Panel central › Biblioteca: la cola de revisión (extensiones y lo que lleva JavaScript), los
@@ -27,6 +28,7 @@ interface Reviewing {
 function CodeReview({ versionId, onClose, onReviewed }: { versionId: string; onClose: () => void; onReviewed: () => void }) {
   const [data, setData] = useState<Reviewing | null>(null);
   const [selected, setSelected] = useState(0);
+  const [mode, setMode] = useState<'cambios' | 'todo'>('cambios');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
@@ -62,18 +64,30 @@ function CodeReview({ versionId, onClose, onReviewed }: { versionId: string; onC
       </p>
       {data.version.changelog && <p className="library-pre">{data.version.changelog}</p>}
       {error && <p className="error">{error}</p>}
-      <div className="library-code">
-        <ul>
-          {data.version.files.map((f, index) => (
-            <li key={f.path}>
-              <button type="button" className={index === selected ? 'small' : 'secondary small'} onClick={() => setSelected(index)}>
-                {f.path}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <pre>{file?.content ?? ''}</pre>
-      </div>
+      <nav className="explorer-tabs" aria-label="Qué ver">
+        <button type="button" className={mode === 'cambios' ? 'small' : 'secondary small'} aria-pressed={mode === 'cambios'} onClick={() => setMode('cambios')}>
+          Cambios respecto a la última aprobada
+        </button>
+        <button type="button" className={mode === 'todo' ? 'small' : 'secondary small'} aria-pressed={mode === 'todo'} onClick={() => setMode('todo')}>
+          Todos los archivos
+        </button>
+      </nav>
+      {mode === 'cambios' ? (
+        <VersionCompare url={`/platform/library/versions/${versionId}/diff`} />
+      ) : (
+        <div className="library-code">
+          <ul>
+            {data.version.files.map((f, index) => (
+              <li key={f.path}>
+                <button type="button" className={index === selected ? 'small' : 'secondary small'} onClick={() => setSelected(index)}>
+                  {f.path}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <pre>{file?.content ?? ''}</pre>
+        </div>
+      )}
       <label>
         Nota para su autor (se ve en su ficha)
         <textarea rows={2} maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />

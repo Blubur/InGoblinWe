@@ -9,6 +9,7 @@ import {
   addVersionSchema,
   authorStatusSchema,
   catalogQuerySchema,
+  diffQuerySchema,
   featuredSchema,
   installSchema,
   ownerListSchema,
@@ -81,6 +82,12 @@ export class LibraryController {
     return this.library.download(viewer, parse(idSchema, id), parse(versionNumberSchema, version));
   }
 
+  /** Compara dos versiones: ?desde=n&hasta=m (sin hasta, la última; sin desde, la anterior). */
+  @Get(':id/diff')
+  async diff(@Req() req: AuthRequest, @Param('id') id: string, @Query() query: unknown) {
+    return { diff: await this.library.diff(requireViewer(req), parse(idSchema, id), parse(diffQuerySchema, query)) };
+  }
+
   @Post(':id/install')
   async install(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     const viewer = requireViewer(req);
@@ -126,6 +133,13 @@ export class LibraryPlatformController {
   async version(@Req() req: AuthRequest, @Param('id') id: string) {
     requireOwner(req);
     return this.library.ownerVersion(parse(idSchema, id));
+  }
+
+  /** Lo que cambia respecto a la última versión aprobada anterior. */
+  @Get('versions/:id/diff')
+  async versionDiff(@Req() req: AuthRequest, @Param('id') id: string) {
+    requireOwner(req);
+    return { diff: await this.library.ownerVersionDiff(parse(idSchema, id)) };
   }
 
   @Post('versions/:id/review')

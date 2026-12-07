@@ -17,6 +17,7 @@ import {
   type LibraryVersionSummary,
 } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { VersionCompare } from './VersionCompare';
 
 /**
  * Biblioteca comunitaria (Administración › Biblioteca). Explorar lo que comparten otras
@@ -268,6 +269,7 @@ function UpdatePanel({ resourceId, onDone }: { resourceId: string; onDone: (outc
   const [check, setCheck] = useState<LibraryUpdateCheck | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showCode, setShowCode] = useState(false);
 
   useEffect(() => {
     void api<{ check: LibraryUpdateCheck }>(`/library/${resourceId}/update`).then((result) => {
@@ -313,10 +315,18 @@ function UpdatePanel({ resourceId, onDone }: { resourceId: string; onDone: (outc
       {check.newPermissions.length > 0 && (
         <p className="notice">Pide permisos nuevos ({check.newPermissions.join(', ')}). Si está activa, se desactivará hasta que la revises.</p>
       )}
+      {showCode && (
+        <VersionCompare url={`/library/${resourceId}/diff?desde=${check.from.number}&hasta=${check.to.number}`} onClose={() => setShowCode(false)} />
+      )}
       <div className="row-actions">
         <button type="button" disabled={busy} onClick={() => void apply()}>
           {busy ? 'Actualizando…' : 'Actualizar'}
         </button>
+        {!showCode && (
+          <button type="button" className="secondary" onClick={() => setShowCode(true)}>
+            Ver los cambios en el código
+          </button>
+        )}
       </div>
     </div>
   );
@@ -334,6 +344,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
   const [updating, setUpdating] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState('');
+  const [comparing, setComparing] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const result = await api<LibraryDetail>(`/library/${id}`);
@@ -575,7 +586,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
       <section className="card">
         <h3>Versiones</h3>
         <ul className="library-versions">
-          {detail.versions.map((version) => (
+          {detail.versions.map((version, index) => (
             <li key={version.id}>
               <div>
                 <strong>v{version.label}</strong> <span className="muted small-text">{formatDate(version.createdAt)} · {version.fileCount} archivos · {sizeLabel(version.size)}</span>
@@ -584,11 +595,19 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
               </div>
               {version.changelog && <p className="library-pre small-text">{version.changelog}</p>}
               {version.reviewNote && <p className="notice small-text">Nota de la revisión: {version.reviewNote}</p>}
-              {(version.reviewStatus === 'aprobada' || resource.mine) && (
-                <button type="button" className="secondary small" onClick={() => void download(version.number)}>
-                  Descargar
-                </button>
-              )}
+              <div className="row-actions">
+                {(version.reviewStatus === 'aprobada' || resource.mine) && (
+                  <button type="button" className="secondary small" onClick={() => void download(version.number)}>
+                    Descargar
+                  </button>
+                )}
+                {index < detail.versions.length - 1 && comparing !== version.number && (
+                  <button type="button" className="secondary small" onClick={() => setComparing(version.number)}>
+                    Ver cambios respecto a la v{detail.versions[index + 1]!.label}
+                  </button>
+                )}
+              </div>
+              {comparing === version.number && <VersionCompare url={`/library/${id}/diff?hasta=${version.number}`} onClose={() => setComparing(null)} />}
             </li>
           ))}
         </ul>

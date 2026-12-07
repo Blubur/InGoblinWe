@@ -88,3 +88,64 @@ export function uniqueName(base: string, taken: readonly string[], max = 60): st
   }
   return trimmed;
 }
+
+export type FileChangeStatus = 'nuevo' | 'borrado' | 'cambiado';
+
+/** Un archivo que cambia entre dos versiones, con los dos contenidos para compararlos. */
+export interface FileChange {
+  path: string;
+  status: FileChangeStatus;
+  /** null si es nuevo. */
+  before: string | null;
+  /** null si se borra. */
+  after: string | null;
+  /** Líneas que aparecen y desaparecen (recuento aproximado, sin tener en cuenta el orden). */
+  added: number;
+  removed: number;
+}
+
+function splitLines(content: string): string[] {
+  return content === '' ? [] : content.replace(/\r\n?/g, '\n').split('\n');
+}
+
+/** Cuántas líneas hay de más en `after` y de menos respecto a `before`, como multiconjuntos. */
+export function lineChanges(before: string, after: string): { added: number; removed: number } {
+  const counts = new Map<string, number>();
+  for (const line of splitLines(before)) counts.set(line, (counts.get(line) ?? 0) + 1);
+  let added = 0;
+  for (const line of splitLines(after)) {
+    const left = counts.get(line) ?? 0;
+    if (left > 0) counts.set(line, left - 1);
+    else added++;
+  }
+  let removed = 0;
+  for (const left of counts.values()) removed += left;
+  return { added, removed };
+}
+
+/**
+ * Qué cambia de una versión a otra: archivos nuevos, borrados y cambiados (las rutas se comparan
+ * sin mayúsculas, como al instalar), ordenados por ruta; y cuántos se quedan igual.
+ */
+export function diffFiles(before: readonly LibraryFile[], after: readonly LibraryFile[]): { files: FileChange[]; unchanged: number } {
+  const old = new Map(before.map((file) => [file.path.toLowerCase(), file]));
+  const files: FileChange[] = [];
+  let unchanged = 0;
+  for (const file of after) {
+    const key = file.path.toLowerCase();
+    const previous = old.get(key);
+    old.delete(key);
+    if (!previous) {
+      files.push({ path: file.path, status: 'nuevo', before: null, after: file.content, ...lineChanges('', file.content) });
+    } else if (previous.content === file.content) {
+      unchanged++;
+    } else {
+      files.push({ path: file.path, status: 'cambiado', before: previous.content, after: file.content, ...lineChanges(previous.content, file.content) });
+    }
+  }
+  for (const file of old.values()) {
+    files.push({ path: file.path, status: 'borrado', before: file.content, after: null, ...lineChanges(file.content, '') });
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  return { files, unchanged };
+}
