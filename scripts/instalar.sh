@@ -77,13 +77,34 @@ if [ -z "${OWNER_EMAIL:-}" ]; then
   case "${create:-s}" in [nN]*) SKIP_OWNER=1 ;; esac
 fi
 if [ "${SKIP_OWNER:-0}" != 1 ]; then
-  ask OWNER_EMAIL "Email"
-  ask OWNER_NAME "Nombre visible"
-  if [ -z "${OWNER_PASSWORD:-}" ]; then
-    read -r -s -p "Contraseña: " OWNER_PASSWORD; echo
+  # Si vienen por el entorno y no valen, se para (no hay a quién preguntar); si se preguntan, se repite.
+  FROM_ENV_EMAIL=${OWNER_EMAIL:+1}; FROM_ENV_NAME=${OWNER_NAME:+1}; FROM_ENV_PASSWORD=${OWNER_PASSWORD:+1}
+  while :; do
+    ask OWNER_EMAIL "Email (con el que entrarás)"
+    [[ "$OWNER_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] && break
+    [ -n "$FROM_ENV_EMAIL" ] && fail "OWNER_EMAIL no es un email válido."
+    echo "    Escribe un email válido, por ejemplo tu@correo.com"; OWNER_EMAIL=
+  done
+  while :; do
+    ask OWNER_NAME "Nombre visible (el que verán los demás)"
+    OWNER_NAME=$(printf '%s' "$OWNER_NAME" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    [ -n "$OWNER_NAME" ] && break
+    [ -n "$FROM_ENV_NAME" ] && fail "OWNER_NAME está vacío."
+    echo "    El nombre no puede quedar vacío."
+  done
+  while :; do
+    if [ -z "${OWNER_PASSWORD:-}" ]; then
+      read -r -s -p "Contraseña (mínimo 10 caracteres; no se ve al escribir): " OWNER_PASSWORD; echo
+    fi
+    if [ "${#OWNER_PASSWORD}" -lt 10 ]; then
+      [ -n "$FROM_ENV_PASSWORD" ] && fail "OWNER_PASSWORD tiene menos de 10 caracteres."
+      echo "    Tiene que tener al menos 10 caracteres."; OWNER_PASSWORD=; continue
+    fi
+    [ -n "$FROM_ENV_PASSWORD" ] && break
     read -r -s -p "Repítela: " again; echo
-    [ "$OWNER_PASSWORD" = "$again" ] || fail "las contraseñas no coinciden. Créala luego con: bash scripts/crear-propietario.sh"
-  fi
+    [ "$OWNER_PASSWORD" = "$again" ] && break
+    echo "    No coinciden; vuelve a escribirla."; OWNER_PASSWORD=
+  done
   # Se pasan por el entorno (no en la línea de órdenes) para que la contraseña no salga en la lista de procesos.
   OWNER_EMAIL=$OWNER_EMAIL OWNER_NAME=$OWNER_NAME OWNER_PASSWORD=$OWNER_PASSWORD \
     compose exec -T -e OWNER_EMAIL -e OWNER_NAME -e OWNER_PASSWORD api node apps/api/dist/cli/create-owner.js \
