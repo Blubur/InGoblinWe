@@ -1,0 +1,21 @@
+# Para probar en tu ordenador (GOBLINS_DOMAIN=localhost): https://localhost y https://<foro>.localhost
+# con un certificado que firma el propio Caddy. El navegador avisará de que no lo conoce: acepta el
+# aviso, o confía en la autoridad de Caddy (docs/instalacion.md). Hace falta HTTPS porque la cookie
+# de sesión de producción solo viaja por conexiones seguras.
+{
+	on_demand_tls {
+		ask http://api:4000/api/v1/health/tls
+	}
+}
+
+https:// {
+	tls internal {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+http:// {
+	redir https://{host}{uri} permanent
+}

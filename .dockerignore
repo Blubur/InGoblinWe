@@ -1,0 +1,17 @@
+# Lo que no entra en las imágenes de Docker (se instala y compila dentro).
+**/node_modules
+**/dist
+**/dist-test
+**/.next
+**/*.tsbuildinfo
+**/*.log
+**/coverage
+apps/web/public/vendor
+apps/web/public/goblins-base.css
+.git
+.vscode
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/datos

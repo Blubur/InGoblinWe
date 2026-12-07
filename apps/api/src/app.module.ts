@@ -8,6 +8,7 @@ import { ModerationModule } from './moderation/moderation.module';
 import { ExtensionsModule } from './extensions/extensions.module';
 import { ForumModule } from './forum/forum.module';
 import { HealthController } from './health/health.controller';
+import { TlsController } from './health/tls.controller';
 import { InfraModule } from './infra/infra.module';
 import { LibraryModule } from './library/library.module';
 import { PlatformModule } from './platform/platform.module';
@@ -15,6 +16,6 @@ import { TenantController } from './tenant/tenant.controller';
 
 @Module({
   imports: [InfraModule, AuthModule, AccountModule, CommunitiesModule, PlatformModule, ForumModule, CustomizationModule, ExtensionsModule, EconomyModule, ModerationModule, LibraryModule],
-  controllers: [HealthController, TenantController],
+  controllers: [HealthController, TlsController, TenantController],
 })
 export class AppModule {}

@@ -2,7 +2,17 @@
 
 Plataforma para crear y administrar múltiples foros y comunidades con personalización avanzada. Uso privado e inicialmente gratuito.
 
-**Estado:** Fase 1 (infraestructura) verificada. Fase 2 (identidad y comunidades) en curso: hechos el modelo de datos, la resolución de comunidad por host y la autenticación (registro, login, sesiones por host, CSRF). Pendiente: creación de comunidades desde el panel central.
+**Estado:** en desarrollo activo. Hechos: foros, permisos, perfiles, paneles, personalización y plantillas, extensiones, biblioteca comunitaria, economía, moderación y la instalación independiente con Docker. Detalle en `Documentación de funcionalidades.md`.
+
+## Instalar en un servidor propio
+
+Con Docker, en un solo comando (pregunta el dominio y la cuenta propietaria):
+
+```bash
+bash scripts/instalar.sh
+```
+
+Guía completa (DNS, HTTPS, actualizar, configuración): [docs/instalacion.md](docs/instalacion.md). Lo de abajo es para **desarrollar**.
 
 ## Requisitos
 
