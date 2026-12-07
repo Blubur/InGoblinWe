@@ -20,7 +20,7 @@ import { PlatformService } from './platform.service';
 import { auditLogQuery, sendPasswordResetSchema, setBannerSchema, setMaintenanceSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
 
 /** Solo el propietario de la plataforma, y solo desde el panel central. */
-function requireOwner(req: AuthRequest): AuthContext {
+export function requireOwner(req: AuthRequest): AuthContext {
   if (req.tenant?.kind !== 'platform') {
     throw new ForbiddenException('Esta operación solo está disponible en el panel central');
   }

@@ -24,6 +24,7 @@ export const LIMITS = {
   inventory: { limit: 30, windowSeconds: 60 },
   extensionData: { limit: 120, windowSeconds: 60 },
   reports: { limit: 10, windowSeconds: 10 * 60 },
+  libraryPublish: { limit: 10, windowSeconds: 60 * 60 },
 } satisfies Record<string, Limit>;
 
 export class TooManyRequestsException extends HttpException {

@@ -62,7 +62,11 @@ export type PlatformAuditAction =
   | 'account.password_reset'
   | 'account.two_factor_reset'
   | 'platform.banner'
-  | 'platform.maintenance';
+  | 'platform.maintenance'
+  | 'library.review'
+  | 'library.status'
+  | 'library.featured'
+  | 'library.report_close';
 
 /** Una línea del registro del panel central. */
 export interface PlatformAuditEntry {
