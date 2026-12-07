@@ -175,6 +175,7 @@ function ExploreTab({ onOpen }: { onOpen: (id: string) => void }) {
           <option value="">Todos los tipos</option>
           <option value="tema">Temas</option>
           <option value="plantillas">Plantillas</option>
+          <option value="iconos">Iconos</option>
           <option value="extension">Extensiones</option>
         </select>
         <select value={order} aria-label="Orden" onChange={(event) => setOrder(event.target.value as typeof order)}>
@@ -240,7 +241,8 @@ function InstallResult({ outcome }: { outcome: LibraryInstallOutcome }) {
         <p className="small-text">
           {outcome.files.created} archivos nuevos, {outcome.files.updated} cambiados, {outcome.files.unchanged} iguales.
           {outcome.install.kind === 'tema' && ' Pruébalo con la vista previa en Personalización antes de publicarlo.'}
-          {outcome.install.kind === 'plantillas' && ' Quedan en el borrador: publícalos en Personalización cuando quieras.'}
+          {(outcome.install.kind === 'plantillas' || outcome.install.kind === 'iconos') &&
+            ' Quedan en el borrador: publícalos en Personalización cuando quieras.'}
         </p>
       )}
       {outcome.files && outcome.files.errors.length > 0 && (
@@ -338,7 +340,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
     if (result.ok) {
       setDetail(result.data);
       setThemeName((current) => current || result.data.resource.name.slice(0, 60));
-      if (result.data.resource.kind === 'plantillas' && result.data.canInstall) {
+      if ((result.data.resource.kind === 'plantillas' || result.data.resource.kind === 'iconos') && result.data.canInstall) {
         const envs = await api<{ environments: CustomizationEnvironment[] }>('/customization/environments');
         if (envs.ok) setEnvironments(envs.data.environments);
       }
@@ -354,7 +356,9 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
     setBusy(true);
     setError('');
     const body =
-      detail.resource.kind === 'tema' ? { environmentName: themeName.trim() || undefined } : detail.resource.kind === 'plantillas' && environmentId ? { environmentId } : {};
+      detail.resource.kind === 'tema' ? { environmentName: themeName.trim() || undefined } : (detail.resource.kind === 'plantillas' || detail.resource.kind === 'iconos') && environmentId
+          ? { environmentId }
+          : {};
     const result = await api<LibraryInstallOutcome>(`/library/${id}/install`, { method: 'POST', body });
     setBusy(false);
     if (result.ok) {
@@ -473,9 +477,9 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
                 <input value={themeName} maxLength={60} onChange={(event) => setThemeName(event.target.value)} />
               </label>
             )}
-            {resource.kind === 'plantillas' && (
+            {(resource.kind === 'plantillas' || resource.kind === 'iconos') && (
               <label>
-                Copiar los archivos en el tema:
+                {resource.kind === 'iconos' ? 'Copiar los iconos (carpeta icons/) en el tema:' : 'Copiar los archivos en el tema:'}
                 <select value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)}>
                   <option value="">Principal (borrador)</option>
                   {environments
@@ -787,10 +791,13 @@ function SourcePicker({
   }, [kind, access]);
 
   useEffect(() => {
-    if (kind !== 'plantillas' || !access.customization) return;
+    if ((kind !== 'plantillas' && kind !== 'iconos') || !access.customization) return;
     const query = value.environmentId ? `?entorno=${value.environmentId}` : '';
     void api<CustomizationListing>(`/customization/files${query}`).then((result) => {
-      if (result.ok) setFiles(result.data.files.map((file) => file.path).sort());
+      if (result.ok) {
+        const paths = result.data.files.map((file) => file.path).sort();
+        setFiles(kind === 'iconos' ? paths.filter((path) => path.toLowerCase().startsWith('icons/')) : paths);
+      }
     });
   }, [kind, access, value.environmentId]);
 
@@ -815,7 +822,11 @@ function SourcePicker({
   return (
     <>
       <label>
-        {kind === 'tema' ? 'Tema que se comparte (todos sus archivos, tal como están en el editor):' : 'Tema del que salen los archivos:'}
+        {kind === 'tema'
+          ? 'Tema que se comparte (todos sus archivos, tal como están en el editor):'
+          : kind === 'iconos'
+            ? 'Tema del que salen los iconos (carpeta icons/):'
+            : 'Tema del que salen los archivos:'}
         <select value={value.environmentId} onChange={(event) => onChange({ ...value, environmentId: event.target.value, paths: [] })}>
           {environments.map((environment) => (
             <option key={environment.id} value={environment.isMain ? '' : environment.id}>
@@ -825,10 +836,16 @@ function SourcePicker({
           ))}
         </select>
       </label>
-      {kind === 'plantillas' && (
+      {(kind === 'plantillas' || kind === 'iconos') && (
         <fieldset className="library-file-picker">
-          <legend>Archivos ({value.paths.length} elegidos)</legend>
-          {files.length === 0 && <p className="muted">Este tema no tiene archivos.</p>}
+          <legend>
+            {kind === 'iconos'
+              ? value.paths.length === 0
+                ? `Iconos: todos (${files.length}); marca algunos para compartir solo esos`
+                : `Iconos (${value.paths.length} elegidos)`
+              : `Archivos (${value.paths.length} elegidos)`}
+          </legend>
+          {files.length === 0 && <p className="muted">{kind === 'iconos' ? 'Este tema no tiene iconos propios.' : 'Este tema no tiene archivos.'}</p>}
           {files.map((path) => (
             <label key={path} className="inline-check">
               <input
@@ -868,6 +885,7 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
   function sourceBody() {
     if (kind === 'extension') return { kind, extensionKey: source.extensionKey };
     if (kind === 'plantillas') return { kind, environmentId: source.environmentId || undefined, paths: source.paths };
+    if (kind === 'iconos') return { kind, environmentId: source.environmentId || undefined, paths: source.paths.length > 0 ? source.paths : undefined };
     return { kind, environmentId: source.environmentId || undefined };
   }
 
@@ -1017,6 +1035,7 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
         >
           {access.customization && <option value="tema">Un tema completo</option>}
           {access.customization && <option value="plantillas">Plantillas o archivos sueltos</option>}
+          {access.customization && <option value="iconos">Un paquete de iconos (SVG)</option>}
           {access.extensions && <option value="extension">Una extensión</option>}
         </select>
       </label>

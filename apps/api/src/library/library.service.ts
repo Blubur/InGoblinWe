@@ -16,6 +16,7 @@ import {
   listLibraryVersions,
   listPendingLibraryVersions,
   logPlatformAction,
+  notifyLibrary,
   recordLibraryInstall,
   reportLibraryResource,
   reviewLibraryVersion,
@@ -273,6 +274,15 @@ export class LibraryService {
       const exported = await this.customization.exportAll(viewer, source.environmentId);
       if (source.kind === 'tema') {
         files = exported.files;
+      } else if (source.kind === 'iconos') {
+        const icons = exported.files.filter((file) => file.path.toLowerCase().startsWith('icons/'));
+        const wanted = source.paths ? new Set(source.paths.map((path) => path.toLowerCase())) : null;
+        if (wanted) {
+          const missing = [...wanted].filter((path) => !icons.some((file) => file.path.toLowerCase() === path));
+          if (missing.length > 0) throw new BadRequestException(`No son iconos de ese tema: ${missing.join(', ')}`);
+        }
+        files = wanted ? icons.filter((file) => wanted.has(file.path.toLowerCase())) : icons;
+        if (files.length === 0) throw new BadRequestException('Ese tema no tiene iconos propios (carpeta icons/)');
       } else {
         const byPath = new Map(exported.files.map((file) => [file.path.toLowerCase(), file]));
         const missing = source.paths.filter((path) => !byPath.has(path.toLowerCase()));
@@ -424,11 +434,11 @@ export class LibraryService {
     }
 
     // Temas: en un tema nuevo (copia del principal con los archivos del recurso encima), para
-    // probarlo antes de publicarlo. Plantillas: en el tema elegido (por defecto, el principal).
+    // probarlo antes de publicarlo. Plantillas e iconos: en el tema elegido (por defecto, el principal).
     let environmentId: string | undefined;
     if (install) {
       environmentId = install.environmentId ?? undefined;
-    } else if (resource.kind === 'plantillas') {
+    } else if (resource.kind === 'plantillas' || resource.kind === 'iconos') {
       environmentId = options.environmentId;
     }
     if (resource.kind === 'tema' && !environmentId) {
@@ -531,6 +541,16 @@ export class LibraryService {
       targetId: versionId,
       detail: { resourceId: result.resourceId, status: input.approve ? 'aprobada' : 'rechazada', label: result.version.label },
     });
+    const resource = await findLibraryResource(this.pool, result.resourceId);
+    if (resource?.authorUserId && resource.originCommunityId) {
+      const verdict = input.approve ? 'aprobado y ya está en la biblioteca' : 'rechazado';
+      const note = input.note ? ` Nota: ${input.note}` : '';
+      await notifyLibrary(this.pool, resource.originCommunityId, {
+        userId: resource.authorUserId,
+        actorId: null,
+        details: `Han ${verdict} la versión ${result.version.label} de «${resource.name}».${note}`,
+      }).catch((error: unknown) => console.error('[biblioteca] no se pudo avisar al autor', error));
+    }
     return result.version;
   }
 

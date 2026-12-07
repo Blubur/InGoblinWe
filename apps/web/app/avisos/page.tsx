@@ -19,6 +19,7 @@ const TEXT: Record<AppNotification['kind'], string> = {
   report: '',
   moderation: '',
   inventory: '',
+  library: '',
 };
 
 /** Tipo de aviso para las plantillas (en español). */
@@ -30,16 +31,18 @@ const KIND: Record<AppNotification['kind'], string> = {
   report: 'reporte',
   moderation: 'moderacion',
   inventory: 'inventario',
+  library: 'biblioteca',
 };
 
 /** Avisos de moderación e inventario: llevan su propio texto (detalle) en vez de «autor hizo algo en…». */
 function isModerationNotice(item: AppNotification): boolean {
-  return item.kind === 'report' || item.kind === 'moderation' || item.kind === 'inventory';
+  return item.kind === 'report' || item.kind === 'moderation' || item.kind === 'inventory' || item.kind === 'library';
 }
 
 function targetUrl(item: AppNotification): string {
   if (item.kind === 'report') return '/moderacion';
   if (item.kind === 'inventory') return '/inventario';
+  if (item.kind === 'library') return '/admin/biblioteca';
   // Sanción o advertencia: no lleva a ningún sitio (abrirlo solo lo marca como leído).
   if (item.kind === 'moderation') return '';
   return item.kind === 'private_message' ? `/mensajes/${item.conversationId}#mensaje-${item.messageId}` : `/topics/${item.topicId}#post-${item.postId}`;
@@ -48,6 +51,7 @@ function targetUrl(item: AppNotification): string {
 function targetTitle(item: AppNotification): string {
   if (item.kind === 'report') return 'Ver los reportes';
   if (item.kind === 'inventory') return 'Ver mi inventario';
+  if (item.kind === 'library') return 'Ir a la biblioteca';
   if (item.kind === 'moderation') return item.readAt ? 'Leído' : 'Entendido';
   return item.kind === 'private_message' ? `«${item.conversationSubject}» (privado)` : (item.topicTitle ?? '');
 }

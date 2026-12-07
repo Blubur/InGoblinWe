@@ -23,6 +23,7 @@ export const LIBRARY_LICENSES = [
 export const KIND_LABELS: Record<LibraryKind, string> = {
   tema: 'tema',
   plantillas: 'plantillas',
+  iconos: 'iconos',
   extension: 'extensión',
 };
 

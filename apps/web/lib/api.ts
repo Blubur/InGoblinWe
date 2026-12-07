@@ -586,7 +586,7 @@ export interface Poll {
 /** Aviso (GET /notifications). */
 export interface AppNotification {
   id: string;
-  kind: 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory';
+  kind: 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory' | 'library';
   /** Del foro (null en los de mensajes privados). */
   topicId: string | null;
   topicTitle: string | null;
@@ -1050,10 +1050,10 @@ export async function api<T = unknown>(
 
 // ---------- Biblioteca comunitaria ----------
 
-export type LibraryKind = 'tema' | 'plantillas' | 'extension';
+export type LibraryKind = 'tema' | 'plantillas' | 'iconos' | 'extension';
 export type LibraryStatus = 'activo' | 'retirado' | 'bloqueado';
 
-export const LIBRARY_KIND_LABELS: Record<LibraryKind, string> = { tema: 'Tema', plantillas: 'Plantillas', extension: 'Extensión' };
+export const LIBRARY_KIND_LABELS: Record<LibraryKind, string> = { tema: 'Tema', plantillas: 'Plantillas', iconos: 'Iconos', extension: 'Extensión' };
 
 export const LIBRARY_LICENSES = [
   'CC0 1.0',

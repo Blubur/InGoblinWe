@@ -11,7 +11,7 @@ const UNIQUE_VIOLATION = '23505';
  * lo que lleva JavaScript, instalaciones vinculadas y reportes.
  */
 
-export const LIBRARY_KINDS = ['tema', 'plantillas', 'extension'] as const;
+export const LIBRARY_KINDS = ['tema', 'plantillas', 'iconos', 'extension'] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export type LibraryStatus = 'activo' | 'retirado' | 'bloqueado';

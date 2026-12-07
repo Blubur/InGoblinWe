@@ -284,9 +284,48 @@ test('biblioteca: una extensión espera revisión, se instala desactivada y se a
   assert.deepEqual(updated.disabledForReview, ['pagina.estilos']);
   assert.equal(updated.install.versionNumber, 2);
 
+  // Su autora recibe un aviso en la comunidad desde la que publicó cada vez que se revisa.
+  const notices = await temp!.pool.query<{ details: string }>(
+    `SELECT details FROM notifications WHERE community_id = $1 AND user_id = $2 AND kind = 'library' ORDER BY created_at`,
+    [a.admin.communityId, a.admin.userId],
+  );
+  assert.equal(notices.rows.length, 2);
+  assert.match(notices.rows[0]!.details, /aprobado.*1\.0\.0.*«Saludo»/);
+
   // Bloqueada por la plataforma: su autor no puede volver a activarla.
   await library.ownerSetStatus(id, 'bloqueado', a.admin.userId);
   await assert.rejects(library.setStatus(a.admin, id, 'activo'), ForbiddenException);
   const featured = await library.ownerSetFeatured(id, true, a.admin.userId);
   assert.equal(featured.featured, true);
+});
+
+test('biblioteca: paquetes de iconos', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const { customization, library } = services();
+  const a = await community('ia');
+  const b = await community('ib');
+  const svg = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  await assert.rejects(library.publish(a.admin, { ...META, name: 'Runas', source: { kind: 'iconos' }, changelog: '' }), BadRequestException);
+  await customization.importFiles(a.admin, [
+    { path: 'icons/runa.svg', content: svg('M0 0h24v24H0z') },
+    { path: 'icons/dado.svg', content: svg('M2 2h20v20H2z') },
+    { path: 'styles/main.css', content: 'a{}' },
+  ]);
+  // Sin rutas: todos los de icons/ y nada más.
+  const all = await library.publish(a.admin, { ...META, name: 'Runas', source: { kind: 'iconos' }, changelog: '' });
+  assert.equal(all.version.fileCount, 2);
+  assert.equal(all.version.reviewStatus, 'aprobada');
+  // Con rutas: solo esas, y tienen que ser iconos.
+  await assert.rejects(
+    library.publish(a.admin, { ...META, name: 'Mal', source: { kind: 'iconos', paths: ['styles/main.css'] }, changelog: '' }),
+    BadRequestException,
+  );
+  const one = await library.publish(a.admin, { ...META, name: 'Solo runa', source: { kind: 'iconos', paths: ['icons/runa.svg'] }, changelog: '' });
+  assert.equal(one.version.fileCount, 1);
+
+  const installed = await library.install(b.admin, all.resource.id, {});
+  assert.equal(installed.install.environmentName, 'Principal');
+  const files = (await customization.exportAll(b.admin)).files.map((f) => f.path).sort();
+  assert.deepEqual(files.filter((path) => path.startsWith('icons/')), ['icons/dado.svg', 'icons/runa.svg']);
+  assert.equal(files.includes('styles/main.css'), false);
 });

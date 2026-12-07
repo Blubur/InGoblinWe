@@ -42,6 +42,12 @@ export const sourceSchema = z.discriminatedUnion('kind', [
     environmentId: z.uuid({ message: 'Tema no válido' }).optional(),
     paths: z.array(filePathSchema).min(1, 'Elige al menos un archivo').max(300),
   }),
+  z.object({
+    kind: z.literal('iconos'),
+    environmentId: z.uuid({ message: 'Tema no válido' }).optional(),
+    /** Sin rutas: todos los de icons/. */
+    paths: z.array(filePathSchema).max(300).optional(),
+  }),
   z.object({ kind: z.literal('extension'), extensionKey: z.string().regex(EXTENSION_KEY, 'Extensión no válida') }),
 ]);
 
@@ -72,7 +78,7 @@ export const ownerStatusSchema = z.object({ status: z.enum(['activo', 'bloqueado
 export const featuredSchema = z.object({ featured: z.boolean() });
 
 export const installSchema = z.object({
-  /** Plantillas: en qué tema copiarlas (por defecto, el principal). */
+  /** Plantillas e iconos: en qué tema copiarlos (por defecto, el principal). */
   environmentId: z.uuid({ message: 'Tema no válido' }).optional(),
   /** Temas: el nombre del tema nuevo (por defecto, el del recurso). */
   environmentName: z.string().trim().min(1).max(60, 'Como mucho 60 caracteres').optional(),

@@ -1,13 +1,13 @@
 # Biblioteca comunitaria
 
-La biblioteca es el sitio donde las comunidades de Goblins comparten gratis lo que han hecho: **temas completos**, **plantillas o archivos sueltos** y **extensiones**. Está en **Administración › Biblioteca** para quien tenga el permiso de editar la personalización o el de gestionar las extensiones.
+La biblioteca es el sitio donde las comunidades de Goblins comparten gratis lo que han hecho: **temas completos**, **plantillas o archivos sueltos**, **paquetes de iconos** (SVG de la carpeta `icons/`) y **extensiones**. Está en **Administración › Biblioteca** para quien tenga el permiso de editar la personalización o el de gestionar las extensiones.
 
 ## Explorar e instalar
 
 - **Explorar**: busca por nombre, resumen o etiqueta, filtra por tipo o por destacados y ordena por instalaciones, fecha o nombre.
 - **Instalar** hace una copia en tu comunidad; nunca cambia nada publicado:
   - Un **tema** se instala como un tema nuevo (copia del principal con los archivos del recurso encima). Pruébalo con la vista previa de Personalización y publícalo cuando te guste.
-  - Las **plantillas** se copian en el tema que elijas (por defecto, el borrador del principal).
+  - Las **plantillas** y los **iconos** se copian en el tema que elijas (por defecto, el borrador del principal).
   - Las **extensiones** se instalan desactivadas: actívalas y configúralas en Extensiones.
 - **Descargar** baja los archivos en el mismo formato que «Exportar», para importarlos a mano.
 
@@ -19,6 +19,8 @@ Cada comunidad guarda un vínculo con lo que instaló. Cuando su autor publica u
 - los archivos que habéis cambiado desde que se instaló (se sobrescriben, pero su versión anterior queda en el historial del archivo),
 - en las extensiones, los permisos nuevos que pide (si estaba activa, se desactiva hasta revisarla).
 
+El Escritorio de Administración también avisa cuando hay versiones nuevas.
+
 «Olvidar el vínculo» deja lo instalado donde está y deja de avisar.
 
 ## Publicar
@@ -27,11 +29,12 @@ En **Publicar** eliges qué compartes; los archivos salen siempre de tu comunida
 
 - un tema entero,
 - archivos sueltos de un tema,
+- iconos propios de un tema (todos los de `icons/` o solo los que marques),
 - una extensión instalada (su versión es la del manifiesto, y cada versión nueva tiene que subirla).
 
 Añade nombre, resumen, descripción, etiquetas (hasta 8), licencia y hasta 4 capturas (enlaces https a imágenes alojadas fuera).
 
-**Revisión**: lo que no lleva JavaScript sale al momento. Las extensiones y cualquier tema o plantilla con JavaScript (`scripts/`, archivos `.js`, `<script>`, `javascript:` o atributos `on…=`) esperan a que la plataforma lo apruebe. Solo puede haber una versión esperando revisión a la vez.
+**Revisión**: lo que no lleva JavaScript sale al momento. Las extensiones y cualquier tema o plantilla con JavaScript (`scripts/`, archivos `.js`, `<script>`, `javascript:` o atributos `on…=`) esperan a que la plataforma lo apruebe. Solo puede haber una versión esperando revisión a la vez. Cuando la revisan, a su autor le llega un aviso (en la campana de la comunidad desde la que la publicó) con la nota de la revisión.
 
 Desde **Mis recursos** editas los datos, publicas versiones nuevas o retiras un recurso de la biblioteca (y lo vuelves a poner).
 

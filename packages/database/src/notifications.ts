@@ -54,7 +54,7 @@ export async function findPostAuthorIds(db: Queryable, communityId: string, post
  * quien lo puede atender. moderation: a la persona sancionada o advertida. inventory: ha recibido
  * un artículo (entrega o regalo).
  */
-export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory';
+export type NotificationKind = 'reply' | 'mention' | 'quote' | 'private_message' | 'report' | 'moderation' | 'inventory' | 'library';
 
 /** Avisos del foro (los demás se crean con notifyPrivateMessage, notifyReport y notifySanction). */
 export interface NewNotification {
@@ -206,4 +206,22 @@ export async function notifyInventory(
     input.actorId,
     input.details.slice(0, 600),
   ]);
+}
+
+/**
+ * Avisa a quien publicó un recurso en la biblioteca de que la plataforma ha revisado su versión.
+ * Llega en la comunidad desde la que lo publicó, si sigue siendo miembro (si no, no se avisa).
+ */
+export async function notifyLibrary(
+  db: Queryable,
+  communityId: string,
+  input: { userId: string; actorId: string | null; details: string },
+): Promise<boolean> {
+  const result = await db.query(
+    `INSERT INTO notifications (community_id, user_id, kind, actor_id, details)
+     SELECT $1, $2, 'library', $3, $4
+      WHERE EXISTS (SELECT 1 FROM memberships WHERE community_id = $1 AND user_id = $2)`,
+    [communityId, input.userId, input.actorId, input.details.slice(0, 600)],
+  );
+  return (result.rowCount ?? 0) > 0;
 }

@@ -321,10 +321,10 @@ const PERFIL = `{% comentario %}
 
 const AVISOS = `{% comentario %}
   Avisos de quien mira (/avisos).
-  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita, privado, reporte, moderacion o inventario—,
+  Variables: avisos (cada uno: id, tipo —respuesta, mencion, cita, privado, reporte, moderacion, inventario o biblioteca—,
   texto —«respondió en»…—, autor, autor_url, titulo, url, sin_leer, fecha, enlace, detalle),
   hay_sin_leer.
-  detalle: el texto de los avisos de moderación e inventario (reporte: «Nuevo reporte sobre…» para
+  detalle: el texto de los avisos de moderación, inventario y biblioteca (reporte: «Nuevo reporte sobre…» para
   quien modera; moderacion: la sanción o advertencia que has recibido; inventario: el artículo que
   has recibido, y autor quién te lo dio —vacío si fue la administración—); vacío en los demás.
   {{ aviso.enlace }} es el enlace al tema, conversación o reportes que además lo marca como leído

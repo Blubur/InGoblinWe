@@ -144,6 +144,7 @@ export {
   notifyReport,
   notifySanction,
   notifyInventory,
+  notifyLibrary,
 } from './notifications';
 export type { Notification, NotificationKind, NewNotification } from './notifications';
 export { listTopicPrefixes, findTopicPrefix, createTopicPrefix, updateTopicPrefix, deleteTopicPrefix } from './prefixes';

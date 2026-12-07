@@ -177,6 +177,8 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [loadedAt] = useState(() => new Date());
   const canGroups = Boolean(tools?.includes('groups.manage'));
   const canAccess = Boolean(tools?.includes('access.manage'));
+  const canLibrary = Boolean(tools?.includes('customization.edit') || tools?.includes('extensions.manage'));
+  const [libraryUpdates, setLibraryUpdates] = useState(0);
 
   useEffect(() => {
     document.title = 'Escritorio · Administración';
@@ -197,6 +199,13 @@ export function AdminDashboard({ session }: { session: Session }) {
     if (!canGroups) return;
     void api<{ groups: Group[] }>('/groups').then((result) => result.ok && setGroups(result.data.groups));
   }, [canGroups]);
+
+  useEffect(() => {
+    if (!canLibrary) return;
+    void api<{ installs: { hasUpdate?: boolean }[] }>('/library/installed').then(
+      (result) => result.ok && setLibraryUpdates(result.data.installs.filter((install) => install.hasUpdate).length),
+    );
+  }, [canLibrary]);
 
   useEffect(() => {
     if (!summary?.canManage) return;
@@ -266,6 +275,13 @@ export function AdminDashboard({ session }: { session: Session }) {
           </div>
         ))}
       </div>
+
+      {libraryUpdates > 0 && (
+        <p className="notice">
+          {libraryUpdates === 1 ? 'Hay una versión nueva' : `Hay ${libraryUpdates} versiones nuevas`} de lo que tenéis instalado de la biblioteca.{' '}
+          <Link href="/admin/biblioteca">Ver en la biblioteca</Link>
+        </p>
+      )}
 
       <GuidesBlock />
 
