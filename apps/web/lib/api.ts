@@ -154,7 +154,11 @@ export interface PlatformAuditEntry {
     | 'account.password_reset'
     | 'account.two_factor_reset'
     | 'platform.banner'
-    | 'platform.maintenance';
+    | 'platform.maintenance'
+    | 'library.review'
+    | 'library.status'
+    | 'library.featured'
+    | 'library.report_close';
   targetType: string;
   targetId: string | null;
   detail: Record<string, unknown>;
@@ -1042,4 +1046,131 @@ export async function api<T = unknown>(
     return { ok: false, status: response.status, message, ...(code ? { code } : {}) };
   }
   return { ok: true, status: response.status, data: body as T };
+}
+
+// ---------- Biblioteca comunitaria ----------
+
+export type LibraryKind = 'tema' | 'plantillas' | 'extension';
+export type LibraryStatus = 'activo' | 'retirado' | 'bloqueado';
+
+export const LIBRARY_KIND_LABELS: Record<LibraryKind, string> = { tema: 'Tema', plantillas: 'Plantillas', extension: 'Extensión' };
+
+export const LIBRARY_LICENSES = [
+  'CC0 1.0',
+  'CC BY 4.0',
+  'CC BY-SA 4.0',
+  'CC BY-NC 4.0',
+  'MIT',
+  'Apache-2.0',
+  'GPL-3.0',
+  'Otra (ver descripción)',
+] as const;
+
+export interface LibraryResource {
+  id: string;
+  kind: LibraryKind;
+  name: string;
+  summary: string;
+  description: string;
+  tags: string[];
+  license: string;
+  previewUrls: string[];
+  authorUserId: string | null;
+  authorName: string | null;
+  originCommunityId: string | null;
+  originCommunityName: string | null;
+  extensionKey: string | null;
+  status: LibraryStatus;
+  featured: boolean;
+  installCount: number;
+  latestVersion: number;
+  latestLabel: string | null;
+  pendingVersions: number;
+  openReports: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LibraryEntry extends LibraryResource {
+  installedVersion: number | null;
+  mine: boolean;
+}
+
+export interface LibraryVersionSummary {
+  id: string;
+  resourceId: string;
+  number: number;
+  label: string;
+  changelog: string;
+  size: number;
+  fileCount: number;
+  hasScripts: boolean;
+  reviewStatus: 'aprobada' | 'pendiente' | 'rechazada';
+  reviewNote: string;
+  reviewedAt: string | null;
+  publishedByName: string | null;
+  createdAt: string;
+}
+
+export interface LibraryInstall {
+  id: string;
+  resourceId: string;
+  resourceName: string;
+  kind: LibraryKind;
+  resourceStatus: LibraryStatus;
+  versionNumber: number;
+  versionLabel: string | null;
+  latestVersion: number;
+  latestLabel: string | null;
+  environmentId: string | null;
+  environmentName: string | null;
+  extensionKey: string | null;
+  installedByName: string | null;
+  installedAt: string;
+  updatedAt: string;
+  hasUpdate?: boolean;
+}
+
+export interface LibraryDetail {
+  resource: LibraryEntry;
+  versions: LibraryVersionSummary[];
+  paths: string[];
+  install: LibraryInstall | null;
+  canInstall: boolean;
+}
+
+export interface LibraryUpdateCheck {
+  from: { number: number; label: string | null };
+  to: { number: number; label: string | null };
+  changes: { number: number; label: string; changelog: string; createdAt: string }[];
+  modified: string[];
+  newPermissions: string[];
+  target: string | null;
+}
+
+export interface LibraryInstallOutcome {
+  install: LibraryInstall;
+  files?: { created: number; updated: number; unchanged: number; errors: { path: string; message: string }[] };
+  disabledForReview?: string[];
+  environmentId?: string | null;
+}
+
+export interface LibraryPendingVersion extends LibraryVersionSummary {
+  resourceName: string;
+  resourceKind: LibraryKind;
+  authorName: string | null;
+  paths: string[];
+}
+
+export interface LibraryReport {
+  id: string;
+  resourceId: string;
+  resourceName: string;
+  resourceStatus: LibraryStatus;
+  reporterName: string | null;
+  communityName: string | null;
+  reason: string;
+  status: 'abierto' | 'cerrado';
+  closedAt: string | null;
+  createdAt: string;
 }

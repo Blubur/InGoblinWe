@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AppShell, StatCard, type NavItem } from '../../components/AppShell';
+import { LibraryReview } from '../../components/library/LibraryReview';
 import {
   api,
   setCsrfToken,
@@ -34,6 +35,10 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'account.two_factor_reset': 'quitó la verificación en dos pasos de la cuenta',
   'platform.banner': 'cambió el aviso global',
   'platform.maintenance': 'cambió el modo mantenimiento',
+  'library.review': 'revisó una versión de la biblioteca',
+  'library.status': 'cambió el estado del recurso de la biblioteca',
+  'library.featured': 'cambió los destacados de la biblioteca:',
+  'library.report_close': 'cerró el reporte de la biblioteca',
 };
 
 export default function PanelPage() {
@@ -787,6 +792,7 @@ export default function PanelPage() {
           )}
         </section>
       )}
+      {isOwner && <LibraryReview />}
       {isOwner && (
         <section>
           <h2>Registro</h2>

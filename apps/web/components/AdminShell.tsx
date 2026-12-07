@@ -22,7 +22,10 @@ export function visibleAdminLinks(tools: string[] | undefined, canModerate: bool
   const links: AdminLink[] = [];
   if (list.length > 0 || canModerate) links.push({ href: '/admin', label: 'Escritorio' });
   for (const section of ADMIN_SECTIONS) {
-    const allowed = list.includes(section.tool) || (section.href === '/moderacion' && canModerate);
+    const allowed =
+      list.includes(section.tool) ||
+      (section.alsoTool !== undefined && list.includes(section.alsoTool)) ||
+      (section.href === '/moderacion' && canModerate);
     if (!allowed) continue;
     links.push({ href: section.href, label: section.label, badge: section.href === '/moderacion' ? openReports : undefined });
   }
