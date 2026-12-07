@@ -6,7 +6,7 @@ import { requireViewer } from '../forum/forum.controller';
 import { idSchema } from '../forum/schemas';
 import { ModerationService } from './moderation.service';
 
-const settingsSchema = z.object({
+export const settingsSchema = z.object({
   reportReasons: z
     .array(
       z.object({
@@ -29,23 +29,23 @@ const settingsSchema = z.object({
   notifyModerators: z.boolean().optional(),
 });
 
-const reportSchema = z.object({
+export const reportSchema = z.object({
   reason: z.string().min(1).max(40),
   comment: z.string().trim().max(1000, 'Máximo 1000 caracteres').default(''),
 });
 
-const reportsQuery = z.object({
+export const reportsQuery = z.object({
   estado: z.enum(['abierto', 'resuelto', 'descartado']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const closeSchema = z.object({
+export const closeSchema = z.object({
   status: z.enum(['resuelto', 'descartado']),
   note: z.string().trim().max(1000, 'Máximo 1000 caracteres').default(''),
 });
 
-const sanctionSchema = z.object({
+export const sanctionSchema = z.object({
   userId: idSchema,
   kind: z.enum(['silencio', 'expulsion', 'advertencia']),
   reason: z.string().trim().max(500, 'Máximo 500 caracteres').default(''),
@@ -53,7 +53,7 @@ const sanctionSchema = z.object({
   hours: z.number().int().min(1).max(24 * 365 * 10).nullable(),
 });
 
-const pageQuery = z.object({
+export const pageQuery = z.object({
   usuario: z.uuid({ message: 'Persona no válida' }).optional(),
   vigentes: z
     .enum(['1', '0'])

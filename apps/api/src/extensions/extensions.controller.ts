@@ -6,18 +6,18 @@ import { requireViewer } from '../forum/forum.controller';
 import { ExtensionsService } from './extensions.service';
 import { DATA_KEY, EXTENSION_KEY } from './manifest';
 
-const keySchema = z.string().regex(EXTENSION_KEY, 'Extensión no válida');
+export const keySchema = z.string().regex(EXTENSION_KEY, 'Extensión no válida');
 
-const updateSchema = z
+export const updateSchema = z
   .object({
     enabled: z.boolean().optional(),
     settings: z.record(z.string(), z.unknown()).optional(),
   })
   .refine((value) => value.enabled !== undefined || value.settings !== undefined, { message: 'Nada que cambiar' });
 
-const dataKey = z.string().regex(DATA_KEY, 'Clave no válida: letras, números y _ . : - (hasta 100)');
+export const dataKey = z.string().regex(DATA_KEY, 'Clave no válida: letras, números y _ . : - (hasta 100)');
 
-const dataQuerySchema = z.object({
+export const dataQuerySchema = z.object({
   clave: dataKey.optional(),
   prefijo: z.string().max(100).regex(/^[A-Za-z0-9_.:-]*$/, 'Prefijo no válido').optional(),
   todos: z
@@ -26,8 +26,8 @@ const dataQuerySchema = z.object({
     .transform((value) => value === '1'),
 });
 
-const setDataSchema = z.object({ clave: dataKey, valor: z.unknown() });
-const deleteDataSchema = z.object({ clave: dataKey });
+export const setDataSchema = z.object({ clave: dataKey, valor: z.unknown() });
+export const deleteDataSchema = z.object({ clave: dataKey });
 
 /** Extensiones de la comunidad. Gestionarlas: extensions.manage. Las activas: cualquier miembro. */
 @Controller('extensions')

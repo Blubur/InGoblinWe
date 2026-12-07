@@ -40,7 +40,7 @@ async function bootstrap(): Promise<void> {
       lookup: (host) => findCommunityByHost(pool, host),
       baseDomain: config.PLATFORM_BASE_DOMAIN,
       allowLoopback: config.NODE_ENV !== 'production',
-      skipPathPrefixes: ['/api/v1/health'],
+      skipPathPrefixes: ['/api/v1/health', '/api/v1/openapi.json'],
       proxySecret: config.PROXY_SHARED_SECRET,
     }),
   );

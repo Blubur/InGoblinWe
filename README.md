@@ -60,6 +60,7 @@ Si paras Docker (`pnpm docker:down`), `/health/ready` debe devolver HTTP 503 se�
 | `pnpm build:packages` | Recompila `core` y `database`. Hazlo si cambias algo en `packages/` |
 | `pnpm docker:up` / `docker:down` | Levanta / detiene PostgreSQL y Redis |
 | `pnpm db:migrate` | Aplica las migraciones pendientes |
+| `pnpm --filter @goblins/api openapi` | Regenera `apps/api/openapi.json` (descripción OpenAPI; ver `docs/api.md`) |
 | `pnpm owner:create` | Crea la cuenta del propietario de la plataforma (pregunta email, nombre y contraseña; o usa `OWNER_EMAIL`, `OWNER_NAME` y `OWNER_PASSWORD`) |
 
 Para borrar los datos locales y empezar de cero: `docker compose down -v`.

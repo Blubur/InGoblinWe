@@ -6,7 +6,7 @@ import { CUSTOM_DIE_NAME } from './dice';
 import { DiceService } from './dice.service';
 import { requireViewer } from './forum.controller';
 
-const customDieSchema = z.object({
+export const customDieSchema = z.object({
   nombre: z.string().regex(CUSTOM_DIE_NAME, 'Nombre del dado: minúsculas, números y _ (hasta 20)'),
   etiqueta: z.string().trim().min(1, 'Pon una etiqueta').max(40, 'Máximo 40 caracteres'),
   caras: z
@@ -15,14 +15,14 @@ const customDieSchema = z.object({
     .max(100, 'Como mucho 100 caras'),
 });
 
-const settingsSchema = z.object({
+export const settingsSchema = z.object({
   enabled: z.boolean(),
   maxRollsPerPost: z.number().int().min(1).max(20),
   maxDicePerRoll: z.number().int().min(1).max(100),
   customDice: z.array(customDieSchema).max(30, 'Como mucho 30 dados propios'),
 });
 
-const logSchema = z.object({
+export const logSchema = z.object({
   usuario: z.uuid({ message: 'Persona no válida' }).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),

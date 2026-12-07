@@ -8,7 +8,8 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "test": "tsc -p tsconfig.json --outDir dist-test && node --test \"dist-test/**/*.test.js\"",
-    "owner:create": "node dist/cli/create-owner.js"
+    "owner:create": "node dist/cli/create-owner.js",
+    "openapi": "nest build && node dist/openapi/generate.js"
   },
   "dependencies": {
     "@goblins/core": "workspace:*",

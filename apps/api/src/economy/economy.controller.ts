@@ -6,9 +6,9 @@ import { requireViewer } from '../forum/forum.controller';
 import { idSchema } from '../forum/schemas';
 import { EconomyService } from './economy.service';
 
-const points = z.number().int().min(0).max(100_000);
+export const points = z.number().int().min(0).max(100_000);
 
-const settingsSchema = z.object({
+export const settingsSchema = z.object({
   enabled: z.boolean(),
   currency: z.string().trim().min(1, 'Pon un nombre para los puntos').max(30, 'Máximo 30 caracteres'),
   pointsPerTopic: points,
@@ -33,18 +33,18 @@ const settingsSchema = z.object({
   rankBasis: z.enum(['ganados', 'saldo', 'mensajes']).optional(),
 });
 
-const rankingQuery = z.object({
+export const rankingQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const pageQuery = z.object({
+export const pageQuery = z.object({
   usuario: z.uuid({ message: 'Persona no válida' }).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const adjustSchema = z.object({
+export const adjustSchema = z.object({
   userId: idSchema,
   amount: z
     .number()
@@ -55,7 +55,7 @@ const adjustSchema = z.object({
   note: z.string().trim().max(300).default(''),
 });
 
-const itemSchema = z.object({
+export const itemSchema = z.object({
   name: z.string().trim().min(1, 'El nombre es obligatorio').max(80, 'Máximo 80 caracteres'),
   description: z.string().trim().max(1000, 'Máximo 1000 caracteres').default(''),
   imageUrl: z
@@ -74,15 +74,15 @@ const itemSchema = z.object({
   position: z.number().int().min(0).max(100_000).default(0),
 });
 
-const buySchema = z.object({ quantity: z.number().int().min(1).max(99).default(1) });
-const transferSchema = z.object({
+export const buySchema = z.object({ quantity: z.number().int().min(1).max(99).default(1) });
+export const transferSchema = z.object({
   itemId: idSchema,
   toUserId: idSchema,
   quantity: z.number().int().min(1).max(1_000_000).default(1),
   note: z.string().trim().max(300).default(''),
 });
-const useSchema = z.object({ itemId: idSchema, note: z.string().trim().max(300).default('') });
-const grantSchema = z.object({
+export const useSchema = z.object({ itemId: idSchema, note: z.string().trim().max(300).default('') });
+export const grantSchema = z.object({
   userId: idSchema,
   itemId: idSchema,
   quantity: z
