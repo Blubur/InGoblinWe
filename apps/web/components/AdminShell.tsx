@@ -2,7 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { api, type Category, type DirectoryMember, type Forum } from '../lib/api';
 import { userHref, useShortLinks } from '../lib/shortLinks';
 import { ADMIN_SECTIONS } from './AdminTabs';
@@ -30,6 +39,22 @@ export function visibleAdminLinks(tools: string[] | undefined, canModerate: bool
     links.push({ href: section.href, label: section.label, badge: section.href === '/moderacion' ? openReports : undefined });
   }
   return links;
+}
+
+/**
+ * Páginas que ocupan toda la pantalla (modo foco): sin barra superior y con la barra lateral
+ * plegada, que se abre como un cajón. La página la abre con useAdminMenu().
+ */
+const FOCUS_PATHS = ['/admin/personalizacion'];
+
+export function isFocusPath(pathname: string): boolean {
+  return FOCUS_PATHS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+/** Abrir la barra lateral de Administración desde una página en modo foco (undefined fuera del marco). */
+const AdminMenuContext = createContext<(() => void) | undefined>(undefined);
+export function useAdminMenu(): (() => void) | undefined {
+  return useContext(AdminMenuContext);
 }
 
 function isLinkActive(pathname: string, href: string): boolean {
@@ -253,12 +278,26 @@ export function AdminShell({
     };
   }, [menuOpen]);
 
+  const focus = isFocusPath(pathname);
+
+  // En modo foco la barra lateral es un cajón: Escape lo cierra.
+  useEffect(() => {
+    if (!focus || !open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [focus, open]);
+
   const links = visibleAdminLinks(tools, canModerate, openReports);
   const current = links.find((link) => isLinkActive(pathname, link.href));
   const sortedCategories = [...categories].sort((a, b) => a.position - b.position);
 
   return (
-    <div className="admin-shell">
+    <AdminMenuContext.Provider value={() => setOpen(true)}>
+    <div className={focus ? 'admin-shell admin-focus' : 'admin-shell'}>
+      {focus && open && <div className="admin-drawer-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
       <aside className={open ? 'admin-side open' : 'admin-side'}>
         <div className="admin-side-head">
           <Link href="/admin" className="admin-brand plain">
@@ -304,6 +343,7 @@ export function AdminShell({
       </aside>
 
       <div className="admin-main">
+        {!focus && (
         <header className="admin-top">
           <p className="admin-crumbs">
             <Link href="/admin">Administración</Link>
@@ -339,8 +379,10 @@ export function AdminShell({
             )}
           </div>
         </header>
+        )}
         <div className="admin-content">{children}</div>
       </div>
     </div>
+    </AdminMenuContext.Provider>
   );
 }

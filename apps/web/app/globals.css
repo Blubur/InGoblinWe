@@ -4927,4 +4927,1020 @@ h2#admin-guides-title {
 .inline-form input {
   flex: 1 1 16rem;
   max-width: 24rem;
+/* ==========================================================================
+   Administración en modo foco (Personalización): sin barra superior y con la
+   barra lateral como cajón, para que la página ocupe toda la pantalla.
+   ========================================================================== */
+
+.admin-shell.admin-focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-shell.admin-focus .admin-side {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  width: 280px;
+  height: 100dvh;
+  border-right: 1px solid var(--admin-line);
+  border-bottom: 0;
+  box-shadow: 8px 0 30px rgba(58, 52, 64, 0.16);
+  transform: translateX(-105%);
+  transition: transform 0.2s ease;
+}
+
+.admin-shell.admin-focus .admin-side.open {
+  transform: none;
+}
+
+.admin-shell.admin-focus .admin-side .admin-side-body {
+  display: block;
+}
+
+.admin-shell.admin-focus .admin-menu-toggle {
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px solid #e9dde3;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+
+.admin-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(58, 52, 64, 0.28);
+}
+
+.admin-shell.admin-focus .admin-main {
+  height: 100dvh;
+}
+
+.admin-shell.admin-focus .admin-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+}
+
+/* ==========================================================================
+   Personalización: espacio de trabajo (barra superior, archivos, editor,
+   panel lateral y barra de estado). Solo el editor y los paneles se desplazan.
+   ========================================================================== */
+
+.ws {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #ffffff;
+  font-size: 0.9rem;
+}
+
+/* Botones sin el aspecto de los botones del foro (iconos, opciones de menú, filas…). */
+.ws button.ws-plain {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-weight: inherit;
+}
+
+.ws button.ws-plain:hover:not(:disabled),
+.ws button.ws-plain:active:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.ws-filter:focus-within {
+  border-color: var(--moss);
+}
+
+.ws .ws-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.ws button.ws-icon-button:hover:not(:disabled),
+.ws a.ws-icon-button:hover,
+.ws button.ws-icon-button.pressed {
+  background: var(--sage);
+  color: var(--moss-d);
+}
+
+.ws-muted {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.ws-with-icon {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+/* ---------- Barra superior ---------- */
+
+.ws-top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--admin-line, var(--sage-line));
+  background: #fbf6f8;
+}
+
+.ws-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ws button.ws-theme-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--sage-line);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.ws button.ws-theme-button:hover:not(:disabled) {
+  border-color: var(--moss);
+  background: #ffffff;
+}
+
+.ws-theme-kicker {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.ws button.ws-status {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1eef3;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ws button.ws-status:hover:not(:disabled) {
+  background: #e8e3ec;
+}
+
+.ws button.ws-status.live {
+  background: var(--tone-mint, #eef8f2);
+  color: #2f6b45;
+}
+
+.ws-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b9b0bf;
+}
+
+.ws-status.live .ws-status-dot {
+  background: #3f9a62;
+}
+
+.ws-top-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* ---------- Menús desplegables ---------- */
+
+.ws-menu {
+  position: relative;
+}
+
+.ws-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  display: grid;
+  gap: 1px;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(340px, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--sage-line);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(58, 52, 64, 0.14);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 400;
+  text-align: left;
+}
+
+.ws-menu-panel.right {
+  right: 0;
+}
+
+.ws-menu-panel.left {
+  left: 0;
+}
+
+.ws-menu-panel hr {
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--sage-soft);
+}
+
+.ws button.ws-menu-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+}
+
+.ws button.ws-menu-item:hover:not(:disabled) {
+  background: var(--sage);
+}
+
+.ws button.ws-menu-item.danger {
+  color: #a3342a;
+}
+
+.ws-menu-label {
+  margin: 4px 10px 2px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-menu-note {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+  font-weight: 400;
+}
+
+.ws-menu-hint {
+  margin: 6px 10px 4px;
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.ws-check {
+  display: inline-flex;
+  width: 14px;
+  color: var(--moss);
+}
+
+/* ---------- Avisos de publicación ---------- */
+
+.ws-problems {
+  position: relative;
+  flex: none;
+  max-height: 30vh;
+  overflow: auto;
+  padding: 8px 44px 8px 16px;
+  border-bottom: 1px solid #f3c2b0;
+  background: #fff4ef;
+  color: #8a3a1c;
+  font-size: 0.85rem;
+}
+
+.ws-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.ws-problems .ws-icon-button {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+}
+
+/* ---------- Cuerpo ---------- */
+
+.ws-body {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: 250px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.ws-body.no-explorer {
+  grid-template-columns: 34px minmax(0, 1fr);
+}
+
+/* Archivos */
+
+.ws-explorer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--sage-soft);
+  background: #fdfafb;
+}
+
+.ws-explorer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px 14px;
+}
+
+.ws-explorer-head strong {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.ws-explorer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 16px;
+}
+
+.ws-filter {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 4px 8px;
+  padding: 0 8px;
+  border: 1px solid var(--sage-line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink-soft);
+}
+
+.ws .ws-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.ws-folder + .ws-folder {
+  margin-top: 2px;
+}
+
+.ws-folder-head {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.ws-folder-head:hover {
+  background: var(--sage);
+}
+
+.ws button.ws-folder-toggle {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 6px;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: left;
+}
+
+.ws-count {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ws-folder-head .ws-icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.ws-folder-body {
+  padding: 0 0 6px 14px;
+}
+
+.ws-folder-body ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-group-title {
+  margin: 8px 6px 2px;
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.ws-file {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.ws-file:hover {
+  background: var(--sage);
+}
+
+.ws-file.active {
+  background: var(--peach, var(--sage));
+}
+
+.ws button.ws-file-name {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 6px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.84rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-file.active button.ws-file-name {
+  color: var(--moss-d);
+  font-weight: 700;
+}
+
+.ws .ws-file-more {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+.ws-file:hover .ws-file-more,
+.ws-file.active .ws-file-more,
+.ws .ws-file-more[aria-expanded='true'],
+.ws .ws-file-more:focus-visible {
+  opacity: 1;
+}
+
+.ws-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e0a03c;
+}
+
+.ws-empty {
+  margin: 4px 6px;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.ws-folder-extra {
+  margin: 6px 6px 0;
+  font-size: 0.78rem;
+}
+
+.ws-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-right: 1px solid var(--sage-soft);
+  background: #fdfafb;
+  color: var(--ink-soft);
+}
+
+.ws button.ws-rail {
+  border-radius: 0;
+}
+
+.ws button.ws-rail:hover:not(:disabled) {
+  background: var(--sage);
+  color: var(--moss-d);
+}
+
+.ws-rail span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+}
+
+/* Editor */
+
+.ws-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--sage-soft);
+  background: #fdfafb;
+  scrollbar-width: thin;
+}
+
+.ws-tab {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+
+.ws-tab:hover {
+  background: var(--sage);
+}
+
+.ws-tab.active {
+  margin-bottom: -1px;
+  border-color: var(--sage-soft);
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ws-tab > button.ws-plain:first-child {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ws button.ws-tab-close {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+
+.ws button.ws-tab-close:hover:not(:disabled) {
+  background: var(--sage-soft);
+  color: var(--ink);
+}
+
+.ws-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--sage-soft);
+}
+
+.ws-file-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.ws-file-info code {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.ws-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ws-file-problems {
+  flex: none;
+  margin: 0;
+  padding: 6px 14px 6px 32px;
+  border-bottom: 1px solid #f3c2b0;
+  background: #fff4ef;
+  color: #8a3a1c;
+  font-size: 0.82rem;
+}
+
+.ws-editor-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 24px;
+}
+
+/* El editor de código llena el hueco y se desplaza por dentro: la barra de herramientas no se va. */
+.ws-code {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.ws-code.with-variables {
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+
+.ws .ws-code .file-editor,
+.ws .ws-code .file-editor .cm-editor {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+.ws .ws-code .file-editor {
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+}
+
+.ws .ws-code .cm-scroller {
+  overflow: auto;
+}
+
+.ws .ws-code .variables-panel {
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+
+.ws .ws-scroll .version-diff {
+  max-height: none;
+}
+
+/* Bienvenida (sin archivo abierto) */
+
+.ws-welcome {
+  max-width: 900px;
+}
+
+.ws-welcome h3 {
+  margin: 4px 0 14px;
+}
+
+.ws-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  counter-reset: paso;
+}
+
+.ws-steps li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px 12px 46px;
+  border: 1px solid var(--sage-soft);
+  border-radius: 14px;
+  position: relative;
+  counter-increment: paso;
+}
+
+.ws-steps li::before {
+  content: counter(paso);
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--moss);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.ws-steps span {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+
+.ws-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 6px 0 18px;
+}
+
+.ws button.ws-shortcut {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--sage-line);
+  border-radius: 14px;
+  background: #ffffff;
+  text-align: left;
+}
+
+.ws button.ws-shortcut:hover:not(:disabled) {
+  border-color: var(--moss);
+  background: var(--sage);
+}
+
+.ws-shortcut span {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.ws-shortcut code {
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+}
+
+/* Panel lateral (ayuda y publicaciones): encima del editor, a la derecha. */
+
+.ws-side {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  border-left: 1px solid var(--sage-line);
+  background: #ffffff;
+  box-shadow: -10px 0 30px rgba(58, 52, 64, 0.1);
+}
+
+.ws-side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 18px;
+  border-bottom: 1px solid var(--sage-soft);
+}
+
+.ws-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 18px 24px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.ws-help h4 {
+  margin: 16px 0 6px;
+}
+
+.ws-help ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 18px;
+}
+
+.ws-help code {
+  font-size: 0.8rem;
+}
+
+.ws-publications {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-publications li {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--sage-soft);
+  border-radius: 12px;
+}
+
+.ws-publications li.active {
+  border-color: #9fd2b1;
+  background: var(--tone-mint, #eef8f2);
+}
+
+.ws-badge {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #3f9a62;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* ---------- Barra de estado ---------- */
+
+.ws-statusbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  align-items: center;
+  padding: 4px 14px;
+  border-top: 1px solid var(--sage-soft);
+  background: #fdfafb;
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+}
+
+.ws-statusbar .inline-check {
+  font-size: 0.76rem;
+}
+
+.ws-statusbar-end {
+  margin-left: auto;
+}
+
+/* ---------- Avisos flotantes ---------- */
+
+.ws-toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 40px;
+  z-index: 70;
+  display: grid;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 36px));
+}
+
+.ws-toast {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 14px;
+  border: 1px solid #9fd2b1;
+  border-radius: 12px;
+  background: #f1faf4;
+  box-shadow: 0 10px 24px rgba(58, 52, 64, 0.14);
+  color: #2f6b45;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ws-toast.error-toast {
+  border-color: #f3c2b0;
+  background: #fff4ef;
+  color: #8a3a1c;
+}
+
+.ws-toast.error-toast span {
+  flex: 1;
+}
+
+.ws-only-narrow {
+  display: none;
+}
+
+/* ---------- Pantallas estrechas: todo en una columna y la página se desplaza ---------- */
+
+@media (max-width: 900px) {
+  .admin-shell.admin-focus .admin-main {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .ws-only-wide {
+    display: none !important;
+  }
+
+  .ws-only-narrow {
+    display: inline-flex;
+  }
+
+  .ws-top-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ws-body,
+  .ws-body.no-explorer {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ws-explorer {
+    border-right: 0;
+    border-bottom: 1px solid var(--sage-soft);
+  }
+
+  .ws-explorer-head strong {
+    display: none;
+  }
+
+  .ws button.ws-explorer-toggle {
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px;
+    color: var(--moss-d);
+    font-weight: 700;
+  }
+
+  .ws-explorer-body {
+    display: none;
+    max-height: 50vh;
+  }
+
+  .ws-explorer.open .ws-explorer-body {
+    display: block;
+  }
+
+  .ws-editor-body {
+    flex: none;
+    height: 78dvh;
+  }
+
+  .ws-code.with-variables {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(60vh, 1fr) auto;
+  }
+
+  .ws .ws-code .variables-panel {
+    border-width: 1px 0 0;
+  }
+
+  .ws-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-side {
+    position: fixed;
+    top: 0;
+    z-index: 65;
+  }
+}
+
+.ws button.ws-status.live:hover:not(:disabled) {
+  background: #e2f3e8;
 }
