@@ -7278,6 +7278,217 @@
         }
       }
     },
+    "/api/v1/profile-sections": {
+      "get": {
+        "operationId": "ForumController_listProfileSections",
+        "tags": [
+          "forum"
+        ],
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "security": [
+          {
+            "sesion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "ForumController_createProfileSection",
+        "tags": [
+          "forum"
+        ],
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Creado"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/createProfileSectionSchema"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profile-sections/{id}": {
+      "delete": {
+        "operationId": "ForumController_deleteProfileSection",
+        "tags": [
+          "forum"
+        ],
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sin contenido"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "ForumController_updateProfileSection",
+        "tags": [
+          "forum"
+        ],
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/updateProfileSectionSchema"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profile-sections/{id}/mine": {
+      "put": {
+        "operationId": "ForumController_setMyProfileText",
+        "tags": [
+          "forum"
+        ],
+        "summary": "Lo que escribo en una sección de texto libre de mi perfil ({ body }: HTML; vacío = borrarlo).",
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/profileSectionTextSchema"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profile-sections/order": {
+      "put": {
+        "operationId": "ForumController_orderProfileSections",
+        "tags": [
+          "forum"
+        ],
+        "summary": "Orden de las secciones: { ids } de arriba abajo.",
+        "description": "**Acceso:** Dentro de una comunidad (host <foro>.<dominio>), con sesión iniciada y siendo miembro.",
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/profileSectionOrderSchema"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/read-all": {
       "post": {
         "operationId": "ForumController_markAllRead",
@@ -8915,12 +9126,92 @@
             "type": "integer",
             "minimum": -100000,
             "maximum": 100000
+          },
+          "sectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "name",
           "kind",
           "appliesTo"
+        ]
+      },
+      "createProfileSectionSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bio",
+              "signature",
+              "fields",
+              "stats",
+              "economy",
+              "communities",
+              "recent",
+              "characters",
+              "text"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "members",
+              "moderation",
+              "owner",
+              "groups"
+            ]
+          },
+          "groupIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "show": {
+                "type": "string",
+                "enum": [
+                  "both",
+                  "topics",
+                  "posts"
+                ]
+              },
+              "placeholder": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "title"
         ]
       },
       "createTopicSchema": {
@@ -9588,6 +9879,35 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100000
+          }
+        },
+        "required": [
+          "body"
+        ]
+      },
+      "profileSectionOrderSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "profileSectionTextSchema": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 20000
           }
         },
         "required": [
@@ -10475,6 +10795,18 @@
             "type": "integer",
             "minimum": -100000,
             "maximum": 100000
+          },
+          "sectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10497,6 +10829,56 @@
           "avatarUrl": {
             "type": "string",
             "maxLength": 500
+          }
+        }
+      },
+      "updateProfileSectionSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "members",
+              "moderation",
+              "owner",
+              "groups"
+            ]
+          },
+          "groupIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "show": {
+                "type": "string",
+                "enum": [
+                  "both",
+                  "topics",
+                  "posts"
+                ]
+              },
+              "placeholder": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
           }
         }
       },

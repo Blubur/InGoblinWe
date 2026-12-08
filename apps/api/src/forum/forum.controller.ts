@@ -29,6 +29,10 @@ import {
   memberRefSchema,
   shortIdsQuery,
   createProfileFieldSchema,
+  createProfileSectionSchema,
+  profileSectionOrderSchema,
+  profileSectionTextSchema,
+  updateProfileSectionSchema,
   fieldValuesSchema,
   updateProfileFieldSchema,
   createCharacterSchema,
@@ -233,6 +237,43 @@ export class ForumController {
   @Get('users/:id/fields')
   async userFields(@Req() req: AuthRequest, @Param('id') id: string) {
     return { values: await this.forum.fieldValuesOf(requireViewer(req), { userId: parse(idSchema, id) }) };
+  }
+
+  // ---------- Secciones del perfil (quien gestiona los campos de perfil) ----------
+
+  @Get('profile-sections')
+  async listProfileSections(@Req() req: AuthRequest) {
+    return { sections: await this.forum.listProfileSections(requireViewer(req)) };
+  }
+
+  @Post('profile-sections')
+  async createProfileSection(@Req() req: AuthRequest, @Body() body: unknown) {
+    return { section: await this.forum.createProfileSection(requireViewer(req), parse(createProfileSectionSchema, body)) };
+  }
+
+  /** Orden de las secciones: { ids } de arriba abajo. */
+  @Put('profile-sections/order')
+  async orderProfileSections(@Req() req: AuthRequest, @Body() body: unknown) {
+    return { sections: await this.forum.reorderProfileSections(requireViewer(req), parse(profileSectionOrderSchema, body).ids) };
+  }
+
+  @Patch('profile-sections/:id')
+  async updateProfileSection(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return { section: await this.forum.updateProfileSection(viewer, parse(idSchema, id), parse(updateProfileSectionSchema, body)) };
+  }
+
+  @Delete('profile-sections/:id')
+  @HttpCode(204)
+  async deleteProfileSection(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    await this.forum.deleteProfileSection(requireViewer(req), parse(idSchema, id));
+  }
+
+  /** Lo que escribo en una sección de texto libre de mi perfil ({ body }: HTML; vacío = borrarlo). */
+  @Put('profile-sections/:id/mine')
+  async setMyProfileText(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const viewer = requireViewer(req);
+    return await this.forum.setMyProfileText(viewer, parse(idSchema, id), parse(profileSectionTextSchema, body).body);
   }
 
   @Get('characters/:id/fields')

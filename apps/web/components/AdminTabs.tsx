@@ -22,7 +22,7 @@ export const ADMIN_SECTIONS: readonly AdminSectionDef[] = [
   { href: '/moderacion', label: 'Moderación', tool: 'moderation.manage' },
   { href: '/admin/personalizacion', label: 'Personalización', tool: 'customization.edit' },
   { href: '/admin/prefijos', label: 'Prefijos', tool: 'prefixes.manage' },
-  { href: '/admin/campos', label: 'Campos de perfil', tool: 'profile_fields.manage' },
+  { href: '/admin/campos', label: 'Perfil', tool: 'profile_fields.manage' },
   { href: '/admin/extensiones', label: 'Extensiones', tool: 'extensions.manage' },
   { href: '/admin/biblioteca', label: 'Biblioteca', tool: 'customization.edit', alsoTool: 'extensions.manage' },
   { href: '/admin/dados', label: 'Dados', tool: 'dice.manage' },

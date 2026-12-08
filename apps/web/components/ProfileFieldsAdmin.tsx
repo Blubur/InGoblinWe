@@ -1,9 +1,22 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type ProfileField } from '../lib/api';
+import { api, type ProfileField, type ProfileSection } from '../lib/api';
 import { Icon, type IconName } from './Icon';
-import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from './admin/Workspace';
+import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs, type WsTab } from './admin/Workspace';
+
+/** Pestañas de Administración › Perfil (las pone la página: Secciones y Campos). */
+export interface ProfileAdminNav {
+  tabs: readonly WsTab<'secciones' | 'campos'>[];
+  tab: 'secciones' | 'campos';
+  onTab: (key: 'secciones' | 'campos') => void;
+}
+
+/** La sección donde se ve un campo de la cuenta: la suya o, sin sección, la primera de campos. */
+export function effectiveSection(field: ProfileField, sections: ProfileSection[]): ProfileSection | undefined {
+  const groups = sections.filter((section) => section.kind === 'fields');
+  return groups.find((section) => section.id === field.sectionId) ?? groups[0];
+}
 
 const KINDS: { value: ProfileField['kind']; label: string }[] = [
   { value: 'short_text', label: 'Texto corto' },
@@ -28,8 +41,9 @@ const parseOptions = (text: string) =>
     .filter(Boolean);
 
 /** Campos de perfil personalizados: la lista (cuenta y personajes) a la izquierda y el elegido a la derecha. */
-export function ProfileFieldsAdmin() {
+export function ProfileFieldsAdmin({ nav }: { nav?: ProfileAdminNav }) {
   const [fields, setFields] = useState<ProfileField[] | undefined>();
+  const [sections, setSections] = useState<ProfileSection[]>([]);
   const [icons, setIcons] = useState<string[]>([]);
   const [error, setError] = useState<string | undefined>();
   const [selected, setSelected] = useState<string | undefined>();
@@ -39,6 +53,8 @@ export function ProfileFieldsAdmin() {
     if (!result.ok) return setError(result.message);
     setFields(result.data.fields);
     setIcons(result.data.icons);
+    const layout = await api<{ sections: ProfileSection[] }>('/profile-sections');
+    if (layout.ok) setSections(layout.data.sections);
   }
 
   useEffect(() => {
@@ -55,13 +71,20 @@ export function ProfileFieldsAdmin() {
         la ficha).
       </p>
       <p>Los marcados para el miniperfil se ven junto a cada mensaje.</p>
+      <p>
+        Los de la cuenta se muestran en una sección de campos del perfil (pestaña Secciones), y solo los ve quien puede ver esa sección:
+        también en el miniperfil y en Miembros.
+      </p>
       <p>El tipo y de quién es se eligen al crearlo y no se pueden cambiar después; borrar un campo borra lo que hayan escrito en él.</p>
     </>
   );
 
   return (
     <Workspace
-      title="Campos de perfil"
+      title="Perfil"
+      tabs={nav?.tabs}
+      tab={nav?.tab}
+      onTab={nav?.onTab}
       help={help}
       actions={
         <button type="button" className="small" onClick={() => setSelected('new')}>
@@ -94,7 +117,9 @@ export function ProfileFieldsAdmin() {
                         onSelect={() => setSelected(field.id)}
                         lead={field.kind === 'icon_link' ? <Icon name={(field.icon || 'link') as IconName} size={15} /> : undefined}
                         label={field.name}
-                        meta={`${kindLabel(field.kind)}${field.showInMiniprofile ? ' · miniperfil' : ''}`}
+                        meta={`${kindLabel(field.kind)}${field.showInMiniprofile ? ' · miniperfil' : ''}${
+                          field.appliesTo === 'account' && effectiveSection(field, sections) ? ` · ${effectiveSection(field, sections)!.title}` : ''
+                        }`}
                       />
                     ))}
                 </WsListGroup>
@@ -106,6 +131,7 @@ export function ProfileFieldsAdmin() {
             <NewFieldPane
               fields={fields}
               icons={icons}
+              sections={sections}
               onCreated={async (id) => {
                 await load();
                 setSelected(id);
@@ -118,6 +144,7 @@ export function ProfileFieldsAdmin() {
               field={current}
               siblings={fields.filter((f) => f.appliesTo === current.appliesTo)}
               icons={icons}
+              sections={sections}
               onChanged={load}
               onDeleted={async () => {
                 await load();
@@ -155,14 +182,37 @@ function IconPicker({ icons, value, onChange }: { icons: string[]; value: string
   );
 }
 
+/** Elegir la sección de campos del perfil donde va un campo de la cuenta. */
+function SectionPicker({ sections, value, onChange }: { sections: ProfileSection[]; value: string; onChange: (id: string) => void }) {
+  const groups = sections.filter((section) => section.kind === 'fields');
+  if (groups.length === 0) {
+    return <p className="muted">El perfil no tiene ninguna sección de campos: créala en la pestaña Secciones para que se vean.</p>;
+  }
+  return (
+    <label>
+      Sección del perfil
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">La primera de campos ({groups[0]!.title})</option>
+        {groups.map((section) => (
+          <option key={section.id} value={section.id}>
+            {section.title}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function NewFieldPane({
   fields,
   icons,
+  sections,
   onCreated,
   onCancel,
 }: {
   fields: ProfileField[];
   icons: string[];
+  sections: ProfileSection[];
   onCreated: (id?: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -175,6 +225,7 @@ function NewFieldPane({
     options: '',
     icon: 'link',
     showInMiniprofile: true,
+    sectionId: '',
   });
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -191,6 +242,7 @@ function NewFieldPane({
         icon: form.kind === 'icon_link' ? form.icon : undefined,
         showInMiniprofile: form.showInMiniprofile,
         position,
+        sectionId: form.appliesTo === 'account' && form.sectionId ? form.sectionId : undefined,
       },
     });
     setBusy(false);
@@ -229,6 +281,9 @@ function NewFieldPane({
               </select>
             </label>
             {form.kind === 'icon_link' && <IconPicker icons={icons} value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />}
+            {form.appliesTo === 'account' && (
+              <SectionPicker sections={sections} value={form.sectionId} onChange={(sectionId) => setForm({ ...form, sectionId })} />
+            )}
           </div>
           {form.kind === 'select' && (
             <label>
@@ -258,12 +313,14 @@ function FieldPane({
   field,
   siblings,
   icons,
+  sections,
   onChanged,
   onDeleted,
 }: {
   field: ProfileField;
   siblings: ProfileField[];
   icons: string[];
+  sections: ProfileSection[];
   onChanged: () => Promise<void>;
   onDeleted: () => Promise<void>;
 }) {
@@ -272,6 +329,7 @@ function FieldPane({
   const [options, setOptions] = useState(field.options.join('\n'));
   const [icon, setIcon] = useState(field.icon || 'link');
   const [mini, setMini] = useState(field.showInMiniprofile);
+  const [sectionId, setSectionId] = useState(field.sectionId ?? '');
   const [busy, setBusy] = useState(false);
   const index = siblings.findIndex((f) => f.id === field.id);
 
@@ -280,6 +338,7 @@ function FieldPane({
   if (field.kind === 'select' && parseOptions(options).join('\n') !== field.options.join('\n')) changes.options = parseOptions(options);
   if (field.kind === 'icon_link' && icon !== (field.icon || 'link')) changes.icon = icon;
   if (mini !== field.showInMiniprofile) changes.showInMiniprofile = mini;
+  if (field.appliesTo === 'account' && sectionId !== (field.sectionId ?? '')) changes.sectionId = sectionId || null;
   const dirty = Object.keys(changes).length > 0;
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -342,6 +401,7 @@ function FieldPane({
               <input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             {field.kind === 'icon_link' && <IconPicker icons={icons} value={icon} onChange={setIcon} />}
+            {field.appliesTo === 'account' && <SectionPicker sections={sections} value={sectionId} onChange={setSectionId} />}
           </div>
           {field.kind === 'select' && (
             <label>
@@ -365,6 +425,7 @@ function FieldPane({
                   setOptions(field.options.join('\n'));
                   setIcon(field.icon || 'link');
                   setMini(field.showInMiniprofile);
+                  setSectionId(field.sectionId ?? '');
                 }}
               >
                 Deshacer

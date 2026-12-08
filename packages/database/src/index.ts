@@ -180,6 +180,29 @@ export type {
   SaveFieldResult,
 } from './profile-fields';
 export {
+  PROFILE_SECTION_KINDS,
+  PROFILE_VISIBILITIES,
+  REPEATABLE_SECTION_KINDS,
+  listProfileSections,
+  findProfileSection,
+  createProfileSection,
+  updateProfileSection,
+  deleteProfileSection,
+  reorderProfileSections,
+  listProfileSectionTexts,
+  setProfileSectionText,
+  listUserGroupIds,
+} from './profile-sections';
+export type {
+  ProfileSection,
+  ProfileSectionChanges,
+  ProfileSectionInput,
+  ProfileSectionKind,
+  ProfileSectionSettings,
+  ProfileVisibility,
+  SaveSectionResult,
+} from './profile-sections';
+export {
   createConversation,
   listConversations,
   countConversations,

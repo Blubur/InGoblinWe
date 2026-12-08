@@ -243,10 +243,17 @@ const PERFIL = `{% comentario %}
   temas, mensajes, temas_url, mensajes_url, mensaje_privado_url —vacío en el tuyo—, editar_url,
   inventario_url —vacío si no hay tienda o no se puede ver su inventario—, saldo y moneda —sus puntos y cómo se
   llaman; saldo vacío si no se puede ver—, inventario —sus artículos, cada uno: id, nombre, descripcion,
-  imagen, cantidad—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—).
-  Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), campos (los campos de
-  perfil de esta comunidad, con el formulario para editarlos en el tuyo) y reportar (botón para
-  reportar el perfil a los moderadores; vacío en el tuyo).
+  imagen, cantidad—, comunidades_creadas y comunidades_miembro —cada una: nombre, host—, y secciones).
+  perfil.secciones: las secciones que decide la administración (Administración › Perfil), en su orden y solo
+  las que quien mira puede ver. Cada una: id, tipo (biografia, firma, campos, actividad, puntos, comunidades,
+  recientes, personajes o texto), titulo, restringida y visible_para (si no la ve cualquier miembro, y para
+  quién es), contenido (lo que pinta Goblins, con los formularios en el propio perfil) y, según el tipo,
+  texto (biografía o firma), campos (nombre, valor, tipo, icono), temas (titulo, url, foro, fecha),
+  mensajes (tema, url, extracto, fecha) y personajes (nombre, url, avatar_url).
+  Lo de las secciones que quien mira no puede ver llega vacío (también biografia, firma y comunidades).
+  Componentes: avatar (grande; o usa <img src="{{ perfil.avatar_url }}">), reportar (botón para reportar el
+  perfil a los moderadores; vacío en el tuyo) y campos (todos los campos de la cuenta, para plantillas sin
+  secciones).
 {% fincomentario %}
 <p class="crumbs"><a href="/">Inicio</a> › Perfil</p>
 <div class="profile-head">
@@ -259,64 +266,12 @@ const PERFIL = `{% comentario %}
 {% finsi %}
 {{ componentes.reportar }}
 
-<section class="card profile">
-  <h2>Biografía</h2>
-  {% si perfil.biografia != "" %}<p class="post-body">{{ perfil.biografia }}</p>{% sino %}<p class="muted">Sin biografía.</p>{% finsi %}
-  {% si perfil.firma != "" %}
-  <h2>Firma</h2>
-  <p class="post-body">{{ perfil.firma }}</p>
-  {% finsi %}
+{% para seccion en perfil.secciones %}
+<section class="card profile-section profile-section-{{ seccion.tipo }}">
+  <h2>{{ seccion.titulo }}{% si seccion.restringida %}<span class="badge neutral profile-section-note">{{ seccion.visible_para }}</span>{% finsi %}</h2>
+  {{ seccion.contenido }}
 </section>
-
-{{ componentes.campos }}
-
-<section class="stats">
-  <p>
-    <a href="{{ perfil.temas_url }}"><strong>{{ perfil.temas }}</strong> {% si perfil.temas == 1 %}tema{% sino %}temas{% finsi %}</a>
-    ·
-    <a href="{{ perfil.mensajes_url }}"><strong>{{ perfil.mensajes }}</strong> {% si perfil.mensajes == 1 %}mensaje{% sino %}mensajes{% finsi %}</a>
-  </p>
-  {% si perfil.es_yo %}<p><a href="{{ perfil.editar_url }}">Editar mi perfil</a></p>{% finsi %}
-</section>
-
-{% si perfil.inventario_url != "" %}
-<section class="card profile-economy">
-  <h2>{{ perfil.moneda | capitalizar }} e inventario</h2>
-  {% si perfil.saldo != "" %}<p class="economy-balance"><strong>{{ perfil.saldo }}</strong> {{ perfil.moneda }}</p>{% finsi %}
-  {% si perfil.inventario.size == 0 %}
-    <p class="muted">{% si perfil.es_yo %}Todavía no tienes nada.{% sino %}No tiene nada.{% finsi %}</p>
-  {% sino %}
-  <ul class="profile-inventory">
-    {% para articulo en perfil.inventario %}
-    <li>{% si articulo.imagen != "" %}<img class="profile-inventory-image" src="{{ articulo.imagen }}" alt="">{% finsi %}{{ articulo.nombre }}{% si articulo.cantidad > 1 %} <span class="badge neutral">× {{ articulo.cantidad }}</span>{% finsi %}</li>
-    {% finpara %}
-  </ul>
-  {% finsi %}
-  <p><a href="{{ perfil.inventario_url }}">{% si perfil.es_yo %}Ver mi inventario{% sino %}Ver su inventario{% finsi %}</a></p>
-</section>
-{% finsi %}
-
-<section>
-  <h2>Comunidades que ha creado</h2>
-  {% si perfil.comunidades_creadas.size == 0 %}
-    <p class="notice">Todavía no ha creado ninguna.</p>
-  {% sino %}
-  <ul class="plain-list">
-    {% para c en perfil.comunidades_creadas %}<li>{{ c.nombre }} {% si c.host != "" %}<span class="muted">· {{ c.host }}</span>{% finsi %}</li>{% finpara %}
-  </ul>
-  {% finsi %}
-</section>
-
-<section>
-  <h2>Comunidades a las que pertenece</h2>
-  {% si perfil.comunidades_miembro.size == 0 %}
-    <p class="notice">No pertenece a ninguna.</p>
-  {% sino %}
-  <ul class="plain-list">
-    {% para c en perfil.comunidades_miembro %}<li>{{ c.nombre }} {% si c.host != "" %}<span class="muted">· {{ c.host }}</span>{% finsi %}</li>{% finpara %}
-  </ul>
-  {% finsi %}
-</section>
+{% finpara %}
 `;
 
 const AVISOS = `{% comentario %}

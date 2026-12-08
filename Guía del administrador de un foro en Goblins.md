@@ -24,7 +24,9 @@ Cuando el propietario de la plataforma crea tu comunidad y te nombra administrad
 
 - **Temas**: fijar, bloquear, mover a otro foro, dividir y fusionar. Puedes editar y borrar cualquier mensaje; las ediciones guardan historial.
 - **Prefijos** (`/admin/prefijos`): etiquetas de color para los temas, como \[Abierta\] o \[Trama\].
-- **Campos de perfil** (`/admin/campos`): para la cuenta o para las fichas de personaje. Tipos: texto corto o largo, selección, número, enlace y enlace con icono.
+- **Perfil** (`/admin/campos`), con dos pestañas:
+  - **Secciones**: qué tiene el perfil de tus miembros, en qué orden y quién ve cada sección (todos los miembros, solo la moderación, solo la persona o los grupos que elijas). Además de las de siempre puedes añadir los últimos temas y mensajes, los personajes, bloques de texto libre que cada miembro escribe desde su perfil y varias secciones de campos para agruparlos (p. ej. «Rol» y «Contacto»). La persona y la administración ven siempre todo su perfil, y lo que alguien no puede ver tampoco le sale en el miniperfil ni en Miembros.
+  - **Campos**: para la cuenta o para las fichas de personaje. Tipos: texto corto o largo, selección, número, enlace y enlace con icono. Los de la cuenta se colocan en una sección de campos.
 - **Dados** (`/admin/dados`): las tiradas se hacen en el servidor al publicar (`1d20`, `2d6+3`, `4d6k3`, `1d%`) y quedan en un registro que no se puede alterar. Puedes crear dados propios con caras de texto y usarlos como `1d[nombre]`.
 - **Puntos y tienda** (`/admin/economia`): nombre de la moneda, puntos por mensaje, tope diario, mínimo de caracteres y puntos distintos en algunos foros; rangos; artículos con existencias, límite por persona, a la venta o solo para entregar, y si se pueden usar. También ajustas saldos, entregas o retiras artículos y consultas los movimientos. Viene desactivado: actívalo en Ajustes cuando la tienda esté lista.
 

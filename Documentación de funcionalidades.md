@@ -95,6 +95,7 @@ Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tien
 - Dos personajes no pueden llamarse igual en la misma comunidad (evita suplantaciones).
 - Si la persona deja la comunidad, sus personajes desaparecen y sus mensajes quedan sin personaje.
 - **Campos de perfil personalizados**, creados por el administrador (`/admin/campos`) para la **cuenta** o para los **personajes** (fichas de rol). Tipos: texto corto, texto largo (con BBCode), selección, número, enlace https y enlace con icono (Lucide). Se muestran en el miniperfil de los mensajes y en el perfil o ficha completos.
+- **Perfiles configurables** (`/admin/campos`, pestaña Secciones; migración 0045): el administrador decide qué secciones tiene el perfil de los miembros de su comunidad, en qué orden y quién ve cada una. Tipos: biografía, firma, campos (varias, para agrupar los campos de la cuenta), actividad, puntos e inventario, comunidades, últimos temas y mensajes, personajes y texto libre (varias; cada miembro la escribe desde su perfil con el editor de mensajes, sin scripts). Visibilidad: todos los miembros, solo moderación, solo la persona o grupos concretos; la persona dueña y la administración ven siempre todo. Lo que alguien no puede ver no le llega: tampoco los campos de esa sección en el miniperfil, en `GET /users/:id/fields` ni en Miembros. Un campo sin sección va a la primera sección de campos; si no hay ninguna, se ve como antes. La cabecera del perfil (avatar, nombre, rango, mensaje privado y reportar) no es configurable. La plantilla `perfil.html` recorre `perfil.secciones` (`{{ seccion.contenido }}`); las comunidades que la personalizaron antes tienen que añadir el bucle o volver a la original.
 
 ### 4.7 Cuenta y perfil
 
@@ -211,6 +212,7 @@ Prefijo `/api/v1`. Todo lo que modifica datos exige `X-CSRF-Token`. Códigos hab
 | Prefijos | `GET/POST /prefixes`, `PATCH/DELETE /prefixes/:id` |
 | Personajes | `GET/POST /characters`, `GET/PATCH/DELETE /characters/:id`, `GET/PUT /characters/:id/fields` |
 | Campos de perfil | `GET/POST /profile-fields`, `PATCH/DELETE /profile-fields/:id`, `PUT /profile-fields/mine` |
+| Secciones del perfil | `GET/POST /profile-sections`, `PATCH/DELETE /profile-sections/:id`, `PUT /profile-sections/order`, `PUT /profile-sections/:id/mine` (mi texto libre) |
 | Menciones | `GET /mention-names` |
 | Avisos | `GET /notifications`, `/notifications/unread-count`, `POST /notifications/:id/read`, `/notifications/read-all` |
 | Mensajes privados | `GET/POST /conversations`, `GET /conversations/unread-count`, `/recipients`, `/:id`, `/:id/messages`; `POST /:id/messages`, `/:id/participants`, `/:id/read` |

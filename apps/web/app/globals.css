@@ -6479,3 +6479,98 @@ h2#admin-guides-title {
 .ws-pane fieldset.auto-group {
   margin: 0;
 }
+
+/* ---------- Perfil: secciones configurables (Administración › Perfil) ---------- */
+
+.profile-section {
+  margin: 16px 0;
+}
+
+.profile-section > h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 0 0 10px;
+  font-size: 1.1rem;
+}
+
+.profile-section h3 {
+  margin: 12px 0 4px;
+  font-size: 0.95rem;
+}
+
+.profile-section h3:first-child {
+  margin-top: 0;
+}
+
+.profile-section-note {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.profile-recent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 24px;
+}
+
+.profile-recent-excerpt {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-characters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-characters a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 700;
+}
+
+.profile-text-editor {
+  display: grid;
+  gap: 8px;
+}
+
+/* Administración › Perfil: quién ve cada sección y qué campos lleva. */
+.profile-visibility {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--sage-line);
+  border-radius: 12px;
+}
+
+.profile-visibility legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.profile-visibility .inline-check {
+  align-items: flex-start;
+}
+
+.profile-visibility-groups,
+.profile-field-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 16px;
+}
+
+.profile-visibility-groups {
+  margin: 2px 0 0 24px;
+}

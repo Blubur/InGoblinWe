@@ -14,6 +14,11 @@ import {
   listPostsByAuthor,
   listProfileCommunities,
   listTopicsByAuthor,
+  listCharactersOf,
+  listProfileFieldValues,
+  listProfileSectionTexts,
+  type ProfileFieldValue,
+  type ProfileSection,
   listMemberDirectory,
   listDirectoryFieldValues,
   listDirectoryGroups,
@@ -36,6 +41,7 @@ import {
   type UserTopic,
 } from '@goblins/database';
 import type { BlocklistChecker } from '../auth/blocklist';
+import { canSeeField, canSeeSection, loadAudience, loadProfileLayout, type ProfileLayout } from '../forum/profile-visibility';
 import type { PasswordHasher } from '../auth/password';
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchTotp, otpauthUri } from '../auth/totp';
 import { checkSecondFactor } from '../auth/two-factor';
@@ -75,6 +81,31 @@ export interface PublicProfile {
   communities: ProfileCommunities;
   /** Rango en la comunidad (solo con los puntos activos, rangos definidos y alcanzando alguno). */
   rank?: string;
+  /**
+   * Secciones del perfil que quien mira puede ver, en el orden que decide el administrador. Lo de
+   * las secciones que no ve tampoco llega (bio, signature y communities quedan vacíos).
+   */
+  sections: ProfileSectionView[];
+}
+
+/** Una sección del perfil tal como la ve quien mira. */
+export interface ProfileSectionView {
+  id: string;
+  kind: ProfileSection['kind'];
+  title: string;
+  visibility: ProfileSection['visibility'];
+  /** No la ve cualquier miembro (para avisarlo a quien sí la ve). */
+  restricted: boolean;
+  /** fields: los campos que van aquí, en orden, y sus valores (solo los que tienen valor). */
+  fieldIds?: string[];
+  fields?: ProfileFieldValue[];
+  /** recent: sus últimos temas y mensajes (según show y limit). */
+  recent?: { topics: UserTopic[]; posts: UserPost[] };
+  /** characters: sus personajes en esta comunidad. */
+  characters?: { id: string; name: string; avatarUrl: string; characterNumber: number }[];
+  /** text: lo que ha escrito (HTML limpio; vacío si nada) y el texto de ayuda para rellenarla. */
+  text?: string;
+  placeholder?: string;
 }
 
 /**
@@ -234,26 +265,80 @@ export class AccountService {
   async getProfile(viewer: Viewer, userId: string): Promise<PublicProfile> {
     const member = await this.memberOr404(viewer, userId);
     const blocked = await this.blockedFor(viewer);
-    const [stats, communities, ranks] = await Promise.all([
+    const [stats, communities, ranks, audience, layout] = await Promise.all([
       countContentByAuthor(this.pool, viewer.communityId, userId, blocked),
       listProfileCommunities(this.pool, userId),
       ranksFor(this.pool, viewer.communityId, [userId]).catch(() => new Map<string, string>()),
+      loadAudience(this.pool, viewer),
+      loadProfileLayout(this.pool, viewer.communityId),
     ]);
     const rank = ranks.get(userId);
+    const visible = layout.sections.filter((section) => canSeeSection(audience, section, userId));
+    const sees = (kind: ProfileSection['kind']) => visible.some((section) => section.kind === kind);
     return {
       id: member.id,
       displayName: member.displayName,
       avatarUrl: member.avatarUrl,
-      bio: member.bio,
-      signature: member.signature,
+      bio: sees('bio') ? member.bio : '',
+      signature: sees('signature') ? member.signature : '',
       role: member.role,
       joinedAt: member.joinedAt,
       memberNumber: member.memberNumber,
       isSelf: viewer.userId === member.id,
       stats,
-      communities,
+      communities: sees('communities') ? communities : { created: [], memberOf: [] },
       ...(rank ? { rank } : {}),
+      sections: await this.sectionViews(viewer, userId, visible, layout, blocked),
     };
+  }
+
+  /** Los datos de cada sección visible que no van ya en el perfil (campos, recientes, personajes, textos). */
+  private async sectionViews(
+    viewer: Viewer,
+    userId: string,
+    visible: ProfileSection[],
+    layout: ProfileLayout,
+    blocked: string[],
+  ): Promise<ProfileSectionView[]> {
+    const has = (kind: ProfileSection['kind']) => visible.some((section) => section.kind === kind);
+    const recentSection = visible.find((section) => section.kind === 'recent');
+    const limit = recentSection?.settings.limit ?? 5;
+    const show = recentSection?.settings.show ?? 'both';
+    const [values, texts, characters, topics, posts] = await Promise.all([
+      has('fields') ? listProfileFieldValues(this.pool, viewer.communityId, { userIds: [userId], characterIds: [] }) : Promise.resolve([]),
+      has('text') ? listProfileSectionTexts(this.pool, viewer.communityId, userId) : Promise.resolve(new Map<string, string>()),
+      has('characters') ? listCharactersOf(this.pool, viewer.communityId, userId) : Promise.resolve([]),
+      recentSection && show !== 'posts'
+        ? listTopicsByAuthor(this.pool, viewer.communityId, userId, { limit, offset: 0, excludeTopicIds: blocked })
+        : Promise.resolve([]),
+      recentSection && show !== 'topics'
+        ? listPostsByAuthor(this.pool, viewer.communityId, userId, { limit, offset: 0, excludeTopicIds: blocked })
+        : Promise.resolve([]),
+    ]);
+    return visible.map((section) => {
+      const view: ProfileSectionView = {
+        id: section.id,
+        kind: section.kind,
+        title: section.title,
+        visibility: section.visibility,
+        restricted: section.visibility !== 'members',
+      };
+      if (section.kind === 'fields') {
+        const fieldIds = layout.fields
+          .filter((field) => field.appliesTo === 'account' && layout.fieldSection.get(field.id)?.id === section.id)
+          .map((field) => field.id);
+        view.fieldIds = fieldIds;
+        view.fields = values.filter((value) => fieldIds.includes(value.fieldId)).map(({ fieldId, value }) => ({ fieldId, value }));
+      } else if (section.kind === 'recent') {
+        view.recent = { topics, posts };
+      } else if (section.kind === 'characters') {
+        view.characters = characters.map((c) => ({ id: c.id, name: c.name, avatarUrl: c.avatarUrl, characterNumber: c.characterNumber }));
+      } else if (section.kind === 'text') {
+        view.text = texts.get(section.id) ?? '';
+        view.placeholder = section.settings.placeholder ?? '';
+      }
+      return view;
+    });
   }
 
   /**
@@ -277,10 +362,14 @@ export class AccountService {
       excludeTopicIds,
     });
     const ids = members.map((member) => member.id);
-    const [values, groups] = await Promise.all([
+    const [allValues, groups, audience, layout] = await Promise.all([
       listDirectoryFieldValues(this.pool, viewer.communityId, ids),
       seesGroups ? listDirectoryGroups(this.pool, viewer.communityId, ids) : Promise.resolve([]),
+      loadAudience(this.pool, viewer),
+      loadProfileLayout(this.pool, viewer.communityId),
     ]);
+    // Solo los campos cuya sección del perfil ve quien mira.
+    const values = allValues.filter((v) => canSeeField(audience, layout, v.fieldId, v.userId));
     return {
       total,
       members: members.map((member) => ({

@@ -2,13 +2,21 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Avatar } from '../../../components/Avatar';
 import { CommunityShell, useEconomy } from '../../../components/CommunityShell';
-import { TemplatePage } from '../../../components/CommunityCustomization';
+import { TemplatePage, componentSlot } from '../../../components/CommunityCustomization';
 import { ReportButton } from '../../../components/moderation/ReportButton';
 import { ProfileFieldsSection } from '../../../components/ProfileFieldsSection';
-import { api, type InventoryView, type ProfileCommunity, type PublicProfile } from '../../../lib/api';
+import {
+  ProfileSectionBody,
+  ProfileSectionCard,
+  SECTION_TEMPLATE_KIND,
+  shownSections,
+  visibilityNote,
+  type ProfileSectionContext,
+} from '../../../components/ProfileSections';
+import { api, type InventoryView, type ProfileCommunity, type ProfileField, type ProfileFieldValue, type PublicProfile } from '../../../lib/api';
 import { formatDate, profilePath } from '../../../lib/format';
 import { rememberShortId } from '../../../lib/shortLinks';
 
@@ -16,25 +24,6 @@ import { rememberShortId } from '../../../lib/shortLinks';
 export default function UserProfilePage() {
   const { id } = useParams<{ id: string }>();
   return <CommunityShell>{(session) => <Profile userId={id} myId={session.id} />}</CommunityShell>;
-}
-
-function CommunityList({ title, items, empty }: { title: string; items: ProfileCommunity[]; empty: string }) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      {items.length === 0 ? (
-        <p className="notice">{empty}</p>
-      ) : (
-        <ul className="plain-list">
-          {items.map((community) => (
-            <li key={community.id}>
-              {community.name} {community.host && <span className="muted">· {community.host}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
 }
 
 /** userRef: el id o el número de miembro (de /u23), tal como venga en la dirección. */
@@ -62,6 +51,35 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
   }, [userRef]);
   // A partir de aquí, el id de verdad (la dirección puede traer el número).
   const userId = profile?.id ?? userRef;
+
+  // Definiciones de los campos de perfil (para las secciones de campos).
+  const [fieldDefs, setFieldDefs] = useState<ProfileField[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void api<{ fields: ProfileField[] }>('/profile-fields').then((result) => {
+      if (!cancelled && result.ok) setFieldDefs(result.data.fields.filter((field) => field.appliesTo === 'account'));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Al guardar mis campos o el texto de una sección, se actualiza el perfil sin recargarlo.
+  const onFieldsSaved = useCallback((values: ProfileFieldValue[]) => {
+    setProfile((current) =>
+      current && {
+        ...current,
+        sections: current.sections.map((section) =>
+          section.kind === 'fields' ? { ...section, fields: values.filter((v) => section.fieldIds?.includes(v.fieldId)) } : section,
+        ),
+      },
+    );
+  }, []);
+  const onTextSaved = useCallback((sectionId: string, body: string) => {
+    setProfile((current) =>
+      current && { ...current, sections: current.sections.map((section) => (section.id === sectionId ? { ...section, text: body } : section)) },
+    );
+  }, []);
 
   // Enlace al inventario: con los puntos activos, en el propio o si los inventarios son públicos.
   const economy = useEconomy().info;
@@ -121,9 +139,43 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
         editar_url: '/account',
         comunidades_creadas: communities(profile.communities.created),
         comunidades_miembro: communities(profile.communities.memberOf),
+        secciones: shownSections(profile, fieldDefs, showInventory).map((section) => {
+          const defs = fieldDefs.filter((field) => section.fieldIds?.includes(field.id));
+          return {
+            id: section.id,
+            tipo: SECTION_TEMPLATE_KIND[section.kind],
+            titulo: section.title,
+            restringida: section.restricted,
+            visible_para: section.restricted ? visibilityNote(section, profile.isSelf) : '',
+            // El contenido tal como lo pinta Goblins (con los formularios en el propio perfil).
+            contenido: componentSlot('seccion', { seccion: section.id }),
+            texto: section.kind === 'bio' ? profile.bio : section.kind === 'signature' ? profile.signature : '',
+            campos: defs.flatMap((field) => {
+              const value = section.fields?.find((v) => v.fieldId === field.id)?.value;
+              return value === undefined ? [] : [{ nombre: field.name, valor: value, tipo: field.kind, icono: field.icon }];
+            }),
+            temas: (section.recent?.topics ?? []).map((topic) => ({
+              titulo: topic.title,
+              url: `/topics/${topic.id}`,
+              foro: topic.forumName,
+              fecha: topic.createdAt,
+            })),
+            mensajes: (section.recent?.posts ?? []).map((post) => ({
+              tema: post.topicTitle,
+              url: `/topics/${post.topicId}#post-${post.id}`,
+              extracto: post.excerpt,
+              fecha: post.createdAt,
+            })),
+            personajes: (section.characters ?? []).map((character) => ({
+              nombre: character.name,
+              url: `/pj${character.characterNumber}`,
+              avatar_url: character.avatarUrl,
+            })),
+          };
+        }),
       },
     };
-  }, [profile, userId, myId, showInventory, inventory, currency]);
+  }, [profile, userId, myId, showInventory, inventory, currency, fieldDefs]);
 
   if (error) {
     return (
@@ -136,6 +188,9 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
     );
   }
   if (!profile) return <p className="notice">Cargando…</p>;
+
+  const sectionCtx: ProfileSectionContext = { profile, fieldDefs, showInventory, inventory, currency, onFieldsSaved, onTextSaved };
+  const sections = shownSections(profile, fieldDefs, showInventory);
 
   // Partes interactivas: las usan el diseño original y los {{ componentes.x }} de la plantilla.
   const avatar = <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />;
@@ -178,77 +233,23 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
       )}
       {report}
 
-      <section className="card profile">
-        <h2>Biografía</h2>
-        {profile.bio ? <p className="post-body">{profile.bio}</p> : <p className="muted">Sin biografía.</p>}
-        {profile.signature && (
-          <>
-            <h2>Firma</h2>
-            <p className="post-body">{profile.signature}</p>
-          </>
-        )}
-      </section>
-
-      {fields}
-
-      <section className="stats">
-        <p>
-          <Link href={`${profilePath(profile.memberNumber)}/temas`}>
-            <strong>{profile.stats.topics}</strong> {profile.stats.topics === 1 ? 'tema' : 'temas'}
-          </Link>
-          {' · '}
-          <Link href={`${profilePath(profile.memberNumber)}/mensajes`}>
-            <strong>{profile.stats.posts}</strong> {profile.stats.posts === 1 ? 'mensaje' : 'mensajes'}
-          </Link>
-        </p>
-        {profile.isSelf && (
-          <p>
-            <Link href="/account">Editar mi perfil</Link>
-          </p>
-        )}
-      </section>
-
-      {showInventory && (
-        <section className="card profile-economy">
-          <h2>{currency ? currency.charAt(0).toUpperCase() + currency.slice(1) : 'Puntos'} e inventario</h2>
-          {inventory && (
-            <>
-              <p className="economy-balance">
-                <strong>{inventory.balance}</strong> {currency}
-              </p>
-              {inventory.items.length === 0 ? (
-                <p className="muted">{profile.isSelf ? 'Todavía no tienes nada.' : 'No tiene nada.'}</p>
-              ) : (
-                <ul className="profile-inventory">
-                  {inventory.items.map((item) => (
-                    <li key={item.id}>
-                      {item.imageUrl && <img className="profile-inventory-image" src={item.imageUrl} alt="" />}
-                      {item.name}
-                      {item.quantity > 1 && <span className="badge neutral">× {item.quantity}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-          <p>
-            <Link href={`/inventario/${profile.id}`}>{profile.isSelf ? 'Ver mi inventario' : 'Ver su inventario'}</Link>
-          </p>
-        </section>
-      )}
-
-      <CommunityList
-        title="Comunidades que ha creado"
-        items={profile.communities.created}
-        empty="Todavía no ha creado ninguna."
-      />
-      <CommunityList
-        title="Comunidades a las que pertenece"
-        items={profile.communities.memberOf}
-        empty="No pertenece a ninguna."
-      />
+      {sections.map((section) => (
+        <ProfileSectionCard key={section.id} section={section} ctx={sectionCtx} />
+      ))}
     </>
   );
 
-  return <TemplatePage name="perfil" data={templateData} components={{ avatar: () => avatar, campos: () => fields, reportar: () => report }} fallback={fallback} />;
+  // {{ seccion.contenido }}: el contenido de cada sección; {{ componentes.campos }}: todos los campos (plantillas antiguas).
+  const sectionBody = (attrs: Record<string, string>) => {
+    const section = sections.find((item) => item.id === attrs.seccion);
+    return section ? <ProfileSectionBody section={section} ctx={sectionCtx} /> : null;
+  };
+  return (
+    <TemplatePage
+      name="perfil"
+      data={templateData}
+      components={{ avatar: () => avatar, campos: () => fields, reportar: () => report, seccion: sectionBody }}
+      fallback={fallback}
+    />
+  );
 }

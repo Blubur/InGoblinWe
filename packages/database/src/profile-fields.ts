@@ -16,6 +16,8 @@ export interface ProfileField {
   icon: string;
   showInMiniprofile: boolean;
   position: number;
+  /** Sección del perfil donde va (solo campos de la cuenta); null: la primera sección de campos. */
+  sectionId: string | null;
 }
 
 export interface ProfileFieldInput {
@@ -26,6 +28,7 @@ export interface ProfileFieldInput {
   icon?: string;
   showInMiniprofile?: boolean;
   position?: number;
+  sectionId?: string | null;
 }
 
 /** Valor de un campo para una cuenta o un personaje. */
@@ -34,9 +37,16 @@ export interface ProfileFieldValue {
   value: string;
 }
 
-const COLUMNS = `id, name, kind, applies_to AS "appliesTo", options, icon, show_in_miniprofile AS "showInMiniprofile", position`;
+const COLUMNS = `id, name, kind, applies_to AS "appliesTo", options, icon, show_in_miniprofile AS "showInMiniprofile", position,
+  section_id AS "sectionId"`;
 
-export type SaveFieldResult = { ok: true; field: ProfileField } | { ok: false; reason: 'duplicate' | 'not_found' };
+export type SaveFieldResult = { ok: true; field: ProfileField } | { ok: false; reason: 'duplicate' | 'not_found' | 'bad_section' };
+
+const FOREIGN_KEY_VIOLATION = '23503';
+
+function isBadSection(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === FOREIGN_KEY_VIOLATION;
+}
 
 function isUnique(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: string }).code === UNIQUE_VIOLATION;
@@ -53,8 +63,8 @@ export async function listProfileFields(db: Queryable, communityId: string): Pro
 export async function createProfileField(db: Queryable, communityId: string, input: ProfileFieldInput): Promise<SaveFieldResult> {
   try {
     const result = await db.query<ProfileField>(
-      `INSERT INTO profile_fields (community_id, name, kind, applies_to, options, icon, show_in_miniprofile, position)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNS}`,
+      `INSERT INTO profile_fields (community_id, name, kind, applies_to, options, icon, show_in_miniprofile, position, section_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNS}`,
       [
         communityId,
         input.name,
@@ -64,11 +74,13 @@ export async function createProfileField(db: Queryable, communityId: string, inp
         input.icon ?? '',
         input.showInMiniprofile ?? true,
         input.position ?? 0,
+        input.appliesTo === 'account' ? (input.sectionId ?? null) : null,
       ],
     );
     return { ok: true, field: result.rows[0]! };
   } catch (error) {
     if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    if (isBadSection(error)) return { ok: false, reason: 'bad_section' };
     throw error;
   }
 }
@@ -78,13 +90,15 @@ export async function updateProfileField(
   db: Queryable,
   communityId: string,
   id: string,
-  changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number },
+  changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number; sectionId?: string | null },
 ): Promise<SaveFieldResult> {
   try {
+    // La sección solo se cambia si viene (null la quita); los campos de personaje no tienen.
     const result = await db.query<ProfileField>(
       `UPDATE profile_fields
           SET name = COALESCE($3, name), options = COALESCE($4, options), icon = COALESCE($5, icon),
-              show_in_miniprofile = COALESCE($6, show_in_miniprofile), position = COALESCE($7, position)
+              show_in_miniprofile = COALESCE($6, show_in_miniprofile), position = COALESCE($7, position),
+              section_id = CASE WHEN $8::boolean AND applies_to = 'account' THEN $9::uuid ELSE section_id END
         WHERE community_id = $1 AND id = $2 RETURNING ${COLUMNS}`,
       [
         communityId,
@@ -94,11 +108,14 @@ export async function updateProfileField(
         changes.icon ?? null,
         changes.showInMiniprofile ?? null,
         changes.position ?? null,
+        changes.sectionId !== undefined,
+        changes.sectionId ?? null,
       ],
     );
     return result.rows[0] ? { ok: true, field: result.rows[0] } : { ok: false, reason: 'not_found' };
   } catch (error) {
     if (isUnique(error)) return { ok: false, reason: 'duplicate' };
+    if (isBadSection(error)) return { ok: false, reason: 'bad_section' };
     throw error;
   }
 }

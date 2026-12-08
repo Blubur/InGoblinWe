@@ -565,6 +565,38 @@ export interface ProfileField {
   icon: string;
   showInMiniprofile: boolean;
   position: number;
+  /** Sección del perfil (solo campos de la cuenta); null: la primera sección de campos. */
+  sectionId: string | null;
+}
+
+export type ProfileSectionKind = 'bio' | 'signature' | 'fields' | 'stats' | 'economy' | 'communities' | 'recent' | 'characters' | 'text';
+export type ProfileVisibility = 'members' | 'moderation' | 'owner' | 'groups';
+
+/** Una sección del perfil tal como la configura el administrador (GET /profile-sections). */
+export interface ProfileSection {
+  id: string;
+  kind: ProfileSectionKind;
+  title: string;
+  position: number;
+  visibility: ProfileVisibility;
+  groupIds: string[];
+  settings: { limit?: number; show?: 'both' | 'topics' | 'posts'; placeholder?: string };
+}
+
+/** Una sección del perfil tal como la ve quien mira (dentro de GET /users/:id). */
+export interface ProfileSectionView {
+  id: string;
+  kind: ProfileSectionKind;
+  title: string;
+  visibility: ProfileVisibility;
+  /** No la ve cualquier miembro. */
+  restricted: boolean;
+  fieldIds?: string[];
+  fields?: ProfileFieldValue[];
+  recent?: { topics: UserTopic[]; posts: UserPost[] };
+  characters?: { id: string; name: string; avatarUrl: string; characterNumber: number }[];
+  text?: string;
+  placeholder?: string;
 }
 
 export interface ProfileFieldValue {
@@ -832,7 +864,7 @@ export const PERMISSIONS: { key: string; label: string; communityOnly: boolean }
   { key: 'dice.roll', label: 'Tirar dados al publicar', communityOnly: false },
   { key: 'access.manage', label: 'Gestionar permisos y acceso', communityOnly: true },
   { key: 'prefixes.manage', label: 'Gestionar prefijos de tema', communityOnly: true },
-  { key: 'profile_fields.manage', label: 'Gestionar campos de perfil', communityOnly: true },
+  { key: 'profile_fields.manage', label: 'Configurar el perfil (secciones y campos)', communityOnly: true },
   { key: 'customization.edit', label: 'Editar la personalización (sin publicar)', communityOnly: true },
   {
     key: 'customization.publish',
@@ -974,6 +1006,8 @@ export interface PublicProfile {
   communities: { created: ProfileCommunity[]; memberOf: ProfileCommunity[] };
   /** Rango en la comunidad (solo con los puntos activos y si alcanza alguno). */
   rank?: string;
+  /** Secciones que quien mira puede ver, en orden (lo de las demás no llega). */
+  sections: ProfileSectionView[];
 }
 
 export interface UserTopic extends Topic {

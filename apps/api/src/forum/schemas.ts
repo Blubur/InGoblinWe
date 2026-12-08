@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMMUNITY_ONLY_PERMISSIONS, PERMISSIONS } from '@goblins/database';
+import { COMMUNITY_ONLY_PERMISSIONS, PERMISSIONS, PROFILE_SECTION_KINDS, PROFILE_VISIBILITIES } from '@goblins/database';
 import { avatarUrl } from '../account/schemas';
 
 // Los límites coinciden con los CHECK de las migraciones 0006 y 0007.
@@ -198,6 +198,8 @@ export const createProfileFieldSchema = z
     icon: z.string().max(40).optional(),
     showInMiniprofile: z.boolean().optional(),
     position: position.optional(),
+    /** Sección del perfil (solo campos de la cuenta); null o sin dar: la primera sección de campos. */
+    sectionId: idSchema.nullable().optional(),
   })
   .refine((field) => field.kind !== 'select' || (field.options?.length ?? 0) >= 1, {
     message: 'Una lista necesita al menos una opción',
@@ -211,8 +213,51 @@ export const updateProfileFieldSchema = z
     icon: z.string().max(40).optional(),
     showInMiniprofile: z.boolean().optional(),
     position: position.optional(),
+    sectionId: idSchema.nullable().optional(),
   })
   .refine(atLeastOne, NOTHING_TO_CHANGE);
+
+// ---------- Secciones del perfil (las decide el administrador) ----------
+
+const sectionTitle = z.string().trim().min(1, 'El título es obligatorio').max(80, 'Máximo 80 caracteres');
+const sectionVisibility = z.enum(PROFILE_VISIBILITIES, 'Visibilidad desconocida (members, moderation, owner o groups)');
+const sectionGroups = z.array(idSchema).max(50, 'Como mucho 50 grupos');
+const sectionSettings = z.object({
+  limit: z.number().int('El número debe ser entero').min(1, 'Al menos 1').max(20, 'Como mucho 20').optional(),
+  show: z.enum(['both', 'topics', 'posts'], 'show debe ser both, topics o posts').optional(),
+  placeholder: z.string().trim().max(200, 'Máximo 200 caracteres').optional(),
+});
+
+/** Con visibilidad «grupos» hace falta al menos un grupo. */
+const groupsNeeded = (section: { visibility?: string; groupIds?: string[] }) =>
+  section.visibility !== 'groups' || section.groupIds === undefined || section.groupIds.length > 0;
+const GROUPS_NEEDED = { message: 'Elige al menos un grupo', path: ['groupIds'] };
+
+export const createProfileSectionSchema = z
+  .object({
+    kind: z.enum(PROFILE_SECTION_KINDS, 'Tipo de sección desconocido'),
+    title: sectionTitle,
+    visibility: sectionVisibility.optional(),
+    groupIds: sectionGroups.optional(),
+    settings: sectionSettings.optional(),
+  })
+  .refine((section) => section.visibility !== 'groups' || (section.groupIds?.length ?? 0) > 0, GROUPS_NEEDED);
+
+export const updateProfileSectionSchema = z
+  .object({
+    title: sectionTitle.optional(),
+    visibility: sectionVisibility.optional(),
+    groupIds: sectionGroups.optional(),
+    settings: sectionSettings.optional(),
+  })
+  .refine(atLeastOne, NOTHING_TO_CHANGE)
+  .refine(groupsNeeded, GROUPS_NEEDED);
+
+/** Orden de las secciones: sus ids de arriba abajo. */
+export const profileSectionOrderSchema = z.object({ ids: z.array(idSchema).max(100) });
+
+/** Lo que escribe cada miembro en una sección de texto libre (HTML; vacío = borrar). */
+export const profileSectionTextSchema = z.object({ body: z.string().max(20_000, 'Como mucho 20.000 caracteres') });
 
 /** Valores de campos: { idDelCampo: valor } (vacío = borrar). */
 export const fieldValuesSchema = z.object({

@@ -121,7 +121,16 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       },
       { code: '{% para c en perfil.comunidades_miembro %}{{ c.nombre }}{% finpara %}', description: 'Comunidades a las que pertenece (comunidades_creadas: las que ha creado; cada una: nombre, host)' },
       { code: '{{ componentes.avatar }}', description: 'Avatar grande (con la inicial si no tiene)' },
-      { code: '{{ componentes.campos }}', description: 'Campos de perfil de esta comunidad (y el formulario en el tuyo)' },
+      {
+        code: '{% para seccion en perfil.secciones %}\n<section class="card">\n  <h2>{{ seccion.titulo }}</h2>\n  {{ seccion.contenido }}\n</section>\n{% finpara %}',
+        description: 'Las secciones que decide la administración (Administración › Perfil), en su orden y solo las que quien mira puede ver',
+      },
+      {
+        code: '{% si seccion.tipo == "campos" %}{% para campo en seccion.campos %}{{ campo.nombre }}: {{ campo.valor }}{% finpara %}{% finsi %}',
+        description: 'Tipos: biografia, firma, campos, actividad, puntos, comunidades, recientes, personajes y texto. Datos: texto, campos, temas, mensajes y personajes',
+      },
+      { code: '{% si seccion.restringida %}{{ seccion.visible_para }}{% finsi %}', description: 'Si la sección no la ve cualquier miembro, y para quién es' },
+      { code: '{{ componentes.campos }}', description: 'Todos los campos de la cuenta juntos (para plantillas sin secciones; mejor seccion.contenido)' },
       { code: '{{ componentes.reportar }}', description: 'Botón para reportar el perfil a los moderadores (vacío en el tuyo)' },
     ],
   },

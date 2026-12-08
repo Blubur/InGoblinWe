@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { canSeeField, loadAudience, loadProfileLayout } from './profile-visibility';
 import {
   createCategory,
   createForum,
@@ -25,6 +26,17 @@ import {
   listProfileFields,
   setProfileFieldValues,
   updateProfileField,
+  createProfileSection,
+  deleteProfileSection,
+  findProfileSection,
+  listProfileSections,
+  reorderProfileSections,
+  setProfileSectionText,
+  updateProfileSection,
+  REPEATABLE_SECTION_KINDS,
+  type ProfileSection,
+  type ProfileSectionChanges,
+  type ProfileSectionInput,
   type ProfileField,
   type ProfileFieldInput,
   type ProfileFieldValue,
@@ -604,9 +616,10 @@ export class ForumService {
     return listProfileFields(this.pool, viewer.communityId);
   }
 
-  private fieldResult(result: { ok: true; field: ProfileField } | { ok: false; reason: 'duplicate' | 'not_found' }): ProfileField {
+  private fieldResult(result: { ok: true; field: ProfileField } | { ok: false; reason: 'duplicate' | 'not_found' | 'bad_section' }): ProfileField {
     if (result.ok) return result.field;
     if (result.reason === 'duplicate') throw new ConflictException('Ya hay un campo con ese nombre');
+    if (result.reason === 'bad_section') throw new BadRequestException('Esa sección no existe');
     throw new NotFoundException('El campo no existe');
   }
 
@@ -618,6 +631,7 @@ export class ForumService {
   async createProfileField(viewer: Viewer, input: ProfileFieldInput): Promise<ProfileField> {
     requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     this.checkIcon(input.icon);
+    if (input.appliesTo === 'account') await this.checkFieldSection(viewer, input.sectionId);
     const field = {
       ...input,
       options: input.kind === 'select' ? input.options : [],
@@ -629,16 +643,91 @@ export class ForumService {
   async updateProfileField(
     viewer: Viewer,
     id: string,
-    changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number },
+    changes: { name?: string; options?: string[]; icon?: string; showInMiniprofile?: boolean; position?: number; sectionId?: string | null },
   ): Promise<ProfileField> {
     requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     this.checkIcon(changes.icon);
+    await this.checkFieldSection(viewer, changes.sectionId);
     return this.fieldResult(await updateProfileField(this.pool, viewer.communityId, id, changes));
   }
 
   async deleteProfileField(viewer: Viewer, id: string): Promise<void> {
     requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para gestionar los campos de perfil');
     if (!(await deleteProfileField(this.pool, viewer.communityId, id))) throw new NotFoundException('El campo no existe');
+  }
+
+  /** Un campo de la cuenta solo puede ir en una sección de campos. */
+  private async checkFieldSection(viewer: Viewer, sectionId: string | null | undefined): Promise<void> {
+    if (!sectionId) return;
+    const section = await findProfileSection(this.pool, viewer.communityId, sectionId);
+    if (!section) throw new BadRequestException('Esa sección no existe');
+    if (section.kind !== 'fields') throw new BadRequestException('Los campos solo pueden ir en una sección de campos');
+  }
+
+  // ---------- Secciones del perfil (las decide quien gestiona los campos de perfil) ----------
+
+  private async requireProfileManager(viewer: Viewer): Promise<void> {
+    requirePermission(await hasCommunityPermission(this.pool, viewer, 'profile_fields.manage'), 'No tienes permiso para configurar el perfil');
+  }
+
+  async listProfileSections(viewer: Viewer): Promise<ProfileSection[]> {
+    await this.requireProfileManager(viewer);
+    return listProfileSections(this.pool, viewer.communityId);
+  }
+
+  /** Los ajustes que tienen sentido para cada tipo (los demás se descartan). */
+  private sectionSettings(kind: ProfileSection['kind'], settings: ProfileSection['settings'] | undefined): ProfileSection['settings'] | undefined {
+    if (!settings) return undefined;
+    if (kind === 'recent') return { limit: settings.limit ?? 5, show: settings.show ?? 'both' };
+    if (kind === 'text') return settings.placeholder ? { placeholder: settings.placeholder } : {};
+    return {};
+  }
+
+  async createProfileSection(viewer: Viewer, input: ProfileSectionInput): Promise<ProfileSection> {
+    await this.requireProfileManager(viewer);
+    const result = await createProfileSection(this.pool, viewer.communityId, {
+      ...input,
+      settings: this.sectionSettings(input.kind, input.settings ?? {}),
+    });
+    if (result.ok) return result.section;
+    throw new ConflictException(
+      REPEATABLE_SECTION_KINDS.includes(input.kind) ? 'No se pudo crear la sección' : 'El perfil ya tiene una sección de ese tipo',
+    );
+  }
+
+  async updateProfileSection(viewer: Viewer, id: string, changes: ProfileSectionChanges): Promise<ProfileSection> {
+    await this.requireProfileManager(viewer);
+    const current = await findProfileSection(this.pool, viewer.communityId, id);
+    if (!current) throw new NotFoundException('Esa sección no existe');
+    const visibility = changes.visibility ?? current.visibility;
+    const groups = changes.groupIds ?? current.groupIds;
+    if (visibility === 'groups' && groups.length === 0) throw new BadRequestException('Elige al menos un grupo');
+    const settings = changes.settings ? this.sectionSettings(current.kind, { ...current.settings, ...changes.settings }) : undefined;
+    const section = await updateProfileSection(this.pool, viewer.communityId, id, { ...changes, settings });
+    if (!section) throw new NotFoundException('Esa sección no existe');
+    return section;
+  }
+
+  /** Borra una sección: sus textos se pierden y sus campos pasan a la primera sección de campos. */
+  async deleteProfileSection(viewer: Viewer, id: string): Promise<void> {
+    await this.requireProfileManager(viewer);
+    if (!(await deleteProfileSection(this.pool, viewer.communityId, id))) throw new NotFoundException('Esa sección no existe');
+  }
+
+  async reorderProfileSections(viewer: Viewer, ids: string[]): Promise<ProfileSection[]> {
+    await this.requireProfileManager(viewer);
+    return reorderProfileSections(this.pool, viewer.communityId, ids);
+  }
+
+  /** Lo que quien pregunta escribe en una sección de texto libre de su perfil (HTML sin scripts). */
+  async setMyProfileText(viewer: Viewer, sectionId: string, body: string): Promise<{ body: string }> {
+    requireCanParticipate(viewer);
+    const section = await findProfileSection(this.pool, viewer.communityId, sectionId);
+    if (!section || section.kind !== 'text') throw new NotFoundException('Esa sección de texto no existe');
+    const clean = cleanPostHtml(body, false);
+    const html = clean.isEmpty ? '' : clean.html;
+    await setProfileSectionText(this.pool, viewer.communityId, sectionId, viewer.userId, html);
+    return { body: html };
   }
 
   /** Valores de los campos de cuenta de quien pregunta (en esta comunidad). */
@@ -670,12 +759,16 @@ export class ForumService {
     return this.fieldValuesOf(viewer, { characterId });
   }
 
+  /** Valores de los campos de una cuenta o un personaje; los de la cuenta, solo los que quien mira puede ver. */
   async fieldValuesOf(viewer: Viewer, owner: { userId: string } | { characterId: string }): Promise<ProfileFieldValue[]> {
     const rows = await listProfileFieldValues(this.pool, viewer.communityId, {
       userIds: 'userId' in owner ? [owner.userId] : [],
       characterIds: 'characterId' in owner ? [owner.characterId] : [],
     });
-    return rows.map(({ fieldId, value }) => ({ fieldId, value }));
+    const values = rows.map(({ fieldId, value }) => ({ fieldId, value }));
+    if (!('userId' in owner) || owner.userId === viewer.userId || viewer.isAdmin || values.length === 0) return values;
+    const [audience, layout] = await Promise.all([loadAudience(this.pool, viewer), loadProfileLayout(this.pool, viewer.communityId)]);
+    return values.filter((value) => canSeeField(audience, layout, value.fieldId, owner.userId));
   }
 
   /**
@@ -709,6 +802,10 @@ export class ForumService {
         : Promise.resolve({ rows: [] as { characterId: string; posts: number }[] }),
     ]);
     const ranks = await ranksFor(this.pool, viewer.communityId, userIds).catch(() => new Map<string, string>());
+    // Los campos de la cuenta se ven en el miniperfil solo si quien mira ve su sección del perfil.
+    const [audience, layout] = values.some((row) => row.userId)
+      ? await Promise.all([loadAudience(this.pool, viewer), loadProfileLayout(this.pool, viewer.communityId)])
+      : [undefined, undefined];
     userIds.forEach((userId, i) => {
       const rank = ranks.get(userId);
       result.users[userId] = { posts: counts[i]!.posts, topics: counts[i]!.topics, fields: [], ...(rank ? { rank } : {}) };
@@ -717,7 +814,9 @@ export class ForumService {
     for (const row of characterCounts.rows) result.characters[row.characterId]!.posts = row.posts;
     for (const row of values) {
       const field = { fieldId: row.fieldId, value: row.value };
-      if (row.userId && result.users[row.userId]) result.users[row.userId]!.fields.push(field);
+      if (row.userId && result.users[row.userId] && (!audience || !layout || canSeeField(audience, layout, row.fieldId, row.userId))) {
+        result.users[row.userId]!.fields.push(field);
+      }
       if (row.characterId && result.characters[row.characterId]) result.characters[row.characterId]!.fields.push(field);
     }
     return result;
