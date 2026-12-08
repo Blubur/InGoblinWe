@@ -4927,6 +4927,8 @@ h2#admin-guides-title {
 .inline-form input {
   flex: 1 1 16rem;
   max-width: 24rem;
+}
+
 /* ==========================================================================
    Administración en modo foco (Personalización): sin barra superior y con la
    barra lateral como cajón, para que la página ocupe toda la pantalla.
