@@ -13,6 +13,7 @@ import { formatDate } from '../lib/format';
 import { lucideName } from '../lib/icons';
 import { ExtensionEditor } from './ExtensionEditor';
 import { Icon } from './Icon';
+import { Menu, MenuItem, Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from './admin/Workspace';
 
 interface Listing {
   extensions: InstalledExtension[];
@@ -270,54 +271,54 @@ function SettingField({
   }
 }
 
-function ExtensionCard({
+function ExtensionPane({
   extension,
   catalog,
   onChanged,
-  onError,
   onEdit,
 }: {
   extension: InstalledExtension;
   catalog: Record<string, string>;
   onChanged: () => Promise<void>;
-  onError: (message: string | undefined) => void;
   onEdit: () => void;
 }) {
+  const { notify, fail } = useWs();
   const { manifest } = extension;
   const [draft, setDraft] = useState(extension.settings);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
   useEffect(() => setDraft(extension.settings), [extension.settings]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(extension.settings);
+  const dataCount = extension.data.community + extension.data.members;
 
   async function patch(body: { enabled?: boolean; settings?: Record<string, ExtensionSettingValue> }) {
     setBusy(true);
-    onError(undefined);
     const result = await api(`/extensions/${extension.key}`, { method: 'PATCH', body });
     setBusy(false);
-    if (!result.ok) return onError(result.message);
-    if (body.settings) setSaved(true);
+    if (!result.ok) return fail(result.message);
+    if (body.settings) notify('Ajustes guardados');
+    if (body.enabled !== undefined) notify(body.enabled ? `«${extension.name}» activada` : `«${extension.name}» desactivada`);
     await onChanged();
   }
 
   async function exportIt() {
     const result = await api<ExtensionPackage>(`/extensions/${extension.key}/export`);
-    if (!result.ok) return onError(result.message);
+    if (!result.ok) return fail(result.message);
     download(`extension-${extension.key}-${extension.version}.json`, result.data);
   }
 
   async function clearData() {
-    const total = extension.data.community + extension.data.members;
-    if (!window.confirm(`¿Borrar los ${total} datos que ha guardado «${extension.name}»? No se puede deshacer.`)) return;
+    if (!window.confirm(`¿Borrar los ${dataCount} datos que ha guardado «${extension.name}»? No se puede deshacer.`)) return;
     const result = await api(`/extensions/${extension.key}/data/all`, { method: 'DELETE' });
-    if (!result.ok) return onError(result.message);
+    if (!result.ok) return fail(result.message);
+    notify('Datos borrados');
     await onChanged();
   }
 
   async function remove() {
     if (!window.confirm(`¿Desinstalar «${extension.name}»? Se pierden sus ajustes y los datos que haya guardado; sus zonas en las plantillas quedarán vacías.`)) return;
     const result = await api(`/extensions/${extension.key}`, { method: 'DELETE' });
-    if (!result.ok) return onError(result.message);
+    if (!result.ok) return fail(result.message);
+    notify(`«${extension.name}» desinstalada`);
     await onChanged();
   }
 
@@ -327,158 +328,227 @@ function ExtensionCard({
   }
 
   return (
-    <article className={`card extension-card${extension.enabled ? ' enabled' : ''}`}>
-      <header className="extension-head">
-        <ExtensionIcon name={manifest.icono} />
-        <div>
-          <h3>
-            {extension.name} <span className="muted">{extension.version}</span>
-          </h3>
-          <p className="muted">
-            <code>{extension.key}</code>
-            {manifest.autor ? ` · de ${manifest.autor}` : ''}
-          </p>
-        </div>
-        <label className="inline-check extension-toggle">
-          <input type="checkbox" checked={extension.enabled} disabled={busy} onChange={(e) => void patch({ enabled: e.target.checked })} />
-          {extension.enabled ? 'Activa' : 'Desactivada'}
-        </label>
-      </header>
-      {manifest.descripcion && <p>{manifest.descripcion}</p>}
+    <WsPane
+      title={
+        <span className="ws-ext-head">
+          <ExtensionIcon name={manifest.icono} />
+          {extension.name}
+        </span>
+      }
+      meta={
+        <>
+          {extension.version} · <code>{extension.key}</code>
+          {manifest.autor ? ` · de ${manifest.autor}` : ''}
+        </>
+      }
+      actions={
+        <>
+          <label className="inline-check">
+            <input type="checkbox" checked={extension.enabled} disabled={busy} onChange={(e) => void patch({ enabled: e.target.checked })} />
+            {extension.enabled ? 'Activa' : 'Desactivada'}
+          </label>
+          <button type="button" className="secondary small" onClick={onEdit}>
+            Editar archivos
+          </button>
+          <Menu label={<Icon name="chevron-down" size={14} />} title="Más acciones" className="secondary small">
+            {(close) => (
+              <>
+                <MenuItem close={close} onSelect={() => void exportIt()}>
+                  Exportar
+                </MenuItem>
+                {dataCount > 0 && (
+                  <MenuItem close={close} onSelect={() => void clearData()}>
+                    Borrar sus datos
+                  </MenuItem>
+                )}
+                <hr />
+                <MenuItem close={close} danger onSelect={() => void remove()}>
+                  Desinstalar
+                </MenuItem>
+              </>
+            )}
+          </Menu>
+        </>
+      }
+    >
+      <div className="ws-page">
+        {manifest.descripcion && <p>{manifest.descripcion}</p>}
 
-      <details>
-        <summary>Permisos ({manifest.permisos.length})</summary>
-        <PermissionList permissions={manifest.permisos} catalog={catalog} />
-      </details>
-
-      {manifest.zonas.length > 0 && (
-        <details open={!extension.enabled ? undefined : true}>
-          <summary>Dónde aparece ({manifest.zonas.length})</summary>
-          <p className="muted">Pon estas zonas en tus plantillas (Personalización) y publica:</p>
-          <ul className="extension-zones">
-            {manifest.zonas.map((zone) => {
-              const snippet = `<div data-goblins-zona="${zone.nombre}"></div>`;
-              return (
-                <li key={zone.nombre}>
-                  <code>{snippet}</code>
-                  <button type="button" className="secondary small" onClick={() => void navigator.clipboard?.writeText(snippet)}>
-                    Copiar
-                  </button>
-                  {zone.descripcion && <span className="muted"> {zone.descripcion}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        </details>
-      )}
-
-      {(manifest.paginas ?? []).length > 0 && (
-        <details>
-          <summary>Páginas ({manifest.paginas.length})</summary>
-          <ul className="extension-zones">
-            {manifest.paginas.map((page) => (
-              <li key={page.nombre}>
-                {extension.enabled ? <a href={`/x/${extension.key}/${page.nombre}`}>{page.titulo}</a> : page.titulo}{' '}
-                <code>/x/{extension.key}/{page.nombre}</code>
-                {page.menu && <span className="muted"> · en el menú</span>}
-              </li>
-            ))}
-          </ul>
-          <p className="muted">Su aspecto se cambia en Personalización › templates/pagina_extension.html.</p>
-        </details>
-      )}
-
-      {manifest.ajustes.length > 0 && (
-        <details>
-          <summary>Ajustes ({manifest.ajustes.length})</summary>
-          <form className="form" onSubmit={save}>
-            {manifest.ajustes.map((setting) => (
-              <SettingField
-                key={setting.clave}
-                setting={setting}
-                value={draft[setting.clave]}
-                onChange={(value) => {
-                  setSaved(false);
-                  setDraft((current) => ({ ...current, [setting.clave]: value }));
-                }}
-              />
-            ))}
-            <p>
-              <button type="submit" disabled={busy || !dirty}>
-                Guardar ajustes
-              </button>{' '}
-              {dirty && (
-                <button type="button" className="secondary" onClick={() => setDraft(extension.settings)}>
-                  Descartar
+        {manifest.ajustes.length > 0 && (
+          <WsCard title={`Ajustes (${manifest.ajustes.length})`}>
+            <form className="form" onSubmit={save}>
+              {manifest.ajustes.map((setting) => (
+                <SettingField
+                  key={setting.clave}
+                  setting={setting}
+                  value={draft[setting.clave]}
+                  onChange={(value) => setDraft((current) => ({ ...current, [setting.clave]: value }))}
+                />
+              ))}
+              <div className="ws-actions">
+                <button type="submit" disabled={busy || !dirty}>
+                  Guardar ajustes
                 </button>
-              )}
-              {saved && !dirty && <span className="muted"> Guardados.</span>}
-            </p>
-          </form>
-        </details>
-      )}
+                {dirty && (
+                  <button type="button" className="secondary" onClick={() => setDraft(extension.settings)}>
+                    Descartar
+                  </button>
+                )}
+              </div>
+            </form>
+          </WsCard>
+        )}
 
-      {(manifest.permisos.some((permission) => permission.startsWith('datos.')) || extension.data.community + extension.data.members > 0) && (
-        <p className="muted extension-data">
-          Datos guardados: {extension.data.community} de la comunidad · {extension.data.members} de miembros
-          {extension.data.chars > 0 && ` (${extension.data.chars.toLocaleString('es-ES')} caracteres)`}
-          {extension.data.community + extension.data.members > 0 && (
-            <>
-              {' '}
-              <button type="button" className="secondary small" onClick={() => void clearData()}>
-                Borrar los datos
-              </button>
-            </>
+        <div className="ws-grid">
+          <WsCard title={`Permisos (${manifest.permisos.length})`}>
+            <PermissionList permissions={manifest.permisos} catalog={catalog} />
+          </WsCard>
+
+          {manifest.zonas.length > 0 && (
+            <WsCard title={`Dónde aparece (${manifest.zonas.length})`} hint="Pon estas zonas en tus plantillas (Personalización) y publica.">
+              <ul className="extension-zones">
+                {manifest.zonas.map((zone) => {
+                  const snippet = `<div data-goblins-zona="${zone.nombre}"></div>`;
+                  return (
+                    <li key={zone.nombre}>
+                      <code>{snippet}</code>
+                      <button
+                        type="button"
+                        className="secondary small"
+                        onClick={() => void navigator.clipboard?.writeText(snippet).then(() => notify('Copiado'))}
+                      >
+                        Copiar
+                      </button>
+                      {zone.descripcion && <span className="muted"> {zone.descripcion}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </WsCard>
           )}
-        </p>
-      )}
 
-      <details>
-        <summary>Archivos ({extension.files.length})</summary>
-        <ul className="extension-files">
-          {extension.files.map((file) => (
-            <li key={file.path}>
-              <code>{file.path}</code> <span className="muted">{file.size.toLocaleString('es-ES')} caracteres</span>
-            </li>
-          ))}
-        </ul>
-      </details>
+          {(manifest.paginas ?? []).length > 0 && (
+            <WsCard title={`Páginas (${manifest.paginas.length})`} hint="Su aspecto se cambia en Personalización › templates/pagina_extension.html.">
+              <ul className="extension-zones">
+                {manifest.paginas.map((page) => (
+                  <li key={page.nombre}>
+                    {extension.enabled ? <a href={`/x/${extension.key}/${page.nombre}`}>{page.titulo}</a> : page.titulo}{' '}
+                    <code>/x/{extension.key}/{page.nombre}</code>
+                    {page.menu && <span className="muted"> · en el menú</span>}
+                  </li>
+                ))}
+              </ul>
+            </WsCard>
+          )}
 
-      <footer className="extension-foot">
-        <span className="muted">
+          {(manifest.permisos.some((permission) => permission.startsWith('datos.')) || dataCount > 0) && (
+            <WsCard title="Datos guardados">
+              <p className="muted extension-data">
+                {extension.data.community} de la comunidad · {extension.data.members} de miembros
+                {extension.data.chars > 0 && ` (${extension.data.chars.toLocaleString('es-ES')} caracteres)`}
+              </p>
+            </WsCard>
+          )}
+
+          <WsCard title={`Archivos (${extension.files.length})`}>
+            <ul className="extension-files">
+              {extension.files.map((file) => (
+                <li key={file.path}>
+                  <code>{file.path}</code> <span className="muted">{file.size.toLocaleString('es-ES')} caracteres</span>
+                </li>
+              ))}
+            </ul>
+          </WsCard>
+        </div>
+
+        <p className="ws-muted">
           Instalada {formatDate(extension.installedAt)}
           {extension.installedByName ? ` por ${extension.installedByName}` : ''}
           {extension.updatedAt !== extension.installedAt &&
             ` · cambiada ${formatDate(extension.updatedAt)}${extension.updatedByName ? ` por ${extension.updatedByName}` : ''}`}
-        </span>
-        <span>
-          <button type="button" className="secondary small" onClick={onEdit}>
-            Editar archivos
-          </button>{' '}
-          <button type="button" className="secondary small" onClick={() => void exportIt()}>
-            Exportar
-          </button>{' '}
-          <button type="button" className="secondary small" onClick={() => void remove()}>
-            Desinstalar
+        </p>
+      </div>
+    </WsPane>
+  );
+}
+
+/** Revisar un paquete antes de instalarlo o actualizarlo: qué es y qué podrá hacer. */
+function ReviewPane({
+  check,
+  fileName,
+  catalog,
+  busy,
+  onInstall,
+  onCancel,
+}: {
+  check: ExtensionPackageCheck;
+  fileName: string;
+  catalog: Record<string, string>;
+  busy: boolean;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <WsPane
+      title={`${check.installed ? 'Actualizar' : 'Instalar'} «${check.manifest.nombre}» ${check.manifest.version}`}
+      meta={
+        <>
+          <code>{check.manifest.id}</code>
+          {check.manifest.autor ? ` · de ${check.manifest.autor}` : ''} · {fileName}
+        </>
+      }
+      actions={
+        <>
+          <button type="button" className="secondary small" onClick={onCancel}>
+            Cancelar
           </button>
-        </span>
-      </footer>
-    </article>
+          <button type="button" className="small" disabled={busy} onClick={onInstall}>
+            {busy ? 'Instalando…' : check.installed ? 'Actualizar' : 'Instalar'}
+          </button>
+        </>
+      }
+    >
+      <div className="ws-page">
+        <WsCard className="extension-review">
+          <div className="ws-ext-head">
+            <ExtensionIcon name={check.manifest.icono} />
+            <strong>Revisa lo que pide antes de instalarla</strong>
+          </div>
+          {check.manifest.descripcion && <p>{check.manifest.descripcion}</p>}
+          {check.installed && (
+            <p className={check.versionChange === -1 ? 'error' : 'muted'}>
+              Ya tienes la versión {check.installed.version}
+              {check.versionChange === -1 ? ': esta es más antigua.' : check.versionChange === 0 ? ': es la misma versión.' : '.'} Se conservan sus
+              ajustes.
+              {check.installed.enabled && check.newPermissions.length > 0 && ' Como pide permisos nuevos, quedará desactivada hasta que la vuelvas a activar.'}
+            </p>
+          )}
+        </WsCard>
+        <WsCard title="Podrá">
+          <PermissionList permissions={check.manifest.permisos} catalog={catalog} highlight={check.installed ? check.newPermissions : []} />
+        </WsCard>
+        <WsCard title={`Archivos (${check.files.length})`}>
+          <p className="muted">{check.files.map((file) => file.path).join(', ')}</p>
+        </WsCard>
+      </div>
+    </WsPane>
   );
 }
 
 /**
  * Administración › Extensiones: instalar paquetes (revisando antes qué piden), activarlas,
  * configurarlas, actualizarlas, exportarlas y desinstalarlas. Sus scripts corren aislados y solo
- * con los permisos de su manifiesto.
+ * con los permisos de su manifiesto. A la izquierda las instaladas; a la derecha la elegida, la
+ * revisión de un paquete o el editor de archivos.
  */
 export function ExtensionsAdmin() {
+  const { notify, fail } = useWs();
   const [listing, setListing] = useState<Listing | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [notice, setNotice] = useState<string | undefined>();
   const [pending, setPending] = useState<{ pkg: unknown; check: ExtensionPackageCheck; fileName: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState<string | undefined>();
   const [editing, setEditing] = useState<string | undefined>();
 
   async function load() {
@@ -492,10 +562,9 @@ export function ExtensionsAdmin() {
   }, []);
 
   async function review(pkg: unknown, fileName: string) {
-    setError(undefined);
-    setNotice(undefined);
     const result = await api<{ check: ExtensionPackageCheck }>('/extensions/check', { method: 'POST', body: pkg });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
+    setEditing(undefined);
     setPending({ pkg, check: result.data.check, fileName });
   }
 
@@ -507,7 +576,7 @@ export function ExtensionsAdmin() {
     try {
       pkg = JSON.parse(await file.text());
     } catch {
-      return setError(`${file.name} no es un JSON válido`);
+      return fail(`${file.name} no es un JSON válido`);
     }
     await review(pkg, file.name);
   }
@@ -515,17 +584,17 @@ export function ExtensionsAdmin() {
   async function install() {
     if (!pending) return;
     setBusy(true);
-    setError(undefined);
     const update = pending.check.installed !== null;
     const result = await api<{ extension: InstalledExtension; updated: boolean; disabledForReview: string[] }>(
       `/extensions${update ? '?actualizar=1' : ''}`,
       { method: 'POST', body: pending.pkg },
     );
     setBusy(false);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     const { extension, updated, disabledForReview } = result.data;
     setPending(undefined);
-    setNotice(
+    setSelected(extension.key);
+    notify(
       updated
         ? disabledForReview.length > 0
           ? `«${extension.name}» actualizada a ${extension.version}. Pide permisos nuevos (${disabledForReview.join(', ')}), así que se ha desactivado: revísala y vuelve a activarla.`
@@ -549,118 +618,126 @@ export function ExtensionsAdmin() {
         .slice(0, 40) || 'mi_extension';
     const key = window.prompt('Identificador (minúsculas, números y _; no se puede cambiar después)', suggested)?.trim();
     if (!key) return;
-    if (!/^[a-z][a-z0-9_]{1,39}$/.test(key)) return setError('Identificador no válido: minúsculas, números y _, de 2 a 40, empezando por letra');
-    setError(undefined);
-    setNotice(undefined);
+    if (!/^[a-z][a-z0-9_]{1,39}$/.test(key)) return fail('Identificador no válido: minúsculas, números y _, de 2 a 40, empezando por letra');
     const result = await api<{ extension: InstalledExtension }>('/extensions', { method: 'POST', body: blankPackage(key, name.slice(0, 80)) });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     await load();
+    setPending(undefined);
+    setSelected(key);
     setEditing(key);
   }
 
   const catalog = listing?.permissions ?? {};
-  const editingExtension = listing?.extensions.find((extension) => extension.key === editing);
-  const check = pending?.check;
+  const extensions = listing?.extensions ?? [];
+  const current = extensions.find((extension) => extension.key === selected) ?? extensions[0];
+  const editingExtension = extensions.find((extension) => extension.key === editing);
+
+  const help = (
+    <>
+      <p>
+        Paquetes que añaden funciones al foro. Sus scripts corren aislados (no ven tu sesión ni los mensajes) y solo pueden hacer lo que
+        piden sus permisos; aun así, instala solo extensiones de quien te fíes.
+      </p>
+      <p>Antes de instalar o actualizar se enseña qué pide. Si una actualización pide permisos nuevos, se desactiva hasta que la revises.</p>
+      <p>Las zonas se ponen en las plantillas de Personalización; la guía para escribir extensiones está en docs/extensiones.md.</p>
+    </>
+  );
 
   return (
-    <>
-      <h2 className="page-title">Extensiones</h2>
-      <p className="muted">
-        Paquetes que añaden funciones al foro. Sus scripts corren aislados (no ven tu sesión ni los mensajes) y solo pueden hacer lo
-        que piden sus permisos; aun así, instala solo extensiones de quien te fíes.
-      </p>
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="notice">{notice}</p>}
-
-      <div className="row-actions extension-toolbar">
-        <button type="button" onClick={() => fileInput.current?.click()}>
-          Instalar desde archivo…
-        </button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => void chooseFile(e)} />
-        <button type="button" className="secondary" onClick={() => void createBlank()}>
-          Nueva extensión
-        </button>
-        <button type="button" className="secondary" onClick={() => download('extension-saludo-1.0.0.json', examplePackage())}>
-          Descargar una extensión de ejemplo
-        </button>
-        <button type="button" className="secondary" onClick={() => void review(examplePackage(), 'ejemplo')}>
-          Instalar el ejemplo
-        </button>
-        {listing && (
-          <span className="muted">
-            {listing.extensions.length} de {listing.limits.maxExtensions}
-          </span>
-        )}
-      </div>
-
-      {check && (
-        <section className="card extension-review" aria-label="Revisar la extensión antes de instalarla">
-          <header className="extension-head">
-            <ExtensionIcon name={check.manifest.icono} />
-            <div>
-              <h3>
-                {check.installed ? 'Actualizar' : 'Instalar'} «{check.manifest.nombre}» {check.manifest.version}
-              </h3>
-              <p className="muted">
-                <code>{check.manifest.id}</code>
-                {check.manifest.autor ? ` · de ${check.manifest.autor}` : ''} · {pending?.fileName}
-              </p>
-            </div>
-          </header>
-          {check.manifest.descripcion && <p>{check.manifest.descripcion}</p>}
-          {check.installed && (
-            <p className={check.versionChange === -1 ? 'error' : 'muted'}>
-              Ya tienes la versión {check.installed.version}
-              {check.versionChange === -1 ? ': esta es más antigua.' : check.versionChange === 0 ? ': es la misma versión.' : '.'} Se
-              conservan sus ajustes.
-              {check.installed.enabled && check.newPermissions.length > 0 && ' Como pide permisos nuevos, quedará desactivada hasta que la vuelvas a activar.'}
-            </p>
+    <Workspace
+      title="Extensiones"
+      help={help}
+      extra={listing && <span className="ws-chip">{extensions.length} de {listing.limits.maxExtensions}</span>}
+      actions={
+        <>
+          <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => void chooseFile(e)} />
+          <button type="button" className="small" onClick={() => fileInput.current?.click()}>
+            Instalar desde archivo…
+          </button>
+          <Menu label={<>Más <Icon name="chevron-down" size={14} /></>} className="secondary small" title="Crear o probar una extensión">
+            {(close) => (
+              <>
+                <MenuItem close={close} onSelect={() => void createBlank()}>
+                  Nueva extensión vacía
+                </MenuItem>
+                <hr />
+                <MenuItem close={close} onSelect={() => void review(examplePackage(), 'ejemplo')}>
+                  Instalar el ejemplo
+                </MenuItem>
+                <MenuItem close={close} onSelect={() => download('extension-saludo-1.0.0.json', examplePackage())}>
+                  Descargar el ejemplo
+                </MenuItem>
+              </>
+            )}
+          </Menu>
+        </>
+      }
+    >
+      {!listing ? (
+        <WsLoading error={error} />
+      ) : (
+        <WsSplit
+          list={
+            <WsList title="Instaladas" count={extensions.length}>
+              <WsListGroup empty="Todavía no hay extensiones.">
+                {extensions.map((extension) => (
+                  <WsItem
+                    key={extension.key}
+                    active={!pending && current?.key === extension.key}
+                    onSelect={() => {
+                      if (editingExtension && editing !== extension.key && !window.confirm('¿Dejar el editor? Lo que no hayas guardado se pierde.')) return;
+                      setPending(undefined);
+                      setEditing(undefined);
+                      setSelected(extension.key);
+                    }}
+                    lead={<ExtensionIcon name={extension.manifest.icono} />}
+                    label={extension.name}
+                    meta={`${extension.version} · ${extension.enabled ? 'activa' : 'desactivada'}`}
+                    trail={extension.enabled ? <span className="ws-status-dot live-dot" aria-label="activa" /> : undefined}
+                  />
+                ))}
+              </WsListGroup>
+            </WsList>
+          }
+        >
+          {pending ? (
+            <ReviewPane
+              check={pending.check}
+              fileName={pending.fileName}
+              catalog={catalog}
+              busy={busy}
+              onInstall={() => void install()}
+              onCancel={() => setPending(undefined)}
+            />
+          ) : editingExtension ? (
+            <ExtensionEditor
+              key={editingExtension.key}
+              extension={editingExtension}
+              onClose={() => setEditing(undefined)}
+              onSaved={async (message) => {
+                notify(message);
+                await load();
+              }}
+            />
+          ) : current ? (
+            <ExtensionPane
+              key={current.key}
+              extension={current}
+              catalog={catalog}
+              onChanged={async () => {
+                await load();
+              }}
+              onEdit={() => setEditing(current.key)}
+            />
+          ) : (
+            <WsPane>
+              <WsEmpty title="Todavía no hay extensiones">
+                <p>Instala una desde un archivo .json o prueba con la de ejemplo (menú «Más») para ver cómo funcionan.</p>
+              </WsEmpty>
+            </WsPane>
           )}
-          <h4>Podrá:</h4>
-          <PermissionList permissions={check.manifest.permisos} catalog={catalog} highlight={check.installed ? check.newPermissions : []} />
-          <p className="muted">
-            {check.files.length} archivos: {check.files.map((file) => file.path).join(', ')}
-          </p>
-          <p>
-            <button type="button" disabled={busy} onClick={() => void install()}>
-              {busy ? 'Instalando…' : check.installed ? 'Actualizar' : 'Instalar'}
-            </button>{' '}
-            <button type="button" className="secondary" onClick={() => setPending(undefined)}>
-              Cancelar
-            </button>
-          </p>
-        </section>
+        </WsSplit>
       )}
-
-      {editingExtension && (
-        <ExtensionEditor
-          key={editingExtension.key}
-          extension={editingExtension}
-          onClose={() => setEditing(undefined)}
-          onSaved={async (message) => {
-            setNotice(message);
-            await load();
-          }}
-        />
-      )}
-
-      {!listing && !error && <p className="notice">Cargando…</p>}
-      {listing?.extensions.length === 0 && !check && (
-        <p className="notice">Todavía no hay extensiones. Prueba con la de ejemplo para ver cómo funcionan.</p>
-      )}
-      {listing?.extensions.map((extension) => (
-        <ExtensionCard
-          key={extension.key}
-          extension={extension}
-          catalog={catalog}
-          onChanged={load}
-          onError={setError}
-          onEdit={() => {
-            setEditing(extension.key);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-        />
-      ))}
-    </>
+    </Workspace>
   );
 }

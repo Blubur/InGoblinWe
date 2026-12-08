@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type CustomDie, type DiceInfo, type DiceLogEntry } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { loadDiceInfo } from './DiceRollInput';
+import { Workspace, WsCard, WsLoading, WsPage } from './admin/Workspace';
 
 const LOG_PAGE = 50;
 
@@ -35,6 +36,7 @@ export function DiceAdmin() {
   const [log, setLog] = useState<DiceLogEntry[] | undefined>();
   const [hasMore, setHasMore] = useState(false);
   const [filter, setFilter] = useState<{ id: string; name: string } | undefined>();
+  const [tab, setTab] = useState<'ajustes' | 'registro'>('ajustes');
 
   function apply(next: DiceInfo) {
     setInfo(next);
@@ -91,152 +93,192 @@ export function DiceAdmin() {
     setDice((current) => current.map((die, i) => (i === index ? { ...die, ...patch } : die)));
   };
 
-  return (
+  const help = (
     <>
-      <h2 className="page-title">Dados</h2>
-      <p className="muted">
-        Al escribir un tema o una respuesta se pueden pedir tiradas (1d20+5, 2d6, 4d6k3…). Se tiran en el servidor al publicar, quedan en
-        el mensaje y en el registro, y no se pueden repetir, cambiar ni borrar. Quién puede tirar y en qué foros se decide en Permisos, con
-        «Tirar dados al publicar» (los miembros pueden por defecto).
+      <p>
+        Al escribir un tema o una respuesta se pueden pedir tiradas (1d20+5, 2d6, 4d6k3…). Se tiran en el servidor al publicar, quedan en el
+        mensaje y en el registro, y no se pueden repetir, cambiar ni borrar.
       </p>
-      {error && <p className="error">{error}</p>}
-      {!info && !error && <p className="notice">Cargando…</p>}
+      <p>
+        Quién puede tirar y en qué foros se decide en Permisos, con «Tirar dados al publicar» (los miembros pueden por defecto).
+      </p>
+      <p>
+        Los dados propios tienen las caras que quieras: «destino» con Éxito, Fallo y Crítico, o «fate» con -1, 0 y +1. Se tiran con
+        1d[nombre]. Si todas sus caras son números, se suman.
+      </p>
+    </>
+  );
 
-      {info && (
-        <form className="card form" onSubmit={save}>
-          <label className="inline-check">
-            <input type="checkbox" checked={enabled} onChange={(e) => (setSaved(false), setEnabled(e.target.checked))} /> Dados activos en
-            esta comunidad
-          </label>
-          <div className="dice-limits">
-            <label>
-              Tiradas por mensaje
-              <input type="number" min={1} max={20} value={maxRolls} onChange={(e) => (setSaved(false), setMaxRolls(Number(e.target.value)))} />
-            </label>
-            <label>
-              Dados por tirada
-              <input type="number" min={1} max={100} value={maxDice} onChange={(e) => (setSaved(false), setMaxDice(Number(e.target.value)))} />
-            </label>
-          </div>
-
-          <h3>Dados propios</h3>
-          <p className="muted small-text">
-            Además de los normales (d4, d6, d20, d100…), dados con las caras que quieras: «destino» con Éxito, Fallo y Crítico, o «fate» con
-            -1, 0 y +1. Se tiran con 1d[nombre]. Si todas sus caras son números, se suman.
-          </p>
-          {dice.length === 0 && <p className="notice">No hay dados propios.</p>}
-          {dice.map((die, index) => (
-            <div key={index} className="card dice-custom">
-              <div className="dice-limits">
-                <label>
-                  Nombre (para la tirada)
-                  <input
-                    required
-                    maxLength={20}
-                    pattern="[a-z0-9_]{1,20}"
-                    title="Minúsculas, números y _"
-                    value={die.nombre}
-                    onChange={(e) => patchDie(index, { nombre: e.target.value })}
-                    placeholder="destino"
-                  />
-                </label>
-                <label>
-                  Etiqueta (para el botón)
-                  <input required maxLength={40} value={die.etiqueta} onChange={(e) => patchDie(index, { etiqueta: e.target.value })} placeholder="Destino" />
-                </label>
-              </div>
-              <label>
-                Caras (una por línea, de 2 a 100)
-                <textarea rows={4} value={die.caras} onChange={(e) => patchDie(index, { caras: e.target.value })} placeholder={'Éxito\nFallo\nCrítico'} />
-              </label>
-              <p className="muted small-text">
-                Se tira con <code>1d[{die.nombre || 'nombre'}]</code>
-                {' · '}
-                <button type="button" className="link-button small-text" onClick={() => (setSaved(false), setDice((current) => current.filter((_, i) => i !== index)))}>
-                  Quitar este dado
-                </button>
-              </p>
-            </div>
-          ))}
-          <p>
-            <button
-              type="button"
-              className="secondary small"
-              disabled={dice.length >= 30}
-              onClick={() => (setSaved(false), setDice((current) => [...current, { nombre: '', etiqueta: '', caras: '' }]))}
-            >
-              Añadir un dado propio
-            </button>
-          </p>
-          <p>
-            <button type="submit" disabled={busy}>
+  return (
+    <Workspace
+      title="Dados"
+      help={help}
+      tabs={[
+        { key: 'ajustes', label: 'Ajustes y dados propios' },
+        { key: 'registro', label: 'Registro de tiradas' },
+      ]}
+      tab={tab}
+      onTab={setTab}
+      extra={info && <span className={enabled ? 'ws-chip' : 'ws-chip alert'}>{enabled ? 'Activos' : 'Desactivados'}</span>}
+      actions={
+        tab === 'ajustes' && info ? (
+          <>
+            {saved && <span className="ws-muted">Guardado</span>}
+            <button type="submit" form="dice-form" className="small" disabled={busy}>
               {busy ? 'Guardando…' : 'Guardar'}
             </button>
-            {saved && <span className="muted"> Guardado.</span>}
-          </p>
-        </form>
-      )}
+          </>
+        ) : undefined
+      }
+    >
+      {tab === 'ajustes' ? (
+        !info ? (
+          <WsLoading error={error} />
+        ) : (
+          <WsPage>
+            {error && <p className="error">{error}</p>}
+            <form id="dice-form" className="ws-page" onSubmit={save}>
+              <WsCard title="Ajustes">
+                <div className="form">
+                  <label className="inline-check">
+                    <input type="checkbox" checked={enabled} onChange={(e) => (setSaved(false), setEnabled(e.target.checked))} /> Dados activos en
+                    esta comunidad
+                  </label>
+                  <div className="ws-fields">
+                    <label>
+                      Tiradas por mensaje
+                      <input type="number" min={1} max={20} value={maxRolls} onChange={(e) => (setSaved(false), setMaxRolls(Number(e.target.value)))} />
+                    </label>
+                    <label>
+                      Dados por tirada
+                      <input type="number" min={1} max={100} value={maxDice} onChange={(e) => (setSaved(false), setMaxDice(Number(e.target.value)))} />
+                    </label>
+                  </div>
+                </div>
+              </WsCard>
 
-      <h3>Registro de tiradas</h3>
-      {filter && (
-        <p className="notice">
-          Solo las de {filter.name}.{' '}
-          <button type="button" className="link-button" onClick={() => setFilter(undefined)}>
-            Ver todas
-          </button>
-        </p>
+              <WsCard
+                title={`Dados propios (${dice.length})`}
+                hint="Además de los normales (d4, d6, d20, d100…). Se tiran con 1d[nombre]."
+                actions={
+                  <button
+                    type="button"
+                    className="secondary small"
+                    disabled={dice.length >= 30}
+                    onClick={() => (setSaved(false), setDice((current) => [...current, { nombre: '', etiqueta: '', caras: '' }]))}
+                  >
+                    Añadir un dado
+                  </button>
+                }
+              >
+                {dice.length === 0 && <p className="ws-muted">No hay dados propios.</p>}
+                <div className="ws-grid">
+                  {dice.map((die, index) => (
+                    <div key={index} className="card dice-custom form">
+                      <div className="ws-fields">
+                        <label>
+                          Nombre (para la tirada)
+                          <input
+                            required
+                            maxLength={20}
+                            pattern="[a-z0-9_]{1,20}"
+                            title="Minúsculas, números y _"
+                            value={die.nombre}
+                            onChange={(e) => patchDie(index, { nombre: e.target.value })}
+                            placeholder="destino"
+                          />
+                        </label>
+                        <label>
+                          Etiqueta (para el botón)
+                          <input required maxLength={40} value={die.etiqueta} onChange={(e) => patchDie(index, { etiqueta: e.target.value })} placeholder="Destino" />
+                        </label>
+                      </div>
+                      <label>
+                        Caras (una por línea, de 2 a 100)
+                        <textarea rows={4} value={die.caras} onChange={(e) => patchDie(index, { caras: e.target.value })} placeholder={'Éxito\nFallo\nCrítico'} />
+                      </label>
+                      <p className="muted small-text">
+                        Se tira con <code>1d[{die.nombre || 'nombre'}]</code>
+                        {' · '}
+                        <button type="button" className="link-button small-text" onClick={() => (setSaved(false), setDice((current) => current.filter((_, i) => i !== index)))}>
+                          Quitar este dado
+                        </button>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </WsCard>
+            </form>
+          </WsPage>
+        )
+      ) : (
+        <WsPage wide>
+          <WsCard
+            title={filter ? `Tiradas de ${filter.name}` : 'Todas las tiradas'}
+            hint="No se pueden cambiar ni borrar. Pulsa en un nombre para ver solo sus tiradas."
+            actions={
+              filter && (
+                <button type="button" className="secondary small" onClick={() => setFilter(undefined)}>
+                  Ver todas
+                </button>
+              )
+            }
+          >
+            {!log && <p className="ws-muted">Cargando…</p>}
+            {log?.length === 0 && <p className="ws-muted">Todavía no hay tiradas.</p>}
+            {log && log.length > 0 && (
+              <div className="ws-table">
+                <table className="dice-log">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Quién</th>
+                      <th>Dónde</th>
+                      <th>Tirada</th>
+                      <th>Resultado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {log.map((roll) => (
+                      <tr key={roll.id}>
+                        <td>{formatDate(roll.createdAt)}</td>
+                        <td>
+                          {roll.userId ? (
+                            <button type="button" className="link-button" title="Ver solo sus tiradas" onClick={() => setFilter({ id: roll.userId!, name: roll.userName ?? 'esta persona' })}>
+                              {roll.userName ?? 'Usuario eliminado'}
+                            </button>
+                          ) : (
+                            'Usuario eliminado'
+                          )}
+                        </td>
+                        <td>
+                          {roll.topicId && roll.postId ? (
+                            <Link href={`/topics/${roll.topicId}#post-${roll.postId}`}>{roll.topicTitle ?? 'Tema'}</Link>
+                          ) : (
+                            <span className="muted">mensaje borrado</span>
+                          )}
+                        </td>
+                        <td>
+                          {roll.reason && <strong>{roll.reason} </strong>}
+                          <code>{roll.notation}</code>
+                        </td>
+                        <td>{roll.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {hasMore && (
+              <div className="ws-actions">
+                <button type="button" className="secondary small" onClick={() => void loadLog(log?.length ?? 0)}>
+                  Ver más
+                </button>
+              </div>
+            )}
+          </WsCard>
+        </WsPage>
       )}
-      {log?.length === 0 && <p className="notice">Todavía no hay tiradas.</p>}
-      {log && log.length > 0 && (
-        <div className="card table-wrap">
-          <table className="dice-log">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Quién</th>
-                <th>Dónde</th>
-                <th>Tirada</th>
-                <th>Resultado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {log.map((roll) => (
-                <tr key={roll.id}>
-                  <td>{formatDate(roll.createdAt)}</td>
-                  <td>
-                    {roll.userId ? (
-                      <button type="button" className="link-button" title="Ver solo sus tiradas" onClick={() => setFilter({ id: roll.userId!, name: roll.userName ?? 'esta persona' })}>
-                        {roll.userName ?? 'Usuario eliminado'}
-                      </button>
-                    ) : (
-                      'Usuario eliminado'
-                    )}
-                  </td>
-                  <td>
-                    {roll.topicId && roll.postId ? (
-                      <Link href={`/topics/${roll.topicId}#post-${roll.postId}`}>{roll.topicTitle ?? 'Tema'}</Link>
-                    ) : (
-                      <span className="muted">mensaje borrado</span>
-                    )}
-                  </td>
-                  <td>
-                    {roll.reason && <strong>{roll.reason} </strong>}
-                    <code>{roll.notation}</code>
-                  </td>
-                  <td>{roll.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {hasMore && (
-        <p>
-          <button type="button" className="secondary" onClick={() => void loadLog(log?.length ?? 0)}>
-            Ver más
-          </button>
-        </p>
-      )}
-    </>
+    </Workspace>
   );
 }

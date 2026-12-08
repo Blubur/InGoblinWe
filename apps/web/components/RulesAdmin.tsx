@@ -11,20 +11,27 @@ import {
   type Group,
   type PermissionRule,
 } from '../lib/api';
+import { Workspace, WsCard, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from './admin/Workspace';
 
 type Scope = 'community' | 'category' | 'forum';
+
+type Filter = 'all' | `g:${string}` | `u:${string}`;
 
 /**
  * Reglas de permiso: qué puede (o no) hacer un grupo o una persona, en toda la comunidad o en una
  * categoría o un foro concretos. El ámbito más cercano gana y, entre grupos, negar gana a permitir.
+ * A la izquierda, a quién afectan (todas, por grupo o por persona); a la derecha, sus reglas.
  */
 export function RulesAdmin() {
+  const { notify, fail } = useWs();
   const [rules, setRules] = useState<PermissionRule[] | undefined>();
   const [groups, setGroups] = useState<Group[]>([]);
   const [people, setPeople] = useState<CommunityMember[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [forums, setForums] = useState<Forum[]>([]);
   const [error, setError] = useState<string | undefined>();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     const [ruleList, groupList, memberList, categoryList, forumList] = await Promise.all([
@@ -51,9 +58,6 @@ export function RulesAdmin() {
     void load();
   }, [load]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!rules) return <p className="notice">Cargando…</p>;
-
   const groupName = (id: string) => groups.find((group) => group.id === id)?.name ?? 'un grupo';
   const personName = (id: string) => people.find((person) => person.userId === id)?.displayName ?? 'una persona';
 
@@ -72,58 +76,125 @@ export function RulesAdmin() {
 
   async function remove(rule: PermissionRule) {
     const result = await api(`/permission-rules/${rule.id}`, { method: 'DELETE' });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
+    notify('Regla borrada');
     await load();
   }
 
-  return (
+  const help = (
     <>
-      <h2 className="page-title">Permisos</h2>
-      <p className="muted">
-        Sin reglas, un miembro puede leer, crear temas y responder, y los administradores pueden todo. Una regla
-        concede o niega un permiso a un grupo o a una persona. Para entrar en algo privado hay que tener permiso de
-        lectura en cada nivel (categoría, foro y subforos).
-      </p>
-
-      {rules.length === 0 ? (
-        <p className="notice">Todavía no hay reglas.</p>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Quién</th>
-                <th>Dónde</th>
-                <th>Permiso</th>
-                <th>Efecto</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((rule) => (
-                <tr key={rule.id}>
-                  <td>{subject(rule)}</td>
-                  <td>{scope(rule)}</td>
-                  <td>{permissionLabel(rule.permission)}</td>
-                  <td>
-                    <span className={`badge ${rule.allowed ? 'active' : 'suspended'}`}>
-                      {rule.allowed ? 'permite' : 'niega'}
-                    </span>
-                  </td>
-                  <td className="actions">
-                    <button type="button" className="secondary small" onClick={() => remove(rule)}>
-                      Borrar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <NewRuleForm groups={groups} people={people} categories={categories} forums={forums} onSaved={load} />
+      <p>Sin reglas, un miembro puede leer, crear temas y responder, y los administradores pueden todo.</p>
+      <p>Una regla concede o niega un permiso a un grupo o a una persona, en toda la comunidad, en una categoría o en un foro (y sus subforos).</p>
+      <p>El ámbito más cercano gana y, entre grupos, negar gana a permitir.</p>
+      <p>Para entrar en algo privado hay que tener permiso de lectura en cada nivel (categoría, foro y subforos).</p>
     </>
+  );
+
+  const all = rules ?? [];
+  const count = (key: Filter) =>
+    key === 'all' ? all.length : all.filter((rule) => (key.startsWith('g:') ? rule.groupId === key.slice(2) : rule.userId === key.slice(2))).length;
+  const groupIds = [...new Set(all.map((rule) => rule.groupId).filter((id): id is string => Boolean(id)))];
+  const userIds = [...new Set(all.map((rule) => rule.userId).filter((id): id is string => Boolean(id)))];
+  const shown = filter === 'all' ? all : all.filter((rule) => (filter.startsWith('g:') ? rule.groupId === filter.slice(2) : rule.userId === filter.slice(2)));
+  const filterTitle = filter === 'all' ? 'Todas las reglas' : filter.startsWith('g:') ? `Grupo ${groupName(filter.slice(2))}` : personName(filter.slice(2));
+
+  return (
+    <Workspace
+      title="Permisos"
+      help={help}
+      actions={
+        <button type="button" className="small" onClick={() => setAdding(true)}>
+          Nueva regla
+        </button>
+      }
+    >
+      {!rules ? (
+        <WsLoading error={error} />
+      ) : (
+        <WsSplit
+          list={
+            <WsList title="A quién" narrowLabel={filterTitle}>
+              <WsListGroup>
+                <WsItem active={filter === 'all'} onSelect={() => setFilter('all')} label="Todas las reglas" trail={all.length} />
+              </WsListGroup>
+              <WsListGroup title="Grupos" empty="Ningún grupo con reglas.">
+                {groupIds.map((id) => (
+                  <WsItem key={id} active={filter === `g:${id}`} onSelect={() => setFilter(`g:${id}`)} label={groupName(id)} trail={count(`g:${id}`)} />
+                ))}
+              </WsListGroup>
+              <WsListGroup title="Personas" empty="Ninguna persona con reglas.">
+                {userIds.map((id) => (
+                  <WsItem key={id} active={filter === `u:${id}`} onSelect={() => setFilter(`u:${id}`)} label={personName(id)} trail={count(`u:${id}`)} />
+                ))}
+              </WsListGroup>
+            </WsList>
+          }
+        >
+          <WsPane title={filterTitle} meta={`${shown.length} ${shown.length === 1 ? 'regla' : 'reglas'}`}>
+            {adding && (
+              <WsCard
+                title="Nueva regla"
+                actions={
+                  <button type="button" className="secondary small" onClick={() => setAdding(false)}>
+                    Cerrar
+                  </button>
+                }
+              >
+                <NewRuleForm
+                  key={filter}
+                  groups={groups}
+                  people={people}
+                  categories={categories}
+                  forums={forums}
+                  initialGroup={filter.startsWith('g:') ? filter.slice(2) : undefined}
+                  initialUser={filter.startsWith('u:') ? filter.slice(2) : undefined}
+                  onSaved={async () => {
+                    notify('Regla guardada');
+                    await load();
+                  }}
+                />
+              </WsCard>
+            )}
+            <WsCard>
+              {shown.length === 0 ? (
+                <p className="ws-muted">Todavía no hay reglas: se aplica lo de siempre (los miembros leen, crean temas y responden).</p>
+              ) : (
+                <div className="ws-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        {filter === 'all' && <th>Quién</th>}
+                        <th>Dónde</th>
+                        <th>Permiso</th>
+                        <th>Efecto</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((rule) => (
+                        <tr key={rule.id}>
+                          {filter === 'all' && <td>{subject(rule)}</td>}
+                          <td>{scope(rule)}</td>
+                          <td>{permissionLabel(rule.permission)}</td>
+                          <td>
+                            <span className={`badge ${rule.allowed ? 'active' : 'suspended'}`}>{rule.allowed ? 'permite' : 'niega'}</span>
+                          </td>
+                          <td className="actions">
+                            <button type="button" className="secondary small" onClick={() => void remove(rule)}>
+                              Borrar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </WsCard>
+          </WsPane>
+        </WsSplit>
+      )}
+    </Workspace>
   );
 }
 
@@ -132,17 +203,21 @@ function NewRuleForm({
   people,
   categories,
   forums,
+  initialGroup,
+  initialUser,
   onSaved,
 }: {
   groups: Group[];
   people: CommunityMember[];
   categories: Category[];
   forums: Forum[];
+  initialGroup?: string;
+  initialUser?: string;
   onSaved: () => Promise<void>;
 }) {
-  const [subjectKind, setSubjectKind] = useState<'group' | 'user'>(groups.length > 0 ? 'group' : 'user');
-  const [groupId, setGroupId] = useState('');
-  const [userId, setUserId] = useState('');
+  const [subjectKind, setSubjectKind] = useState<'group' | 'user'>(initialUser ? 'user' : groups.length > 0 ? 'group' : 'user');
+  const [groupId, setGroupId] = useState(initialGroup ?? '');
+  const [userId, setUserId] = useState(initialUser ?? '');
   const [scopeKind, setScopeKind] = useState<Scope>('community');
   const [categoryId, setCategoryId] = useState('');
   const [forumId, setForumId] = useState('');
@@ -176,9 +251,8 @@ function NewRuleForm({
   }
 
   return (
-    <>
-      <h2>Nueva regla</h2>
-      <form className="card form" onSubmit={submit}>
+    <form className="form" onSubmit={submit}>
+      <div className="ws-fields">
         <label>
           A quién se aplica
           <select value={subjectKind} onChange={(e) => setSubjectKind(e.target.value as 'group' | 'user')}>
@@ -269,11 +343,13 @@ function NewRuleForm({
           </select>
         </label>
 
-        {error && <p className="error">{error}</p>}
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="ws-actions">
         <button type="submit" disabled={busy}>
           Guardar regla
         </button>
-      </form>
-    </>
+      </div>
+    </form>
   );
 }

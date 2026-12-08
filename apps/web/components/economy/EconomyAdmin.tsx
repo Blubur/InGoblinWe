@@ -5,6 +5,8 @@ import { api, type EconomySettings, type Forum, type RankBasis, type InventoryMo
 import { formatDate } from '../../lib/format';
 import { useEconomy, type Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
+import { Icon } from '../Icon';
+import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from '../admin/Workspace';
 
 type Tab = 'ajustes' | 'articulos' | 'saldos' | 'registro';
 
@@ -36,10 +38,11 @@ function useMembers(session: Session) {
 // ---------- Ajustes ----------
 
 function SettingsTab({ onSaved }: { onSaved: () => void }) {
+  const { notify, fail } = useWs();
   const [settings, setSettings] = useState<EconomySettings | undefined>();
   const [forums, setForums] = useState<Forum[]>([]);
   const [error, setError] = useState<string | undefined>();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -50,7 +53,7 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
     });
   }, []);
 
-  if (!settings) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  if (!settings) return <WsLoading error={error} />;
   const patch = (changes: Partial<EconomySettings>) => {
     setSaved(false);
     setSettings({ ...settings, ...changes });
@@ -61,23 +64,33 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError(undefined);
     const result = await api<{ settings: EconomySettings }>('/economy/settings', { method: 'PUT', body: settings });
     setBusy(false);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     setSettings(result.data.settings);
     setSaved(true);
+    notify('Ajustes guardados');
     onSaved();
   }
 
   return (
-    <form className="card form" onSubmit={save}>
-      {error && <p className="error">{error}</p>}
+    <WsPane
+      title="Ajustes"
+      meta={saved ? 'Todo guardado' : 'Hay cambios sin guardar'}
+      actions={
+        <button type="submit" form="economy-settings" className="small" disabled={busy || saved}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+      }
+    >
+    <form id="economy-settings" className="ws-page" onSubmit={save}>
+      <WsCard title="General">
+      <div className="form">
       <label className="inline-check">
         <input type="checkbox" checked={settings.enabled} onChange={(e) => patch({ enabled: e.target.checked })} /> Puntos, tienda e
         inventarios activos
       </label>
-      <div className="dice-limits">
+      <div className="ws-fields">
         <label>
           Nombre de los puntos
           <input required maxLength={30} value={settings.currency} onChange={(e) => patch({ currency: e.target.value })} placeholder="monedas" />
@@ -112,12 +125,14 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
         <input type="checkbox" checked={settings.revokeOnDelete} onChange={(e) => patch({ revokeOnDelete: e.target.checked })} /> Quitar los
         puntos de un mensaje al borrarlo (sin dejar el saldo en negativo)
       </label>
+      </div>
+      </WsCard>
 
-      <h3>Rangos</h3>
-      <p className="muted small-text">
-        Cada miembro tiene el rango de mayor mínimo que alcanza. Se ve en su perfil, junto a sus mensajes y en la clasificación. Sin rangos, no
-        se muestra nada.
-      </p>
+      <WsCard
+        title={`Rangos (${settings.ranks.length})`}
+        hint="Cada miembro tiene el rango de mayor mínimo que alcanza. Se ve en su perfil, junto a sus mensajes y en la clasificación. Sin rangos, no se muestra nada."
+      >
+      <div className="form">
       <label>
         Se miden por
         <select value={settings.rankBasis} onChange={(e) => patch({ rankBasis: e.target.value as RankBasis })}>
@@ -147,7 +162,7 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
           </button>
         </div>
       ))}
-      <p>
+      <div className="ws-actions">
         <button
           type="button"
           className="secondary small"
@@ -159,10 +174,13 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
         >
           Añadir un rango
         </button>
-      </p>
+      </div>
+      </div>
+      </WsCard>
 
-      <h3>Puntos distintos en algunos foros</h3>
-      {settings.forumRules.length === 0 && <p className="muted small-text">Todos los foros dan los puntos de arriba.</p>}
+      <WsCard title="Puntos distintos en algunos foros" hint="Un campo vacío usa el valor general. 0 = ese foro no da puntos.">
+      <div className="form">
+      {settings.forumRules.length === 0 && <p className="ws-muted">Todos los foros dan los puntos generales.</p>}
       {settings.forumRules.map((rule, index) => {
         const forum = forums.find((item) => item.id === rule.forumId);
         const setRule = (changes: Partial<typeof rule>) =>
@@ -212,14 +230,10 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
           </select>
         </label>
       )}
-      <p className="muted small-text">Un campo vacío usa el valor general. 0 = ese foro no da puntos.</p>
-      <p>
-        <button type="submit" disabled={busy}>
-          {busy ? 'Guardando…' : 'Guardar'}
-        </button>
-        {saved && <span className="muted"> Guardado.</span>}
-      </p>
+      </div>
+      </WsCard>
     </form>
+    </WsPane>
   );
 }
 
@@ -257,7 +271,7 @@ function ItemForm({ initial, currency, onSubmit, onCancel }: { initial: ItemDraf
 
   return (
     <form className="form" onSubmit={submit}>
-      <div className="dice-limits">
+      <div className="ws-fields">
         <label>
           Nombre
           <input required maxLength={80} value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Poción de vida" />
@@ -311,25 +325,37 @@ function ItemForm({ initial, currency, onSubmit, onCancel }: { initial: ItemDraf
         </label>
       </div>
       {error && <p className="error">{error}</p>}
-      <p className="row-actions">
-        <button type="submit" className="small" disabled={busy}>
+      <div className="ws-actions">
+        <button type="submit" disabled={busy}>
           {busy ? 'Guardando…' : 'Guardar artículo'}
         </button>
         {onCancel && (
-          <button type="button" className="secondary small" onClick={onCancel}>
+          <button type="button" className="secondary" onClick={onCancel}>
             Cancelar
           </button>
         )}
-      </p>
+      </div>
     </form>
   );
 }
 
+function itemSummary(item: ShopItem): string {
+  return [
+    item.stock === null ? 'sin límite de existencias' : `quedan ${item.stock}`,
+    item.stackable ? (item.perUserLimit ? `hasta ${item.perUserLimit} por persona` : 'apilable') : 'único',
+    item.transferable ? 'se puede dar' : '',
+    item.consumable ? 'se usa' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function ItemsTab({ currency }: { currency: string }) {
+  const { notify, fail } = useWs();
   const [items, setItems] = useState<ShopItem[] | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [editing, setEditing] = useState<string | undefined>();
-  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<string | undefined>();
+  const [filter, setFilter] = useState('');
 
   const load = useCallback(async () => {
     const result = await api<{ items: ShopItem[] }>('/shop/items');
@@ -343,68 +369,86 @@ function ItemsTab({ currency }: { currency: string }) {
 
   async function save(id: string | undefined, draft: ItemDraft): Promise<string | undefined> {
     const body = { ...draft, perUserLimit: draft.stackable ? draft.perUserLimit : null };
-    const result = await api(id ? `/shop/items/${id}` : '/shop/items', { method: id ? 'PATCH' : 'POST', body });
+    const result = await api<{ item?: ShopItem }>(id ? `/shop/items/${id}` : '/shop/items', { method: id ? 'PATCH' : 'POST', body });
     if (!result.ok) return result.message;
-    setEditing(undefined);
-    setCreating(false);
+    notify(id ? 'Artículo guardado' : `«${draft.name}» añadido a la tienda`);
     await load();
+    if (!id) setSelected(result.data?.item?.id);
     return undefined;
   }
 
   async function remove(item: ShopItem) {
     if (!window.confirm(`¿Borrar «${item.name}»?`)) return;
     const result = await api(`/shop/items/${item.id}`, { method: 'DELETE' });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
+    notify(`«${item.name}» borrado`);
+    setSelected(undefined);
     await load();
   }
 
+  if (!items) return <WsLoading error={error} />;
+  const needle = filter.trim().toLocaleLowerCase('es');
+  const visible = items.filter((item) => !needle || item.name.toLocaleLowerCase('es').includes(needle));
+  const current = selected === 'new' ? undefined : (items.find((item) => item.id === selected) ?? items[0]);
+
   return (
-    <>
-      {error && <p className="error">{error}</p>}
-      {!items && !error && <p className="notice">Cargando…</p>}
-      {items?.length === 0 && <p className="notice">Todavía no hay artículos.</p>}
-      {items?.map((item) => (
-        <div key={item.id} className="card economy-item">
-          {editing === item.id ? (
-            <ItemForm initial={item} currency={currency} onSubmit={(draft) => save(item.id, draft)} onCancel={() => setEditing(undefined)} />
-          ) : (
-            <div className="economy-item-row">
-              <div>
-                <strong>{item.name}</strong> · {item.price} {currency}
-                {!item.forSale && <span className="badge neutral">no se vende</span>}
-                <p className="muted small-text">
-                  {item.stock === null ? 'Sin límite de existencias' : `Quedan ${item.stock}`}
-                  {' · '}
-                  {item.stackable ? (item.perUserLimit ? `hasta ${item.perUserLimit} por persona` : 'apilable') : 'único'}
-                  {item.transferable ? ' · se puede dar' : ''}
-                  {item.consumable ? ' · se usa' : ''}
-                </p>
-              </div>
-              <span className="row-actions">
-                <button type="button" className="secondary small" onClick={() => setEditing(item.id)}>
-                  Editar
-                </button>
-                <button type="button" className="secondary small" onClick={() => void remove(item)}>
-                  Borrar
-                </button>
-              </span>
-            </div>
-          )}
-        </div>
-      ))}
-      {creating ? (
-        <div className="card">
-          <h3>Artículo nuevo</h3>
-          <ItemForm initial={EMPTY_ITEM} currency={currency} onSubmit={(draft) => save(undefined, draft)} onCancel={() => setCreating(false)} />
-        </div>
+    <WsSplit
+      list={
+        <WsList
+          title="Artículos"
+          count={items.length}
+          filter={filter}
+          onFilter={items.length > 8 ? setFilter : undefined}
+          filterPlaceholder="Buscar un artículo…"
+          actions={
+            <button type="button" className="ws-plain ws-icon-button" title="Artículo nuevo" aria-label="Artículo nuevo" onClick={() => setSelected('new')}>
+              <Icon name="plus" size={16} />
+            </button>
+          }
+        >
+          <WsListGroup empty={items.length === 0 ? 'Todavía no hay artículos.' : 'Ninguno coincide.'}>
+            {visible.map((item) => (
+              <WsItem
+                key={item.id}
+                active={selected !== 'new' && current?.id === item.id}
+                onSelect={() => setSelected(item.id)}
+                label={item.name}
+                meta={`${item.price} ${currency}${item.forSale ? '' : ' · no se vende'}`}
+              />
+            ))}
+          </WsListGroup>
+        </WsList>
+      }
+    >
+      {selected === 'new' || !current ? (
+        <WsPane title="Artículo nuevo">
+          {items.length === 0 && selected !== 'new' && <p className="ws-muted">Todavía no hay artículos: crea el primero.</p>}
+          <WsCard>
+            <ItemForm
+              initial={{ ...EMPTY_ITEM, position: items.length }}
+              currency={currency}
+              onSubmit={(draft) => save(undefined, draft)}
+              onCancel={items.length > 0 ? () => setSelected(undefined) : undefined}
+            />
+          </WsCard>
+        </WsPane>
       ) : (
-        <p>
-          <button type="button" onClick={() => setCreating(true)}>
-            Añadir un artículo
-          </button>
-        </p>
+        <WsPane
+          key={current.id}
+          title={current.name}
+          meta={`${current.price} ${currency} · ${itemSummary(current)}`}
+          actions={
+            <button type="button" className="danger small" onClick={() => void remove(current)}>
+              Borrar
+            </button>
+          }
+        >
+          <WsCard>
+            <ItemForm initial={current} currency={currency} onSubmit={(draft) => save(current.id, draft)} />
+          </WsCard>
+        </WsPane>
       )}
-    </>
+    </WsSplit>
   );
 }
 
@@ -419,8 +463,8 @@ function BalancesTab({ session, currency, onChanged }: { session: Session; curre
   const [itemId, setItemId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [itemNote, setItemNote] = useState('');
-  const [message, setMessage] = useState<string | undefined>();
-  const [error, setError] = useState<string | undefined>();
+  const [filter, setFilter] = useState('');
+  const { notify, fail } = useWs();
 
   useEffect(() => {
     void api<{ items: ShopItem[] }>('/shop/items').then((result) => result.ok && setItems(result.data.items));
@@ -430,11 +474,9 @@ function BalancesTab({ session, currency, onChanged }: { session: Session; curre
 
   async function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(undefined);
-    setMessage(undefined);
     const result = await api<{ balance: number }>('/economy/adjust', { method: 'POST', body: { userId, amount, note } });
-    if (!result.ok) return setError(result.message);
-    setMessage(`Hecho: ${name} tiene ahora ${result.data.balance} ${currency}.`);
+    if (!result.ok) return fail(result.message);
+    notify(`Hecho: ${name} tiene ahora ${result.data.balance} ${currency}.`);
     setAmount(0);
     setNote('');
     onChanged();
@@ -442,91 +484,102 @@ function BalancesTab({ session, currency, onChanged }: { session: Session; curre
 
   async function grant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(undefined);
-    setMessage(undefined);
     const result = await api<{ quantity: number }>('/inventory/grant', { method: 'POST', body: { userId, itemId, quantity, note: itemNote } });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     const item = items.find((entry) => entry.id === itemId)?.name ?? 'el artículo';
-    setMessage(`Hecho: ${name} tiene ahora ${result.data.quantity} × ${item}.`);
+    notify(`Hecho: ${name} tiene ahora ${result.data.quantity} × ${item}.`);
     setQuantity(1);
     setItemNote('');
   }
 
+  const needle = filter.trim().toLocaleLowerCase('es');
+  const visible = (members ?? []).filter((member) => !needle || member.displayName.toLocaleLowerCase('es').includes(needle));
+
   return (
-    <>
-      <div className="card form">
-        <label>
-          Miembro
-          <select value={userId} onChange={(e) => setUserId(e.target.value)}>
-            <option value="">— elige a alguien —</option>
-            {(members ?? []).map((member) => (
-              <option key={member.userId} value={member.userId}>
-                {member.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        {userId && (
-          <p>
-            <a href={`/inventario/${userId}`}>Ver su inventario</a>
-          </p>
-        )}
-      </div>
-      {message && <p className="success">{message}</p>}
-      {error && <p className="error">{error}</p>}
-      {userId && (
-        <>
-          <form className="card form" onSubmit={adjust}>
-            <h3>Sumar o quitar {currency}</h3>
-            <div className="dice-limits">
-              <label>
-                Cantidad (negativa para quitar)
-                <input type="number" required value={amount} onChange={(e) => setAmount(Math.trunc(Number(e.target.value) || 0))} />
-              </label>
-              <label>
-                Motivo
-                <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Premio del concurso" />
-              </label>
-            </div>
-            <p>
-              <button type="submit" className="small" disabled={amount === 0}>
-                Aplicar
-              </button>
-            </p>
-          </form>
-          <form className="card form" onSubmit={grant}>
-            <h3>Entregar o retirar un artículo</h3>
-            <div className="dice-limits">
-              <label>
-                Artículo
-                <select required value={itemId} onChange={(e) => setItemId(e.target.value)}>
-                  <option value="">— elige —</option>
-                  {items.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Cantidad (negativa para retirar)
-                <input type="number" required value={quantity} onChange={(e) => setQuantity(Math.trunc(Number(e.target.value) || 0))} />
-              </label>
-              <label>
-                Motivo
-                <input maxLength={300} value={itemNote} onChange={(e) => setItemNote(e.target.value)} />
-              </label>
-            </div>
-            <p className="muted small-text">No cobra ni toca las existencias de la tienda.</p>
-            <p>
-              <button type="submit" className="small" disabled={quantity === 0 || !itemId}>
-                Aplicar
-              </button>
-            </p>
-          </form>
-        </>
+    <WsSplit
+      list={
+        <WsList title="Miembros" count={members?.length} filter={filter} onFilter={setFilter} filterPlaceholder="Buscar a alguien…" narrowLabel={name || 'Elige a un miembro'}>
+          {!members ? (
+            <p className="ws-empty">Cargando…</p>
+          ) : (
+            <WsListGroup empty="Nadie coincide.">
+              {visible.map((member) => (
+                <WsItem key={member.userId} active={member.userId === userId} onSelect={() => setUserId(member.userId)} label={member.displayName} />
+              ))}
+            </WsListGroup>
+          )}
+        </WsList>
+      }
+    >
+      {!userId ? (
+        <WsPane>
+          <WsEmpty title="Elige a un miembro">
+            <p>Para sumarle o quitarle {currency}, o entregarle o retirarle artículos. Todo queda en el registro.</p>
+          </WsEmpty>
+        </WsPane>
+      ) : (
+        <WsPane
+          title={name}
+          actions={
+            <a className="ws-with-icon" href={`/inventario/${userId}`}>
+              Ver su inventario <Icon name="external-link" size={13} />
+            </a>
+          }
+        >
+          <div className="ws-grid">
+            <WsCard title={`Sumar o quitar ${currency}`}>
+              <form className="form" onSubmit={adjust}>
+                <div className="ws-fields">
+                  <label>
+                    Cantidad (negativa para quitar)
+                    <input type="number" required value={amount} onChange={(e) => setAmount(Math.trunc(Number(e.target.value) || 0))} />
+                  </label>
+                  <label>
+                    Motivo
+                    <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Premio del concurso" />
+                  </label>
+                </div>
+                <div className="ws-actions">
+                  <button type="submit" className="small" disabled={amount === 0}>
+                    Aplicar
+                  </button>
+                </div>
+              </form>
+            </WsCard>
+            <WsCard title="Entregar o retirar un artículo" hint="No cobra ni toca las existencias de la tienda.">
+              <form className="form" onSubmit={grant}>
+                <div className="ws-fields">
+                  <label>
+                    Artículo
+                    <select required value={itemId} onChange={(e) => setItemId(e.target.value)}>
+                      <option value="">— elige —</option>
+                      {items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Cantidad (negativa para retirar)
+                    <input type="number" required value={quantity} onChange={(e) => setQuantity(Math.trunc(Number(e.target.value) || 0))} />
+                  </label>
+                  <label>
+                    Motivo
+                    <input maxLength={300} value={itemNote} onChange={(e) => setItemNote(e.target.value)} />
+                  </label>
+                </div>
+                <div className="ws-actions">
+                  <button type="submit" className="small" disabled={quantity === 0 || !itemId}>
+                    Aplicar
+                  </button>
+                </div>
+              </form>
+            </WsCard>
+          </div>
+        </WsPane>
       )}
-    </>
+    </WsSplit>
   );
 }
 
@@ -554,8 +607,11 @@ function LogTab({ session, currency }: { session: Session; currency: string }) {
   }, [userId, which]);
 
   return (
-    <>
-      <div className="row-actions">
+    <WsPane
+      title={which === 'puntos' ? `Movimientos de ${currency}` : 'Movimientos de inventario'}
+      meta="los 100 últimos"
+      actions={
+        <>
         <select value={which} onChange={(e) => setWhich(e.target.value as 'puntos' | 'inventario')} aria-label="Qué registro">
           <option value="puntos">Movimientos de {currency}</option>
           <option value="inventario">Movimientos de inventario</option>
@@ -568,9 +624,12 @@ function LogTab({ session, currency }: { session: Session; currency: string }) {
             </option>
           ))}
         </select>
-      </div>
+        </>
+      }
+    >
       {error && <p className="error">{error}</p>}
-      <div className="card table-wrap">
+      <WsCard>
+      <div className="ws-table">
         {which === 'puntos' ? (
           <table>
             <thead>
@@ -636,7 +695,8 @@ function LogTab({ session, currency }: { session: Session; currency: string }) {
           </table>
         )}
       </div>
-    </>
+      </WsCard>
+    </WsPane>
   );
 }
 
@@ -648,31 +708,43 @@ export function EconomyAdmin({ session }: { session: Session }) {
   const { info, refresh } = useEconomy();
   const [tab, setTab] = useState<Tab>('ajustes');
   const currency = info?.settings.currency ?? 'puntos';
-  const tabs: [Tab, string][] = [
-    ['ajustes', 'Ajustes'],
-    ['articulos', 'Artículos'],
-    ['saldos', 'Saldos y entregas'],
-    ['registro', 'Registro'],
-  ];
-  return (
+  const help = (
     <>
-      <h2 className="page-title">Puntos y tienda</h2>
-      <p className="muted">
-        Los miembros ganan {currency} al publicar y los gastan en la tienda; lo comprado va a su inventario, donde pueden usarlo o darlo.
-        Todo queda registrado y se comprueba en el servidor.
+      <p>
+        Los miembros ganan {currency} al publicar y los gastan en la tienda; lo comprado va a su inventario, donde pueden usarlo o darlo. Todo
+        queda registrado y se comprueba en el servidor.
       </p>
-      {info && !info.settings.enabled && <p className="notice">Ahora están desactivados: actívalos en Ajustes cuando la tienda esté lista.</p>}
-      <nav className="explorer-tabs economy-tabs" aria-label="Secciones">
-        {tabs.map(([key, label]) => (
-          <button key={key} type="button" className={tab === key ? 'small' : 'secondary small'} aria-pressed={tab === key} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <p>
+        <strong>Ajustes</strong>: cuánto da cada tema y respuesta (en general o por foro), límites y rangos. <strong>Artículos</strong>: lo que
+        hay en la tienda. <strong>Saldos y entregas</strong>: sumar o quitar {currency} y entregar artículos a mano. <strong>Registro</strong>:
+        todos los movimientos.
+      </p>
+    </>
+  );
+  return (
+    <Workspace
+      title="Puntos y tienda"
+      help={help}
+      tabs={[
+        { key: 'ajustes', label: 'Ajustes' },
+        { key: 'articulos', label: 'Artículos' },
+        { key: 'saldos', label: 'Saldos y entregas' },
+        { key: 'registro', label: 'Registro' },
+      ]}
+      tab={tab}
+      onTab={setTab}
+      extra={
+        info && (
+          <span className={info.settings.enabled ? 'ws-chip' : 'ws-chip alert'} title={info.settings.enabled ? undefined : 'Actívalos en Ajustes cuando la tienda esté lista'}>
+            {info.settings.enabled ? 'Activos' : 'Desactivados'}
+          </span>
+        )
+      }
+    >
       {tab === 'ajustes' && <SettingsTab onSaved={refresh} />}
       {tab === 'articulos' && <ItemsTab currency={currency} />}
       {tab === 'saldos' && <BalancesTab session={session} currency={currency} onChanged={refresh} />}
       {tab === 'registro' && <LogTab session={session} currency={currency} />}
-    </>
+    </Workspace>
   );
 }

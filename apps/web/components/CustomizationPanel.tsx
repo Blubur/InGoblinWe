@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   api,
   type CompileProblem,
@@ -15,7 +15,8 @@ import {
   type CustomizationVersion,
 } from '../lib/api';
 import { formatDate } from '../lib/format';
-import { useAdminMenu } from './AdminShell';
+import { useAdminMenu, useAdminSearch } from './AdminShell';
+import { Menu, MenuItem } from './admin/Workspace';
 import { Icon } from './Icon';
 
 const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
@@ -159,71 +160,6 @@ type BuildResponse = { ok: true; site: SiteCustomization } | { ok: false; proble
 type SidePanel = 'help' | 'publications';
 
 /**
- * Menú desplegable: un botón y un panel que se cierra al elegir, al pulsar fuera o con Escape.
- * children recibe close() para cerrarlo desde cada opción.
- */
-function Menu({
-  label,
-  title,
-  className = 'secondary small',
-  align = 'right',
-  children,
-}: {
-  label: ReactNode;
-  title?: string;
-  className?: string;
-  align?: 'left' | 'right';
-  children: (close: () => void) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-  return (
-    <div className="ws-menu" ref={box}>
-      <button type="button" className={className} title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {label}
-      </button>
-      {open && (
-        <div className={`ws-menu-panel ${align}`} role="menu">
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Una opción de Menu. */
-function MenuItem({ onSelect, close, children, danger }: { onSelect: () => void; close: () => void; children: ReactNode; danger?: boolean }) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className={danger ? 'ws-plain ws-menu-item danger' : 'ws-plain ws-menu-item'}
-      onClick={() => {
-        close();
-        onSelect();
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-/**
  * Personalización como espacio de trabajo a pantalla completa:
  * - arriba, una sola barra: menú de Administración, el tema que se edita (con sus acciones),
  *   el estado de lo publicado, vista previa, publicar y ayuda;
@@ -234,6 +170,7 @@ function MenuItem({ onSelect, close, children, danger }: { onSelect: () => void;
  */
 export function CustomizationPanel() {
   const openAdminMenu = useAdminMenu();
+  const openSearch = useAdminSearch();
   const canPublish = Boolean(useAdminTools()?.includes('customization.publish'));
 
   const [listing, setListing] = useState<CustomizationListing | undefined>();
@@ -870,6 +807,11 @@ export function CustomizationPanel() {
             <span className="ws-muted" title="Publicar es otro permiso («Publicar la personalización»)">
               Sin permiso para publicar
             </span>
+          )}
+          {openSearch && (
+            <button type="button" className="ws-plain ws-icon-button" title="Buscar (Ctrl K)" aria-label="Buscar en Administración" onClick={openSearch}>
+              <Icon name="search" size={17} />
+            </button>
           )}
           <button
             type="button"

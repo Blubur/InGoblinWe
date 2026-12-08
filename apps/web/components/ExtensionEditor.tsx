@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type ExtensionPackage, type InstalledExtension } from '../lib/api';
+import { Icon } from './Icon';
+import { WsLoading, WsPane } from './admin/Workspace';
 
 const CodeFileEditor = dynamic(() => import('./customization/CodeFileEditor'), {
   ssr: false,
@@ -153,66 +155,75 @@ export function ExtensionEditor({
   }
 
   return (
-    <section className="card extension-editor" aria-label={`Editar la extensión ${extension.name}`}>
-      <header className="extension-editor-head">
-        <h3>
-          Editar «{extension.name}» <span className="muted">({extension.key})</span>
-        </h3>
-        <span className="row-actions">
-          <button type="button" className="small" disabled={!dirty || busy} onClick={() => void save()}>
-            {busy ? 'Guardando…' : dirty ? 'Guardar' : 'Guardado'}
-          </button>
+    <WsPane
+      flush
+      title={`Editando «${extension.name}»`}
+      meta={<code>{extension.key}</code>}
+      actions={
+        <>
           {dirty && (
             <button type="button" className="secondary small" onClick={() => saved && setFiles(saved)}>
               Descartar cambios
             </button>
           )}
+          <button type="button" className="small" disabled={!dirty || busy} onClick={() => void save()}>
+            {busy ? 'Guardando…' : dirty ? 'Guardar' : 'Guardado'}
+          </button>
           <button type="button" className="secondary small" onClick={close}>
             Cerrar
           </button>
-        </span>
-      </header>
-      {error && <p className="error">{error}</p>}
+        </>
+      }
+    >
+      {error && (
+        <div className="ws-problems" role="alert">
+          {error}
+          <button type="button" className="ws-plain ws-icon-button" aria-label="Cerrar" onClick={() => setError(undefined)}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
       {!saved ? (
-        !error && <p className="notice">Cargando…</p>
+        !error && <WsLoading />
       ) : (
-        <div className="extension-editor-body">
-          <nav className="extension-editor-files" aria-label="Archivos de la extensión">
-            <ul>
-              {files.map((file) => (
-                <li key={file.path}>
-                  <button
-                    type="button"
-                    className={`link-button${file.path === selected ? ' active' : ''}`}
-                    aria-current={file.path === selected ? 'true' : undefined}
-                    onClick={() => setSelected(file.path)}
-                  >
-                    {file.path}
-                    {changed(file.path) && <span title="Cambiado sin guardar"> •</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <p className="row-actions">
-              <button type="button" className="secondary small" onClick={addFile}>
-                Nuevo archivo
+        <div className="ws-ext-editor">
+          <nav className="ws-explorer" aria-label="Archivos de la extensión">
+            <div className="ws-explorer-head">
+              <strong>Archivos</strong>
+              <button type="button" className="ws-plain ws-icon-button" title="Nuevo archivo" aria-label="Nuevo archivo" onClick={addFile}>
+                <Icon name="plus" size={16} />
               </button>
-            </p>
-            {current && current.path !== 'manifest.json' && (
-              <p className="row-actions">
-                <button type="button" className="secondary small" onClick={renameFile}>
-                  Renombrar
-                </button>
-                <button type="button" className="secondary small" onClick={deleteFile}>
-                  Quitar
-                </button>
-              </p>
-            )}
-            <p className="muted small-text">
-              Al guardar se comprueba el paquete entero. Ctrl+S también guarda. La guía está en docs/extensiones.md.
-            </p>
+            </div>
+            <div className="ws-explorer-body">
+              <ul className="ws-list">
+                {files.map((file) => (
+                  <li key={file.path} className={file.path === selected ? 'ws-file active' : 'ws-file'}>
+                    <button
+                      type="button"
+                      className="ws-plain ws-file-name"
+                      aria-current={file.path === selected ? 'true' : undefined}
+                      onClick={() => setSelected(file.path)}
+                    >
+                      {file.path}
+                      {changed(file.path) && <span className="ws-dot" aria-label="sin guardar" />}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {current && current.path !== 'manifest.json' && (
+                <div className="ws-actions">
+                  <button type="button" className="secondary small" onClick={renameFile}>
+                    Renombrar
+                  </button>
+                  <button type="button" className="secondary small" onClick={deleteFile}>
+                    Quitar
+                  </button>
+                </div>
+              )}
+              <p className="ws-muted ws-folder-extra">Al guardar se comprueba el paquete entero. Ctrl+S también guarda. La guía está en docs/extensiones.md.</p>
+            </div>
           </nav>
-          <div className="extension-editor-code">
+          <div className="ws-code">
             {current ? (
               <CodeFileEditor
                 key={current.path}
@@ -222,11 +233,11 @@ export function ExtensionEditor({
                 onSave={() => void save()}
               />
             ) : (
-              <p className="notice">Elige un archivo.</p>
+              <p className="ws-muted">Elige un archivo.</p>
             )}
           </div>
         </div>
       )}
-    </section>
+    </WsPane>
   );
 }

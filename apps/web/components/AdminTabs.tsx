@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useAdminTools } from './CommunityShell';
+import { Workspace, WsEmpty, WsLoading, WsPage } from './admin/Workspace';
 
 /**
  * Secciones de Administración y la herramienta (permiso de comunidad) que abre cada una. La barra
@@ -35,7 +36,23 @@ export const ADMIN_SECTIONS: readonly AdminSectionDef[] = [
  */
 export function AdminSection({ tool, denied, children }: { tool: string | readonly string[]; denied: string; children: ReactNode }) {
   const tools = useAdminTools();
-  if (tools === undefined) return <p className="notice">Cargando…</p>;
+  // Cargando o sin permiso: el mismo marco que las secciones (con el menú), para poder ir a otra.
+  if (tools === undefined) {
+    return (
+      <Workspace title="Administración">
+        <WsLoading />
+      </Workspace>
+    );
+  }
   const wanted = typeof tool === 'string' ? [tool] : tool;
-  return wanted.some((t) => tools.includes(t)) ? <>{children}</> : <p className="error">{denied}</p>;
+  if (wanted.some((t) => tools.includes(t))) return <>{children}</>;
+  return (
+    <Workspace title="Administración">
+      <WsPage>
+        <WsEmpty title="Sin permiso">
+          <p>{denied}</p>
+        </WsEmpty>
+      </WsPage>
+    </Workspace>
+  );
 }

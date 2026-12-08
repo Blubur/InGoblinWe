@@ -17,7 +17,9 @@ import {
   type LibraryVersionSummary,
 } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { Icon } from '../Icon';
 import { VersionCompare } from './VersionCompare';
+import { Workspace, WsCard, WsEmpty, WsLoading, WsPane, useWs, type WsTab } from '../admin/Workspace';
 
 /**
  * Biblioteca comunitaria (Administración › Biblioteca). Explorar lo que comparten otras
@@ -148,9 +150,12 @@ function ExploreTab({ onOpen }: { onOpen: (id: string) => void }) {
   const pages = catalog ? Math.max(1, Math.ceil(catalog.total / catalog.pageSize)) : 1;
 
   return (
-    <>
+    <WsPane
+      title="Explorar"
+      meta={catalog ? `${catalog.total} ${catalog.total === 1 ? 'recurso' : 'recursos'}` : undefined}
+      actions={
       <form
-        className="card library-filters"
+        className="library-filters ws-filters"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           setPage(1);
@@ -199,10 +204,14 @@ function ExploreTab({ onOpen }: { onOpen: (id: string) => void }) {
           Buscar
         </button>
       </form>
+      }
+    >
       {error && <p className="error">{error}</p>}
-      {!catalog && !error && <p className="notice">Cargando…</p>}
+      {!catalog && !error && <p className="ws-muted">Cargando…</p>}
       {catalog && catalog.resources.length === 0 && (
-        <p className="muted">{query || kind || featured ? 'No hay nada con esos filtros.' : 'La biblioteca está vacía. ¡Sé la primera en compartir algo!'}</p>
+        <WsEmpty title={query || kind || featured ? 'No hay nada con esos filtros' : 'La biblioteca está vacía'}>
+          {!(query || kind || featured) && <p>¡Sé la primera en compartir algo desde «Publicar»!</p>}
+        </WsEmpty>
       )}
       {catalog && catalog.resources.length > 0 && (
         <div className="library-grid">
@@ -224,7 +233,7 @@ function ExploreTab({ onOpen }: { onOpen: (id: string) => void }) {
           </button>
         </nav>
       )}
-    </>
+    </WsPane>
   );
 }
 
@@ -335,7 +344,8 @@ function UpdatePanel({ resourceId, onDone }: { resourceId: string; onDone: (outc
 function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => void; onEdit: (detail: LibraryDetail) => void }) {
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const { notify } = useWs();
+  const setMessage = (text: string) => text && notify(text);
   const [outcome, setOutcome] = useState<LibraryInstallOutcome | null>(null);
   const [themeName, setThemeName] = useState('');
   const [environments, setEnvironments] = useState<CustomizationEnvironment[]>([]);
@@ -411,14 +421,17 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
     else setError(result.message);
   }
 
+  const back = (
+    <button type="button" className="secondary small ws-with-icon" onClick={onBack}>
+      <Icon name="arrow-left" size={14} /> Volver
+    </button>
+  );
+
   if (!detail) {
     return (
-      <>
-        <button type="button" className="secondary small" onClick={onBack}>
-          ← Volver
-        </button>
-        {error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>}
-      </>
+      <WsPane title="Cargando…" actions={back}>
+        {error ? <p className="error">{error}</p> : <p className="ws-muted">Cargando…</p>}
+      </WsPane>
     );
   }
 
@@ -426,17 +439,19 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
   const hasUpdate = install !== null && resource.status === 'activo' && resource.latestVersion > install.versionNumber;
 
   return (
-    <div className="library-detail">
-      <button type="button" className="secondary small" onClick={onBack}>
-        ← Volver
-      </button>
-      <header className="library-detail-head">
-        <p className="library-kind">
+    <WsPane
+      title={resource.name}
+      meta={
+        <>
           {LIBRARY_KIND_LABELS[resource.kind]}
           {resource.featured && <span className="badge new">Destacado</span>}
           {resource.mine && <span className="badge neutral">{STATUS_LABELS[resource.status]}</span>}
-        </p>
-        <h2>{resource.name}</h2>
+        </>
+      }
+      actions={back}
+    >
+    <div className="library-detail ws-page">
+      <header className="library-detail-head">
         {resource.summary && <p>{resource.summary}</p>}
         <p className="muted small-text">
           De {resource.authorName ?? 'una cuenta borrada'}
@@ -447,10 +462,9 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
       </header>
 
       {error && <p className="error">{error}</p>}
-      {message && <p className="success">{message}</p>}
       {outcome && <InstallResult outcome={outcome} />}
 
-      <section className="card library-actions">
+      <section className="ws-card library-actions">
         {install ? (
           <>
             <p>
@@ -529,7 +543,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
       </section>
 
       {resource.mine && (
-        <section className="card library-author">
+        <section className="ws-card library-author">
           <h3>Tu recurso</h3>
           <div className="row-actions">
             <button type="button" className="secondary small" onClick={() => onEdit(detail)}>
@@ -560,7 +574,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
         </section>
       )}
 
-      {resource.description && <section className="card library-pre">{resource.description}</section>}
+      {resource.description && <section className="ws-card library-pre">{resource.description}</section>}
 
       {resource.tags.length > 0 && (
         <p className="library-tags">
@@ -572,7 +586,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
         </p>
       )}
 
-      <section className="card">
+      <section className="ws-card">
         <h3>Qué trae</h3>
         <ul className="library-paths">
           {detail.paths.map((path) => (
@@ -583,7 +597,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
         </ul>
       </section>
 
-      <section className="card">
+      <section className="ws-card">
         <h3>Versiones</h3>
         <ul className="library-versions">
           {detail.versions.map((version, index) => (
@@ -616,7 +630,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
       {!resource.mine && (
         <section>
           {reporting ? (
-            <form className="card form" onSubmit={(event) => void report(event)}>
+            <form className="ws-card form" onSubmit={(event) => void report(event)}>
               <label>
                 ¿Qué pasa con este recurso?
                 <textarea value={reason} minLength={3} maxLength={1000} required onChange={(event) => setReason(event.target.value)} />
@@ -638,6 +652,7 @@ function ResourceDetailView({ id, onBack, onEdit }: { id: string; onBack: () => 
         </section>
       )}
     </div>
+    </WsPane>
   );
 }
 
@@ -654,14 +669,23 @@ function InstalledTab({ onOpen }: { onOpen: (id: string) => void }) {
     });
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!installs) return <p className="notice">Cargando…</p>;
-  if (installs.length === 0) return <p className="muted">Todavía no habéis instalado nada de la biblioteca.</p>;
+  if (!installs) return <WsLoading error={error || undefined} />;
   const updates = installs.filter((install) => install.hasUpdate).length;
+  if (installs.length === 0)
+    return (
+      <WsPane title="Instalados">
+        <WsEmpty title="Todavía no habéis instalado nada de la biblioteca">
+          <p>Busca temas, plantillas y extensiones en «Explorar».</p>
+        </WsEmpty>
+      </WsPane>
+    );
   return (
-    <>
-      {updates > 0 && <p className="notice">{updates === 1 ? 'Hay 1 recurso con versión nueva.' : `Hay ${updates} recursos con versión nueva.`}</p>}
-      <div className="card table-wrap">
+    <WsPane
+      title="Instalados"
+      meta={updates > 0 ? (updates === 1 ? '1 recurso con versión nueva' : `${updates} recursos con versión nueva`) : `${installs.length} recursos`}
+    >
+      <WsCard>
+      <div className="ws-table">
         <table>
           <thead>
             <tr>
@@ -693,7 +717,8 @@ function InstalledTab({ onOpen }: { onOpen: (id: string) => void }) {
           </tbody>
         </table>
       </div>
-    </>
+      </WsCard>
+    </WsPane>
   );
 }
 
@@ -710,11 +735,19 @@ function MineTab({ onOpen }: { onOpen: (id: string) => void }) {
     });
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!resources) return <p className="notice">Cargando…</p>;
-  if (resources.length === 0) return <p className="muted">No has compartido nada todavía. Hazlo desde «Publicar».</p>;
+  if (!resources) return <WsLoading error={error || undefined} />;
+  if (resources.length === 0)
+    return (
+      <WsPane title="Mis recursos">
+        <WsEmpty title="No has compartido nada todavía">
+          <p>Hazlo desde «Publicar».</p>
+        </WsEmpty>
+      </WsPane>
+    );
   return (
-    <div className="card table-wrap">
+    <WsPane title="Mis recursos" meta={`${resources.length} ${resources.length === 1 ? 'recurso' : 'recursos'}`}>
+    <WsCard>
+    <div className="ws-table">
       <table>
         <thead>
           <tr>
@@ -748,6 +781,8 @@ function MineTab({ onOpen }: { onOpen: (id: string) => void }) {
         </tbody>
       </table>
     </div>
+    </WsCard>
+    </WsPane>
   );
 }
 
@@ -883,7 +918,8 @@ function SourcePicker({
   );
 }
 
-function PublishForm({ access, editing, onDone }: { access: Access; editing: LibraryDetail | null; onDone: (id: string) => void }) {
+function PublishForm({ access, editing, onDone, onBack }: { access: Access; editing: LibraryDetail | null; onDone: (id: string) => void; onBack?: () => void }) {
+  const { notify } = useWs();
   const resource = editing?.resource ?? null;
   const [kind, setKind] = useState<LibraryKind>(resource?.kind ?? (access.customization ? 'tema' : 'extension'));
   const [meta, setMeta] = useState<Meta>({
@@ -898,7 +934,7 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
   const [label, setLabel] = useState('');
   const [changelog, setChangelog] = useState('');
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const setMessage = (text: string) => notify(text);
   const [busy, setBusy] = useState(false);
 
   function sourceBody() {
@@ -924,7 +960,7 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
     });
     setBusy(false);
     if (result.ok) {
-      window.alert(`Publicado. ${reviewNote(result.data.version.reviewStatus)}`);
+      notify(`Publicado. ${reviewNote(result.data.version.reviewStatus)}`);
       onDone(result.data.resource.id);
     } else setError(result.message);
   }
@@ -1010,11 +1046,19 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
 
   if (resource) {
     return (
-      <>
-        <h2>{resource.name}</h2>
+      <WsPane
+        title={`Editar «${resource.name}»`}
+        actions={
+          onBack && (
+            <button type="button" className="secondary small ws-with-icon" onClick={onBack}>
+              <Icon name="arrow-left" size={14} /> Volver
+            </button>
+          )
+        }
+      >
+      <div className="ws-page">
         {error && <p className="error">{error}</p>}
-        {message && <p className="success">{message}</p>}
-        <form className="card form" onSubmit={(event) => void saveMeta(event)}>
+        <form className="ws-card form" onSubmit={(event) => void saveMeta(event)}>
           <h3>Datos</h3>
           {metaFields}
           <div className="row-actions">
@@ -1023,7 +1067,7 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
             </button>
           </div>
         </form>
-        <form className="card form" onSubmit={(event) => void newVersion(event)}>
+        <form className="ws-card form" onSubmit={(event) => void newVersion(event)}>
           <h3>Versión nueva</h3>
           {versionFields}
           <div className="row-actions">
@@ -1032,13 +1076,23 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
             </button>
           </div>
         </form>
-      </>
+      </div>
+      </WsPane>
     );
   }
 
   return (
-    <form className="card form" onSubmit={(event) => void publish(event)}>
-      <p className="muted">
+    <WsPane
+      title="Publicar en la biblioteca"
+      actions={
+        <button type="submit" form="library-publish" className="small" disabled={busy}>
+          {busy ? 'Publicando…' : 'Publicar'}
+        </button>
+      }
+    >
+    <div className="ws-page">
+    <form id="library-publish" className="ws-card form" onSubmit={(event) => void publish(event)}>
+      <p className="ws-card-hint">
         Todo lo de la biblioteca es gratis para cualquier comunidad de Goblins. Los archivos salen de esta comunidad tal como están ahora. Las extensiones
         y lo que lleve JavaScript esperan la revisión de la plataforma; lo demás sale al momento.
       </p>
@@ -1066,6 +1120,8 @@ function PublishForm({ access, editing, onDone }: { access: Access; editing: Lib
         </button>
       </div>
     </form>
+    </div>
+    </WsPane>
   );
 }
 
@@ -1087,11 +1143,11 @@ export function LibraryAdmin() {
     });
   }, [tab]);
 
-  const tabs: [Tab, string][] = [
-    ['explorar', 'Explorar'],
-    ['instalados', updates > 0 ? `Instalados (${updates} nuevas)` : 'Instalados'],
-    ['mios', 'Mis recursos'],
-    ['publicar', 'Publicar'],
+  const tabs: WsTab<Tab>[] = [
+    { key: 'explorar', label: 'Explorar' },
+    { key: 'instalados', label: 'Instalados', badge: updates },
+    { key: 'mios', label: 'Mis recursos' },
+    { key: 'publicar', label: 'Publicar' },
   ];
 
   function go(next: Tab) {
@@ -1100,23 +1156,24 @@ export function LibraryAdmin() {
     setEditing(null);
   }
 
-  return (
+  const help = (
     <>
-      <h1 className="page-title">Biblioteca</h1>
-      <nav className="explorer-tabs" aria-label="Secciones">
-        {tabs.map(([key, label]) => (
-          <button key={key} type="button" className={tab === key && !openId && !editing ? 'small' : 'secondary small'} aria-pressed={tab === key} onClick={() => go(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
+      <p>
+        Lo que comparten otras comunidades de Goblins: temas, plantillas sueltas, paquetes de iconos y extensiones. Al instalar algo se hace una
+        copia; si sale una versión nueva, te avisamos en «Instalados».
+      </p>
+      <p>Los temas se instalan como un tema nuevo de Personalización, para probarlos antes de publicarlos. Las extensiones se instalan desactivadas.</p>
+      <p>
+        En «Publicar» compartes lo tuyo. Las extensiones y lo que lleve JavaScript esperan la revisión de la plataforma; lo demás sale al
+        momento.
+      </p>
+    </>
+  );
+
+  return (
+    <Workspace title="Biblioteca" help={help} tabs={tabs} tab={tab} onTab={go}>
       {editing && access ? (
-        <>
-          <button type="button" className="secondary small" onClick={() => setEditing(null)}>
-            ← Volver
-          </button>
-          <PublishForm access={access} editing={editing} onDone={(id) => setOpenId(id)} />
-        </>
+        <PublishForm access={access} editing={editing} onDone={(id) => setOpenId(id)} onBack={() => setEditing(null)} />
       ) : openId ? (
         <ResourceDetailView id={openId} onBack={() => setOpenId(null)} onEdit={(detail) => setEditing(detail)} />
       ) : (
@@ -1135,10 +1192,10 @@ export function LibraryAdmin() {
                 }}
               />
             ) : (
-              <p className="notice">Cargando…</p>
+              <WsLoading />
             ))}
         </>
       )}
-    </>
+    </Workspace>
   );
 }

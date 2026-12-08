@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format';
 import { userHref, useShortLinks } from '../lib/shortLinks';
 import { refreshModerationSummary, useAdminTools, useShellCommunityName, type Session } from './CommunityShell';
 import { ACTION_LABELS } from './moderation/ModerationPage';
+import { Workspace, WsEmpty, WsLoading, WsPage } from './admin/Workspace';
 
 /** «hace 12 min», «hace 3 h», «ayer» o la fecha. */
 function timeAgo(iso: string): string {
@@ -219,9 +220,21 @@ export function AdminDashboard({ session }: { session: Session }) {
     return () => window.removeEventListener('goblins:moderacion', reload);
   }, []);
 
-  if (tools === undefined || !summary) return <p className="notice">Cargando…</p>;
+  if (tools === undefined || !summary) {
+    return (
+      <Workspace title="Escritorio">
+        <WsLoading />
+      </Workspace>
+    );
+  }
   if (tools.length === 0 && !summary.canModerate) {
-    return <p className="notice">No tienes ninguna herramienta de administración en esta comunidad.</p>;
+    return (
+      <Workspace title="Escritorio">
+        <WsPage>
+          <WsEmpty title="No tienes ninguna herramienta de administración en esta comunidad" />
+        </WsPage>
+      </Workspace>
+    );
   }
 
   const topics = forums.reduce((total, forum) => total + forum.topicCount, 0);
@@ -254,17 +267,16 @@ export function AdminDashboard({ session }: { session: Session }) {
   };
 
   return (
+    <Workspace
+      title="Escritorio"
+      extra={
+        <span className="ws-chip" title="Cuándo se cargaron estas cifras">
+          {communityName} · hoy, {loadedAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+        </span>
+      }
+    >
+    <WsPage>
     <div className="admin-dashboard">
-      <h1 className="admin-title">Escritorio</h1>
-      <dl className="admin-props">
-        <dt>Comunidad</dt>
-        <dd>
-          {communityName}
-          {members !== undefined && ` · ${members} ${members === 1 ? 'miembro' : 'miembros'}`}
-        </dd>
-        <dt>Actualizado</dt>
-        <dd>Hoy, {loadedAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</dd>
-      </dl>
 
       <div className="admin-stats">
         {stats.map((stat) => (
@@ -389,5 +401,7 @@ export function AdminDashboard({ session }: { session: Session }) {
         </div>
       )}
     </div>
+    </WsPage>
+    </Workspace>
   );
 }

@@ -5946,3 +5946,536 @@ h2#admin-guides-title {
 .ws button.ws-status.live:hover:not(:disabled) {
   background: #e2f3e8;
 }
+
+/* ==========================================================================
+   Administración: todas las secciones como Personalización (components/admin/
+   Workspace.tsx). Barra superior, pestañas, lista a la izquierda, detalle a la
+   derecha, bloques (.ws-card), ayuda lateral y avisos flotantes.
+   ========================================================================== */
+
+/* El cajón: buscador arriba, la cuenta abajo. */
+.admin-shell.admin-focus .admin-side {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.admin-shell.admin-focus .admin-side .admin-side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.admin-shell button.admin-drawer-close,
+.admin-shell button.admin-nav-button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.admin-shell button.admin-drawer-close {
+  display: inline-flex;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+}
+
+.admin-shell button.admin-drawer-close:hover:not(:disabled) {
+  background: var(--sage);
+  color: var(--moss-d);
+  filter: none;
+}
+
+.admin-side .admin-search {
+  flex: none;
+  min-width: 0;
+  margin: 0 4px 6px;
+}
+
+.admin-side .admin-search-results {
+  position: static;
+  margin-top: 6px;
+}
+
+.admin-side-user {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--admin-line);
+}
+
+.admin-side-me {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 12px 8px;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell button.admin-nav-button {
+  padding: 7px 12px;
+  border-radius: 10px;
+  color: #5c5362;
+  font-weight: 600;
+  text-align: left;
+}
+
+.admin-shell button.admin-nav-button:hover:not(:disabled) {
+  background: #f6e9ef;
+  color: var(--ink);
+  filter: none;
+}
+
+/* Cuerpo: lo que queda bajo la barra y las pestañas. La ayuda se abre encima, a la derecha. */
+.ws-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-stage > .ws-pane {
+  flex: 1;
+}
+
+.ws-stage > .ws-body {
+  grid-template-columns: 290px minmax(0, 1fr);
+}
+
+.ws-pane {
+  position: relative;
+}
+
+.ws-pane-title {
+  font-size: 1rem;
+}
+
+/* Pestañas de sección (Moderación, Puntos y tienda, Biblioteca…). */
+.ws-section-tabs {
+  padding-left: 14px;
+}
+
+.ws-tab-count {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #f7c9d8;
+  color: #8a2b50;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+/* Lista de la izquierda. */
+.ws-explorer-head strong {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ws-list-count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+}
+
+.ws-list-actions {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.ws-list-group + .ws-list-group {
+  margin-top: 6px;
+}
+
+.ws-list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws button.ws-item-main {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.ws-item-lead {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.ws-item-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-item-label,
+.ws-item-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-item-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ws-item-meta {
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+  font-weight: 400;
+}
+
+.ws-item.active .ws-item-label {
+  color: var(--moss-d);
+  font-weight: 800;
+}
+
+.ws-item-trail {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+}
+
+/* Una columna: ancho cómodo de lectura. */
+.ws-page {
+  display: grid;
+  gap: 16px;
+  max-width: 1100px;
+}
+
+.ws-page.wide {
+  max-width: none;
+}
+
+.ws-pane .ws-scroll > .ws-card + .ws-card,
+.ws-pane .ws-scroll > * + .ws-card {
+  margin-top: 16px;
+}
+
+/* Bloques. */
+.ws-card {
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--sage-soft);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.ws-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.ws-card-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.ws-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-card-hint {
+  margin: -4px 0 12px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.ws-card > :last-child {
+  margin-bottom: 0;
+}
+
+.ws-card.danger-zone {
+  border-color: #f3c2b0;
+  background: #fffaf7;
+}
+
+.ws .ws-card .form,
+.ws .ws-card form.form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Las tarjetas de antes dentro de un bloque: sin doble marco. */
+.ws .ws-card .card {
+  margin: 0;
+  border-color: var(--sage-soft);
+}
+
+.ws-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.ws-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 14px;
+}
+
+.ws-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+/* Tablas dentro de un bloque: a todo lo ancho, con scroll propio a lo ancho. */
+.ws-table {
+  overflow-x: auto;
+  margin: 0 -16px;
+}
+
+.ws-table table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.ws-table th:first-child,
+.ws-table td:first-child {
+  padding-left: 16px;
+}
+
+.ws-table th:last-child,
+.ws-table td:last-child {
+  padding-right: 16px;
+}
+
+.ws-table td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Filas sencillas (miembros de un grupo, artículos…). */
+.ws-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--sage-soft);
+}
+
+.ws-rows > li:last-child {
+  border-bottom: 0;
+}
+
+.ws-rows .ws-row-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* Sin nada elegido. */
+.ws-empty-state {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 560px;
+  padding: 28px 8px;
+  color: var(--ink-soft);
+}
+
+.ws-empty-state h3 {
+  margin: 0;
+  color: var(--ink);
+}
+
+.ws-empty-state p {
+  margin: 0;
+}
+
+.ws-help p {
+  margin: 0 0 10px;
+}
+
+/* Pastilla de dato en la barra superior (p. ej. reportes abiertos, saldo…). */
+.ws-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1eef3;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ws-chip.alert {
+  background: #fdeef3;
+  color: #8a2b50;
+}
+
+@media (max-width: 900px) {
+  .ws-stage > .ws-body {
+    display: flex;
+  }
+
+  .ws-section-tabs {
+    padding-left: 8px;
+  }
+
+  .ws-table {
+    margin: 0 -12px;
+  }
+
+  .ws-card {
+    padding: 12px;
+  }
+}
+
+/* Capa de los avisos flotantes de Administración: no ocupa sitio (solo da los estilos de .ws). */
+.ws.ws-toast-layer {
+  display: contents;
+}
+
+/* Extensiones: editor de archivos dentro del detalle (lista de archivos + código a todo el alto). */
+.ws-ext-editor {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 230px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.ws-ext-editor .ws-file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.ws-ext-editor .ws-problems,
+.ws-pane > .ws-problems {
+  padding-right: 44px;
+}
+
+.ws-ext-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .ws-ext-editor {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ws-ext-editor .ws-explorer-body {
+    display: block;
+    max-height: 30vh;
+  }
+
+  .ws-ext-editor .ws-code {
+    flex: none;
+    height: 70dvh;
+  }
+}
+
+.ws-status-dot.live-dot {
+  display: inline-block;
+  background: #3f9a62;
+}
+
+.ws .ws-list-select {
+  width: auto;
+  padding: 2px 6px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+
+/* Filtros dentro de la barra del detalle (Biblioteca › Explorar). */
+.ws-toolbar-actions:has(.ws-filters) {
+  flex: 1 1 520px;
+  justify-content: flex-end;
+}
+
+.ws .ws-filters {
+  flex: 1;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ws .ws-filters select,
+.ws .ws-filters input[type='search'] {
+  width: auto;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  font-size: 0.85rem;
+}
+
+/* Formularios del espacio de trabajo: más compactos, como en Personalización. */
+.ws-pane .form {
+  gap: 12px;
+}
+
+.ws-pane .form label {
+  gap: 4px;
+  font-size: 0.84rem;
+}
+
+.ws-pane input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.ws-pane select,
+.ws-pane textarea {
+  padding: 7px 11px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+
+.ws-pane input[type='color'] {
+  width: 64px;
+  height: 36px;
+  padding: 2px;
+}
+
+.ws .ws-actions select,
+.ws .ws-actions input:not([type='checkbox']) {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.ws-pane fieldset.auto-group {
+  margin: 0;
+}

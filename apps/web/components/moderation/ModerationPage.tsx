@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format';
 import { refreshModerationSummary, type Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
 import { userHref, useShortLinks } from '../../lib/shortLinks';
+import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPage, WsPane, WsSplit, useWs, type WsTab } from '../admin/Workspace';
 
 type Tab = 'reportes' | 'sanciones' | 'historial' | 'ajustes';
 
@@ -87,46 +88,33 @@ function ReportTarget({ report }: { report: Report }) {
 
 // ---------- Reportes ----------
 
-function ReportCard({ report, reasonLabel, onClosed }: { report: Report; reasonLabel: string; onClosed: () => void }) {
+function targetLabel(report: Report): string {
+  const who = report.reportedUserName ?? 'alguien';
+  if (report.targetKind === 'perfil') return `Perfil de ${who}`;
+  if (report.targetKind === 'privado') return `Privado de ${who}`;
+  return report.topicTitle ? `${who} en «${report.topicTitle}»` : `Mensaje de ${who}`;
+}
+
+function ReportPane({ report, reasonLabel, onClosed }: { report: Report; reasonLabel: string; onClosed: (status: 'resuelto' | 'descartado') => void }) {
+  const { fail } = useWs();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
 
   async function close(status: 'resuelto' | 'descartado') {
     setBusy(true);
-    setError(undefined);
     const result = await api(`/moderation/reports/${report.id}/close`, { method: 'POST', body: { status, note } });
     setBusy(false);
-    if (!result.ok) return setError(result.message);
-    onClosed();
+    if (!result.ok) return fail(result.message);
+    onClosed(status);
   }
 
   return (
-    <article className="card moderation-report">
-      <header>
-        <span>
-          <strong>{reasonLabel}</strong> · de {report.reporterName ?? 'alguien'} · {formatDate(report.createdAt)}
-        </span>
-        {report.status !== 'abierto' && (
-          <span className="badge neutral">
-            {report.status} {report.resolvedByName ? `por ${report.resolvedByName}` : ''}
-          </span>
-        )}
-      </header>
-      <ReportTarget report={report} />
-      {report.excerpt && <blockquote>{report.excerpt}</blockquote>}
-      {report.comment && (
-        <p>
-          <em>«{report.comment}»</em>
-        </p>
-      )}
-      {report.status === 'abierto' ? (
-        <footer>
-          <input aria-label="Nota (opcional)" placeholder="Nota (opcional): qué se hizo" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-          <span className="row-actions">
-            <button type="button" className="small" disabled={busy} onClick={() => void close('resuelto')}>
-              Resuelto
-            </button>
+    <WsPane
+      title={reasonLabel}
+      meta={`de ${report.reporterName ?? 'alguien'} · ${formatDate(report.createdAt)}`}
+      actions={
+        report.status === 'abierto' ? (
+          <>
             <button
               type="button"
               className="secondary small"
@@ -136,21 +124,54 @@ function ReportCard({ report, reasonLabel, onClosed }: { report: Report; reasonL
             >
               Descartar
             </button>
+            <button type="button" className="small" disabled={busy} onClick={() => void close('resuelto')}>
+              Resuelto
+            </button>
+          </>
+        ) : (
+          <span className="badge neutral">
+            {report.status} {report.resolvedByName ? `por ${report.resolvedByName}` : ''}
           </span>
-        </footer>
-      ) : (
-        report.resolutionNote && <p className="muted small-text">Nota: {report.resolutionNote}</p>
-      )}
-      {error && <p className="error small-text">{error}</p>}
-    </article>
+        )
+      }
+    >
+      <div className="ws-page">
+        <WsCard title="Qué se reporta" className="moderation-report">
+          <ReportTarget report={report} />
+          {report.excerpt && <blockquote>{report.excerpt}</blockquote>}
+        </WsCard>
+        {report.comment && (
+          <WsCard title="Comentario de quien reporta">
+            <p>
+              <em>«{report.comment}»</em>
+            </p>
+          </WsCard>
+        )}
+        {report.status === 'abierto' ? (
+          <WsCard title="Nota (opcional)" hint="Qué se hizo. Queda en el historial con el reporte.">
+            <input aria-label="Nota (opcional)" placeholder="Por ejemplo: mensaje editado y aviso al autor" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          </WsCard>
+        ) : (
+          report.resolutionNote && (
+            <WsCard title="Nota">
+              <p>{report.resolutionNote}</p>
+            </WsCard>
+          )
+        )}
+      </div>
+    </WsPane>
   );
 }
 
+const STATUS_LABELS = { abierto: 'Abiertos', resuelto: 'Resueltos', descartado: 'Descartados' } as const;
+
 function ReportsTab({ onChanged }: { onChanged: () => void }) {
+  const { notify } = useWs();
   const [status, setStatus] = useState<'abierto' | 'resuelto' | 'descartado'>('abierto');
   const [reports, setReports] = useState<Report[] | undefined>();
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | undefined>();
+  const [selected, setSelected] = useState<string | undefined>();
 
   const load = useCallback(async () => {
     const [list, settings] = await Promise.all([
@@ -166,29 +187,61 @@ function ReportsTab({ onChanged }: { onChanged: () => void }) {
     void load();
   }, [load]);
 
+  if (!reports) return <WsLoading error={error} />;
+  const current = reports.find((report) => report.id === selected) ?? reports[0];
+  const label = (report: Report) => labels[report.reason] ?? report.reason;
+
   return (
-    <>
-      <div className="row-actions">
-        {(['abierto', 'resuelto', 'descartado'] as const).map((value) => (
-          <button key={value} type="button" className={status === value ? 'small' : 'secondary small'} aria-pressed={status === value} onClick={() => setStatus(value)}>
-            {value === 'abierto' ? 'Abiertos' : value === 'resuelto' ? 'Resueltos' : 'Descartados'}
-          </button>
-        ))}
-      </div>
-      {error && <p className="error">{error}</p>}
-      {reports?.length === 0 && <p className="notice">{status === 'abierto' ? 'No hay reportes pendientes.' : 'No hay reportes aquí.'}</p>}
-      {reports?.map((report) => (
-        <ReportCard
-          key={report.id}
-          report={report}
-          reasonLabel={labels[report.reason] ?? report.reason}
-          onClosed={() => {
+    <WsSplit
+      list={
+        <WsList
+          title="Reportes"
+          count={reports.length}
+          narrowLabel={`Reportes ${STATUS_LABELS[status].toLowerCase()}`}
+          actions={
+            <select className="ws-list-select" value={status} aria-label="Qué reportes" onChange={(e) => (setSelected(undefined), setStatus(e.target.value as typeof status))}>
+              {(['abierto', 'resuelto', 'descartado'] as const).map((value) => (
+                <option key={value} value={value}>
+                  {STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          }
+        >
+          <WsListGroup empty={status === 'abierto' ? 'No hay reportes pendientes.' : 'No hay reportes aquí.'}>
+            {reports.map((report) => (
+              <WsItem
+                key={report.id}
+                active={current?.id === report.id}
+                onSelect={() => setSelected(report.id)}
+                label={label(report)}
+                meta={`${targetLabel(report)} · ${formatDate(report.createdAt)}`}
+              />
+            ))}
+          </WsListGroup>
+        </WsList>
+      }
+    >
+      {current ? (
+        <ReportPane
+          key={current.id}
+          report={current}
+          reasonLabel={label(current)}
+          onClosed={(closed) => {
+            notify(closed === 'resuelto' ? 'Reporte resuelto' : 'Reporte descartado');
+            setSelected(undefined);
             void load();
             onChanged();
           }}
         />
-      ))}
-    </>
+      ) : (
+        <WsPane>
+          <WsEmpty title={status === 'abierto' ? 'Todo al día' : 'Nada por aquí'}>
+            <p>{status === 'abierto' ? 'No hay reportes pendientes.' : `No hay reportes ${STATUS_LABELS[status].toLowerCase()}.`}</p>
+          </WsEmpty>
+        </WsPane>
+      )}
+    </WsSplit>
   );
 }
 
@@ -202,14 +255,13 @@ function SanctionsTab({ session }: { session: Session }) {
   const [kind, setKind] = useState<SanctionKind>('silencio');
   const [hours, setHours] = useState<number | null>(24);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [message, setMessage] = useState<string | undefined>();
+  const { notify, fail } = useWs();
 
   const load = useCallback(async () => {
     const result = await api<{ sanctions: Sanction[] }>(`/moderation/sanctions?vigentes=${activeOnly ? '1' : '0'}&limit=100`);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     setSanctions(result.data.sanctions);
-  }, [activeOnly]);
+  }, [activeOnly, fail]);
 
   useEffect(() => {
     void load();
@@ -217,12 +269,10 @@ function SanctionsTab({ session }: { session: Session }) {
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(undefined);
-    setMessage(undefined);
     const result = await api<{ sanction: Sanction }>('/moderation/sanctions', { method: 'POST', body: { userId, kind, hours, reason } });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     const name = result.data.sanction.userName ?? 'Esa persona';
-    setMessage(
+    notify(
       kind === 'advertencia'
         ? `${name} ha recibido la advertencia (le llega un aviso).`
         : `${name} queda ${kind === 'silencio' ? 'silenciada' : 'expulsada'} ${until(result.data.sanction.expiresAt)}.`,
@@ -234,7 +284,8 @@ function SanctionsTab({ session }: { session: Session }) {
   async function revoke(sanction: Sanction) {
     if (!window.confirm(`¿Levantar la sanción de ${sanction.userName ?? 'esta persona'}?`)) return;
     const result = await api(`/moderation/sanctions/${sanction.id}`, { method: 'DELETE' });
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
+    notify('Sanción levantada');
     void load();
   }
 
@@ -242,15 +293,21 @@ function SanctionsTab({ session }: { session: Session }) {
     sanction.kind !== 'advertencia' && !sanction.revokedAt && (!sanction.expiresAt || new Date(sanction.expiresAt) > new Date());
 
   return (
-    <>
-      <form className="card form" onSubmit={create}>
-        <h3>Sancionar o advertir a un miembro</h3>
-        <p className="muted small-text">
-          Advertir: no limita nada, pero queda en el historial. Silenciar: puede leer, pero no publicar, escribir mensajes ni comprar.
-          Expulsar: no puede entrar en la comunidad. La persona recibe un aviso con el motivo. A los administradores no se les puede
-          sancionar.
-        </p>
-        <div className="dice-limits">
+    <WsPane
+      title="Sanciones"
+      actions={
+        <label className="inline-check">
+          <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Solo las vigentes
+        </label>
+      }
+    >
+      <div className="ws-page wide">
+      <WsCard
+        title="Sancionar o advertir a un miembro"
+        hint="Advertir: no limita nada, pero queda en el historial. Silenciar: puede leer, pero no publicar, escribir mensajes ni comprar. Expulsar: no puede entrar en la comunidad. La persona recibe un aviso con el motivo. A los administradores no se les puede sancionar."
+      >
+      <form className="form" onSubmit={create}>
+        <div className="ws-fields">
           <label>
             Miembro
             <select required value={userId} onChange={(e) => setUserId(e.target.value)}>
@@ -289,20 +346,18 @@ function SanctionsTab({ session }: { session: Session }) {
           Motivo (lo verá la persona sancionada)
           <input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
-        <p>
+        <div className="ws-actions">
           <button type="submit" disabled={!userId}>
             Aplicar
           </button>
-        </p>
+        </div>
       </form>
-      {message && <p className="success">{message}</p>}
-      {error && <p className="error">{error}</p>}
-      <label className="inline-check">
-        <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> Solo las vigentes (sin advertencias)
-      </label>
-      {sanctions?.length === 0 && <p className="notice">No hay sanciones{activeOnly ? ' vigentes' : ''}.</p>}
+      </WsCard>
+      <WsCard title={activeOnly ? 'Vigentes' : 'Todas (con advertencias)'}>
+      {!sanctions && <p className="ws-muted">Cargando…</p>}
+      {sanctions?.length === 0 && <p className="ws-muted">No hay sanciones{activeOnly ? ' vigentes' : ''}.</p>}
       {sanctions && sanctions.length > 0 && (
-        <div className="card table-wrap">
+        <div className="ws-table">
           <table>
             <thead>
               <tr>
@@ -332,7 +387,7 @@ function SanctionsTab({ session }: { session: Session }) {
                   <td>
                     {sanction.createdByName ?? '—'} · {formatDate(sanction.createdAt)}
                   </td>
-                  <td>
+                  <td className="actions">
                     {active(sanction) && (
                       <button type="button" className="secondary small" onClick={() => void revoke(sanction)}>
                         Levantar
@@ -345,7 +400,9 @@ function SanctionsTab({ session }: { session: Session }) {
           </table>
         </div>
       )}
-    </>
+      </WsCard>
+      </div>
+    </WsPane>
   );
 }
 
@@ -359,11 +416,12 @@ function LogTab() {
     void api<{ entries: ModerationLogEntry[] }>('/moderation/log?limit=100').then((result) => (result.ok ? setEntries(result.data.entries) : setError(result.message)));
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!entries) return <p className="notice">Cargando…</p>;
-  if (entries.length === 0) return <p className="notice">Todavía no hay acciones de moderación.</p>;
+  if (!entries) return <WsLoading error={error} />;
   return (
-    <div className="card table-wrap">
+    <WsPane title="Historial" meta="las 100 últimas acciones">
+    <WsCard>
+    {entries.length === 0 ? <p className="ws-muted">Todavía no hay acciones de moderación.</p> : (
+    <div className="ws-table">
       <table>
         <thead>
           <tr>
@@ -389,6 +447,9 @@ function LogTab() {
         </tbody>
       </table>
     </div>
+    )}
+    </WsCard>
+    </WsPane>
   );
 }
 
@@ -398,14 +459,15 @@ function SettingsTab() {
   const [settings, setSettings] = useState<ModerationSettings | undefined>();
   const [newWord, setNewWord] = useState('');
   const [error, setError] = useState<string | undefined>();
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { notify, fail } = useWs();
 
   useEffect(() => {
     void api<{ settings: ModerationSettings }>('/moderation/settings').then((result) => (result.ok ? setSettings(result.data.settings) : setError(result.message)));
   }, []);
 
-  if (!settings) return error ? <p className="error">{error}</p> : <p className="notice">Cargando…</p>;
+  if (!settings) return <WsLoading error={error} />;
   const patch = (changes: Partial<ModerationSettings>) => {
     setSaved(false);
     setSettings({ ...settings, ...changes });
@@ -415,17 +477,27 @@ function SettingsTab() {
     event.preventDefault();
     if (!settings) return;
     setBusy(true);
-    setError(undefined);
     const result = await api<{ settings: ModerationSettings }>('/moderation/settings', { method: 'PUT', body: settings });
     setBusy(false);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) return fail(result.message);
     setSettings(result.data.settings);
     setSaved(true);
+    notify('Ajustes guardados');
   }
 
   return (
-    <form className="card form" onSubmit={save}>
-      <h3>Motivos para reportar</h3>
+    <WsPane
+      title="Ajustes"
+      meta={saved ? 'Todo guardado' : 'Hay cambios sin guardar'}
+      actions={
+        <button type="submit" form="moderation-settings" className="small" disabled={busy || saved}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+      }
+    >
+    <form id="moderation-settings" className="ws-page" onSubmit={save}>
+      <WsCard title={`Motivos para reportar (${settings.reportReasons.length})`}>
+      <div className="form">
       {settings.reportReasons.map((reason, index) => (
         <div key={index} className="word-filter-row">
           <input
@@ -456,8 +528,11 @@ function SettingsTab() {
           Añadir un motivo
         </button>
       </p>
+      </div>
+      </WsCard>
 
-      <h3>Reportes</h3>
+      <WsCard title="Reportes">
+      <div className="form">
       <label className="inline-check">
         <input type="checkbox" checked={settings.notifyModerators} onChange={(e) => patch({ notifyModerators: e.target.checked })} /> Avisar en la
         campana a quien puede atender cada reporte nuevo
@@ -485,12 +560,14 @@ function SettingsTab() {
         Un mensaje oculto solo lo ven su autor y quien modera su foro, hasta que se vuelva a mostrar (con «Mostrar» en el mensaje, o al descartar
         sus reportes abiertos).
       </p>
+      </div>
+      </WsCard>
 
-      <h3>Filtro de palabras</h3>
-      <p className="muted small-text">
-        En temas, respuestas y mensajes privados. Censurar: la palabra sale con asteriscos. Bloquear: el mensaje no se publica. Se buscan
-        palabras completas, sin distinguir mayúsculas.
-      </p>
+      <WsCard
+        title={`Filtro de palabras (${settings.wordFilter.length})`}
+        hint="En temas, respuestas y mensajes privados. Censurar: la palabra sale con asteriscos. Bloquear: el mensaje no se publica. Se buscan palabras completas, sin distinguir mayúsculas."
+      >
+      <div className="form">
       {settings.wordFilter.length === 0 && <p className="muted small-text">El filtro está vacío.</p>}
       {settings.wordFilter.map((entry, index) => (
         <div key={index} className="word-filter-row">
@@ -531,14 +608,10 @@ function SettingsTab() {
           Añadir
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
-      <p>
-        <button type="submit" disabled={busy}>
-          {busy ? 'Guardando…' : 'Guardar'}
-        </button>
-        {saved && <span className="muted"> Guardado.</span>}
-      </p>
+      </div>
+      </WsCard>
     </form>
+    </WsPane>
   );
 }
 
@@ -563,37 +636,63 @@ export function ModerationPage({ session }: { session: Session }) {
     document.title = 'Moderación';
   }, [loadSummary]);
 
-  const tabs = useMemo((): [Tab, string][] => {
-    const list: [Tab, string][] = [['reportes', summary && summary.openReports > 0 ? `Reportes (${summary.openReports})` : 'Reportes']];
-    if (summary?.canManage) list.push(['sanciones', 'Sanciones'], ['historial', 'Historial'], ['ajustes', 'Ajustes']);
+  const tabs = useMemo((): WsTab<Tab>[] => {
+    const list: WsTab<Tab>[] = [{ key: 'reportes', label: 'Reportes', badge: summary?.openReports }];
+    if (summary?.canManage) list.push({ key: 'sanciones', label: 'Sanciones' }, { key: 'historial', label: 'Historial' }, { key: 'ajustes', label: 'Ajustes' });
     return list;
   }, [summary]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!summary) return <p className="notice">Cargando…</p>;
-  if (!summary.canModerate) return <p className="notice">No moderas ningún foro de esta comunidad.</p>;
+  const help = (
+    <>
+      <p>
+        <strong>Reportes</strong>: los de los foros que moderas (los de perfiles y mensajes privados, solo para quien gestiona la moderación).
+        Elige uno de la lista, mira qué se reporta y márcalo como resuelto o descártalo.
+      </p>
+      {summary?.canManage && (
+        <>
+          <p>
+            <strong>Sanciones</strong>: advertir (queda en el historial), silenciar (puede leer pero no publicar) o expulsar. La persona recibe
+            un aviso con el motivo.
+          </p>
+          <p>
+            <strong>Historial</strong>: todo lo que ha hecho el equipo de moderación. <strong>Ajustes</strong>: motivos de reporte, avisos,
+            ocultar automático y filtro de palabras.
+          </p>
+        </>
+      )}
+    </>
+  );
 
   return (
-    <>
-      <h2 className="page-title">Moderación</h2>
-      <nav className="economy-tabs" aria-label="Secciones">
-        {tabs.map(([key, label]) => (
-          <button key={key} type="button" className={tab === key ? 'small' : 'secondary small'} aria-pressed={tab === key} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === 'reportes' && (
-        <ReportsTab
-          onChanged={() => {
-            void loadSummary();
-            refreshModerationSummary();
-          }}
-        />
+    <Workspace
+      title="Moderación"
+      help={help}
+      tabs={summary?.canModerate ? tabs : undefined}
+      tab={tab}
+      onTab={setTab}
+      extra={summary && summary.openReports > 0 ? <span className="ws-chip alert">{summary.openReports} {summary.openReports === 1 ? 'reporte abierto' : 'reportes abiertos'}</span> : undefined}
+    >
+      {!summary ? (
+        <WsLoading error={error} />
+      ) : !summary.canModerate ? (
+        <WsPage>
+          <WsEmpty title="No moderas ningún foro de esta comunidad" />
+        </WsPage>
+      ) : (
+        <>
+          {tab === 'reportes' && (
+            <ReportsTab
+              onChanged={() => {
+                void loadSummary();
+                refreshModerationSummary();
+              }}
+            />
+          )}
+          {tab === 'sanciones' && summary.canManage && <SanctionsTab session={session} />}
+          {tab === 'historial' && summary.canManage && <LogTab />}
+          {tab === 'ajustes' && summary.canManage && <SettingsTab />}
+        </>
       )}
-      {tab === 'sanciones' && summary.canManage && <SanctionsTab session={session} />}
-      {tab === 'historial' && summary.canManage && <LogTab />}
-      {tab === 'ajustes' && summary.canManage && <SettingsTab />}
-    </>
+    </Workspace>
   );
 }

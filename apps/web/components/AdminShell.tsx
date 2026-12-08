@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
   type ReactNode,
 } from 'react';
 import { api, type Category, type DirectoryMember, type Forum } from '../lib/api';
@@ -17,6 +18,7 @@ import { userHref, useShortLinks } from '../lib/shortLinks';
 import { ADMIN_SECTIONS } from './AdminTabs';
 import type { NavItem } from './AppShell';
 import { Avatar } from './Avatar';
+import { WsToastProvider } from './admin/Workspace';
 import { Icon } from './Icon';
 
 interface AdminLink {
@@ -42,19 +44,25 @@ export function visibleAdminLinks(tools: string[] | undefined, canModerate: bool
 }
 
 /**
- * Páginas que ocupan toda la pantalla (modo foco): sin barra superior y con la barra lateral
- * plegada, que se abre como un cajón. La página la abre con useAdminMenu().
+ * Todo Administración va en modo foco (como Personalización): sin barra superior y con la barra
+ * lateral como cajón, que cada página abre con useAdminMenu(). El buscador y la cuenta van en el cajón.
  */
-const FOCUS_PATHS = ['/admin/personalizacion'];
-
 export function isFocusPath(pathname: string): boolean {
-  return FOCUS_PATHS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  return ['/admin', '/moderacion'].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
-/** Abrir la barra lateral de Administración desde una página en modo foco (undefined fuera del marco). */
-const AdminMenuContext = createContext<(() => void) | undefined>(undefined);
+interface AdminMenuValue {
+  open: () => void;
+  search: () => void;
+}
+
+/** Abrir la barra lateral de Administración (o su buscador) desde una página (undefined fuera del marco). */
+const AdminMenuContext = createContext<AdminMenuValue | undefined>(undefined);
 export function useAdminMenu(): (() => void) | undefined {
-  return useContext(AdminMenuContext);
+  return useContext(AdminMenuContext)?.open;
+}
+export function useAdminSearch(): (() => void) | undefined {
+  return useContext(AdminMenuContext)?.search;
 }
 
 function isLinkActive(pathname: string, href: string): boolean {
@@ -85,9 +93,8 @@ interface SearchResult {
  * Buscador de la barra superior: secciones y foros (al momento) y miembros (por la API, con una
  * pequeña espera). Ctrl K (o Cmd K) lo enfoca desde cualquier sitio; flechas y Enter para elegir.
  */
-function AdminSearch({ links, forums }: { links: AdminLink[]; forums: Forum[] }) {
+function AdminSearch({ links, forums, input, onPick }: { links: AdminLink[]; forums: Forum[]; input: RefObject<HTMLInputElement | null>; onPick: () => void }) {
   const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -96,23 +103,11 @@ function AdminSearch({ links, forums }: { links: AdminLink[]; forums: Forum[] })
   useShortLinks();
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        input.current?.focus();
-        input.current?.select();
-        setOpen(true);
-      }
-    };
     const onDown = (event: MouseEvent) => {
       if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onDown);
-    };
+    return () => document.removeEventListener('mousedown', onDown);
   }, []);
 
   const term = query.trim();
@@ -152,6 +147,7 @@ function AdminSearch({ links, forums }: { links: AdminLink[]; forums: Forum[] })
   function go(result: SearchResult) {
     setOpen(false);
     setQuery('');
+    onPick();
     router.push(result.href);
   }
 
@@ -220,9 +216,9 @@ function AdminSearch({ links, forums }: { links: AdminLink[]; forums: Forum[] })
 }
 
 /**
- * Marco de Administración (diseño «Estudio»): barra lateral propia con las secciones, los foros y
- * accesos rápidos; arriba, migas, buscador y la cuenta. En el móvil la barra pasa arriba y se
- * despliega con un botón.
+ * Marco de Administración (diseño «Estudio», modo foco): cada sección ocupa toda la pantalla con
+ * su propia barra superior (components/admin/Workspace). La barra lateral es un cajón con el
+ * buscador (Ctrl K), las secciones, la estructura, accesos rápidos y la cuenta.
  */
 export function AdminShell({
   communityName,
@@ -245,10 +241,9 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [forums, setForums] = useState<Forum[]>([]);
-  const userBox = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void Promise.all([api<{ categories: Category[] }>('/categories'), api<{ forums: Forum[] }>('/forums')]).then(([cats, fors]) => {
@@ -259,130 +254,110 @@ export function AdminShell({
 
   useEffect(() => {
     setOpen(false);
-    setMenuOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (userBox.current && !userBox.current.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
+  const value = useMemo<AdminMenuValue>(
+    () => ({
+      open: () => setOpen(true),
+      search: () => {
+        setOpen(true);
+        // Tras abrir el cajón: el campo ya está en la página (solo fuera de la vista).
+        window.setTimeout(() => {
+          searchInput.current?.focus();
+          searchInput.current?.select();
+        }, 30);
+      },
+    }),
+    [],
+  );
 
-  const focus = isFocusPath(pathname);
-
-  // En modo foco la barra lateral es un cajón: Escape lo cierra.
+  // Ctrl K (o Cmd K) abre el cajón con el buscador; Escape lo cierra.
   useEffect(() => {
-    if (!focus || !open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        value.search();
+      } else if (event.key === 'Escape' && open) {
+        setOpen(false);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [focus, open]);
+  }, [open, value]);
 
   const links = visibleAdminLinks(tools, canModerate, openReports);
-  const current = links.find((link) => isLinkActive(pathname, link.href));
   const sortedCategories = [...categories].sort((a, b) => a.position - b.position);
 
   return (
-    <AdminMenuContext.Provider value={() => setOpen(true)}>
-    <div className={focus ? 'admin-shell admin-focus' : 'admin-shell'}>
-      {focus && open && <div className="admin-drawer-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
-      <aside className={open ? 'admin-side open' : 'admin-side'}>
-        <div className="admin-side-head">
-          <Link href="/admin" className="admin-brand plain">
-            <GoblinMark />
-            <span>{communityName}</span>
-          </Link>
-          <button type="button" className="admin-menu-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Cerrar' : 'Menú'}
-          </button>
-        </div>
-        <div className="admin-side-body">
-          <p className="admin-side-label">Administración</p>
-          <nav className="admin-nav" aria-label="Administración">
-            {links.map((link) => {
-              const active = isLinkActive(pathname, link.href);
-              return (
-                <Link key={link.href} href={link.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
-                  {link.label}
-                  {link.badge ? <span className="admin-count">{link.badge > 99 ? '99+' : link.badge}</span> : null}
-                </Link>
-              );
-            })}
-          </nav>
-          {sortedCategories.length > 0 && links.length > 0 && (
-            <>
-              <p className="admin-side-label">Estructura</p>
-              <nav className="admin-nav admin-tree" aria-label="Categorías">
-                {sortedCategories.map((category) => (
-                  <Link key={category.id} href={`/admin#categoria-${category.id}`}>
-                    {category.name}
+    <AdminMenuContext.Provider value={value}>
+      <div className="admin-shell admin-focus">
+        {open && <div className="admin-drawer-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
+        <aside className={open ? 'admin-side open' : 'admin-side'} inert={!open}>
+          <div className="admin-side-head">
+            <Link href="/admin" className="admin-brand plain">
+              <GoblinMark />
+              <span>{communityName}</span>
+            </Link>
+            <button type="button" className="ws-plain admin-drawer-close" aria-label="Cerrar el menú" onClick={() => setOpen(false)}>
+              <Icon name="x" size={16} />
+            </button>
+          </div>
+          <div className="admin-side-body">
+            <AdminSearch links={links} forums={forums} input={searchInput} onPick={() => setOpen(false)} />
+            <p className="admin-side-label">Administración</p>
+            <nav className="admin-nav" aria-label="Administración">
+              {links.map((link) => {
+                const active = isLinkActive(pathname, link.href);
+                return (
+                  <Link key={link.href} href={link.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
+                    {link.label}
+                    {link.badge ? <span className="admin-count">{link.badge > 99 ? '99+' : link.badge}</span> : null}
                   </Link>
-                ))}
-              </nav>
-            </>
-          )}
-          <p className="admin-side-label">Accesos rápidos</p>
-          <nav className="admin-nav" aria-label="Accesos rápidos">
-            {tools?.includes('customization.edit') && <Link href="/admin/personalizacion">Plantillas</Link>}
-            {tools?.includes('prefixes.manage') && <Link href="/admin/prefijos">Prefijos de tema</Link>}
-            <Link href="/">Volver al foro</Link>
-          </nav>
-        </div>
-      </aside>
-
-      <div className="admin-main">
-        {!focus && (
-        <header className="admin-top">
-          <p className="admin-crumbs">
-            <Link href="/admin">Administración</Link>
-            {current && current.href !== '/admin' ? (
+                );
+              })}
+            </nav>
+            {sortedCategories.length > 0 && links.length > 0 && (
               <>
-                {' / '}
-                <strong>{current.label}</strong>
-              </>
-            ) : (
-              <>
-                {' / '}
-                <strong>Escritorio</strong>
+                <p className="admin-side-label">Estructura</p>
+                <nav className="admin-nav admin-tree" aria-label="Categorías">
+                  {sortedCategories.map((category) => (
+                    <Link key={category.id} href={`/admin#categoria-${category.id}`} onClick={() => setOpen(false)}>
+                      {category.name}
+                    </Link>
+                  ))}
+                </nav>
               </>
             )}
-          </p>
-          <AdminSearch links={links} forums={forums} />
-          <div className="admin-user" ref={userBox}>
-            <button type="button" className="admin-user-button" aria-expanded={menuOpen} aria-controls="admin-user-menu" onClick={() => setMenuOpen(!menuOpen)}>
-              <Avatar name={user.name} url={user.avatarUrl} size="sm" />
-              <span>{user.name}</span>
-            </button>
-            {menuOpen && (
-              <nav id="admin-user-menu" className="admin-user-menu" aria-label="Tu cuenta">
+            <p className="admin-side-label">Accesos rápidos</p>
+            <nav className="admin-nav" aria-label="Accesos rápidos">
+              <Link href="/">Volver al foro</Link>
+            </nav>
+            <div className="admin-side-user">
+              <p className="admin-side-label">Tu cuenta</p>
+              <div className="admin-side-me">
+                <Avatar name={user.name} url={user.avatarUrl} size="sm" />
+                <strong>{user.name}</strong>
+              </div>
+              <nav className="admin-nav" aria-label="Tu cuenta">
                 {userMenu.map((item) => (
                   <Link key={item.href} href={item.href}>
                     {item.label}
                   </Link>
                 ))}
-                <button type="button" className="link-button" onClick={onLogout}>
+                <button type="button" className="ws-plain admin-nav-button" onClick={onLogout}>
                   Salir
                 </button>
               </nav>
-            )}
+            </div>
           </div>
-        </header>
-        )}
-        <div className="admin-content">{children}</div>
+        </aside>
+
+        <div className="admin-main">
+          <div className="admin-content">
+            <WsToastProvider>{children}</WsToastProvider>
+          </div>
+        </div>
       </div>
-    </div>
     </AdminMenuContext.Provider>
   );
 }
