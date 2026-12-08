@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AppShell, StatCard, type NavItem } from '../../components/AppShell';
 import { LibraryReview } from '../../components/library/LibraryReview';
+import { SecurityPanel } from '../../components/SecurityPanel';
 import {
   api,
   setCsrfToken,
@@ -33,6 +34,9 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'account.promote_owner': 'nombró propietaria a la cuenta',
   'account.password_reset': 'envió un enlace para restablecer la contraseña de la cuenta',
   'account.two_factor_reset': 'quitó la verificación en dos pasos de la cuenta',
+  'account.email': 'cambió el correo de la cuenta',
+  'platform.block_add': 'añadió a la lista negra la entrada',
+  'platform.block_remove': 'quitó de la lista negra la entrada',
   'platform.banner': 'cambió el aviso global',
   'platform.maintenance': 'cambió el modo mantenimiento',
   'library.review': 'revisó una versión de la biblioteca',
@@ -59,6 +63,9 @@ export default function PanelPage() {
   const [resetCloseSessions, setResetCloseSessions] = useState(true);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | undefined>();
+  const [newEmail, setNewEmail] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailNotice, setEmailNotice] = useState<string | undefined>();
   const [communityDetail, setCommunityDetail] = useState<{ community: CommunitySummary; overview: CommunityOverviewData } | undefined>();
   const [communityDetailError, setCommunityDetailError] = useState<string | undefined>();
   const [growth, setGrowth] = useState<GrowthWeek[]>([]);
@@ -154,6 +161,35 @@ export default function PanelPage() {
     setAccountDetail(result.data);
     setCommunityDetail(undefined);
     setResetNotice(undefined);
+    setNewEmail('');
+    setEmailNotice(undefined);
+  }
+
+  /** Cambia el correo de la cuenta abierta en la ficha (a la dirección antigua le llega un aviso). */
+  async function changeAccountEmail(event: FormEvent<HTMLFormElement>, detail: AccountDetail) {
+    event.preventDefault();
+    const email = newEmail.trim();
+    if (!window.confirm(`¿Cambiar el correo de ${detail.user.displayName} de ${detail.user.email} a ${email}? Tendrá que entrar con el nuevo.`)) return;
+    setEmailBusy(true);
+    setAccountDetailError(undefined);
+    setEmailNotice(undefined);
+    const result = await api<{ user: AccountSummary; noticeSent: boolean }>(`/platform/users/${detail.user.id}/email`, {
+      method: 'PATCH',
+      body: { email },
+    });
+    setEmailBusy(false);
+    if (!result.ok) {
+      setAccountDetailError(result.message);
+      return;
+    }
+    setAccountDetail({ ...detail, user: result.data.user });
+    setNewEmail('');
+    setEmailNotice(
+      result.data.noticeSent
+        ? 'Correo cambiado. A la dirección antigua le ha llegado un aviso; el nuevo queda sin confirmar.'
+        : 'Correo cambiado (no se pudo avisar a la dirección antigua: el envío de correos no está configurado). El nuevo queda sin confirmar.',
+    );
+    await Promise.all([loadAccounts(), loadAuditLog()]);
   }
 
   /** Quita la verificación en dos pasos de la cuenta abierta en la ficha (si ha perdido el móvil). */
@@ -653,6 +689,26 @@ export default function PanelPage() {
               ) : (
                 <p className="muted">Sin activar.</p>
               )}
+              {accountDetail.user.id !== me?.id && (
+                <>
+                  <h4>Correo</h4>
+                  <form className="inline-form" onSubmit={(event) => changeAccountEmail(event, accountDetail)}>
+                    <input
+                      type="email"
+                      required
+                      maxLength={254}
+                      placeholder="correo-nuevo@ejemplo.com"
+                      aria-label="Correo nuevo"
+                      value={newEmail}
+                      onChange={(event) => setNewEmail(event.target.value)}
+                    />{' '}
+                    <button type="submit" className="secondary" disabled={emailBusy || !newEmail.trim()}>
+                      {emailBusy ? 'Cambiando…' : 'Cambiar correo'}
+                    </button>
+                  </form>
+                  {emailNotice && <p className="success">{emailNotice}</p>}
+                </>
+              )}
               <h4>Contraseña</h4>
               {accountDetail.user.status === 'active' ? (
                 <>
@@ -792,6 +848,7 @@ export default function PanelPage() {
           )}
         </section>
       )}
+      {isOwner && <SecurityPanel onOpenAccount={(id) => void openAccount(id)} onChanged={() => void loadAuditLog()} />}
       {isOwner && <LibraryReview />}
       {isOwner && (
         <section>
@@ -818,6 +875,8 @@ export default function PanelPage() {
                         {AUDIT_LABELS[entry.action]} <code>{entry.targetId ?? entry.targetType}</code>
                         {typeof entry.detail.status === 'string' && ` → ${entry.detail.status}`}
                         {typeof entry.detail.canCreateCommunities === 'boolean' && (entry.detail.canCreateCommunities ? ' → sí' : ' → no')}
+                        {typeof entry.detail.value === 'string' && ` (${entry.detail.value})`}
+                        {typeof entry.detail.to === 'string' && ` → ${entry.detail.to}`}
                       </td>
                     </tr>
                   ))}

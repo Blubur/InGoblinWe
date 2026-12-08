@@ -4915,3 +4915,16 @@ h2#admin-guides-title {
 .library-change-lines .minus {
   color: #9a2846;
 }
+
+/* Formulario de una sola línea (campo y botón), p. ej. cambiar el correo desde la ficha del panel. */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+.inline-form input {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}

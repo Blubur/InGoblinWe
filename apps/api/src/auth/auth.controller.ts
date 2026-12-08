@@ -59,7 +59,7 @@ export class AuthController {
   async register(@Req() req: AuthRequest, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     await this.limiter.hit(`registro:ip:${this.ip(req)}`, LIMITS.registerPerIp);
     const tenant = this.tenantOf(req);
-    const result = await this.auth.register(tenant, parse(registerSchema, body), this.origin(req));
+    const result = await this.auth.register(tenant, parse(registerSchema, body), this.origin(req), { ip: this.ip(req) });
     return this.startSession(res, result, 201);
   }
 
@@ -72,7 +72,7 @@ export class AuthController {
     await this.limiter.hit(`login:email:${input.email}`, LIMITS.loginPerEmail);
     const previous = readCookie(req.headers.cookie, this.cookieName);
     if (previous) await this.auth.logout(previous);
-    const result = await this.auth.login(this.tenantOf(req), input);
+    const result = await this.auth.login(this.tenantOf(req), input, { ip: this.ip(req) });
     return this.startSession(res, result, 200);
   }
 
@@ -109,7 +109,7 @@ export class AuthController {
     const { email } = parse(forgotPasswordSchema, body);
     await this.limiter.hit(`restablecer:ip:${this.ip(req)}`, LIMITS.passwordResetPerIp);
     await this.limiter.hit(`restablecer:email:${email}`, LIMITS.passwordResetPerEmail);
-    return { status: await this.auth.requestPasswordReset(email, this.origin(req)) };
+    return { status: await this.auth.requestPasswordReset(email, this.origin(req), { ip: this.ip(req) }) };
   }
 
   /** Poner la contraseña nueva con el enlace recibido (no hace falta tener la sesión abierta). */

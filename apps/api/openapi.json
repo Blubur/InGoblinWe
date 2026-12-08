@@ -5955,6 +5955,95 @@
         }
       }
     },
+    "/api/v1/platform/blocklist": {
+      "get": {
+        "operationId": "PlatformController_blocklist",
+        "tags": [
+          "platform"
+        ],
+        "summary": "Lista negra de IPs y correos: no pueden registrarse ni iniciar sesión (salvo las cuentas propietarias).",
+        "description": "**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "security": [
+          {
+            "sesion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "PlatformController_addBlock",
+        "tags": [
+          "platform"
+        ],
+        "description": "**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Creado"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/addBlockSchema"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/blocklist/{id}": {
+      "delete": {
+        "operationId": "PlatformController_removeBlock",
+        "tags": [
+          "platform"
+        ],
+        "description": "**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sin contenido"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/platform/growth": {
       "get": {
         "operationId": "PlatformController_growth",
@@ -6322,6 +6411,42 @@
         }
       }
     },
+    "/api/v1/platform/login-failures": {
+      "get": {
+        "operationId": "PlatformController_loginFailures",
+        "tags": [
+          "platform"
+        ],
+        "summary": "Inicios de sesión fallidos recientes: por IP, por correo y los últimos.",
+        "description": "**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 720
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/platform/maintenance": {
       "get": {
         "operationId": "PlatformController_getMaintenance",
@@ -6493,6 +6618,52 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/updateUserSchema"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/users/{id}/email": {
+      "patch": {
+        "operationId": "PlatformController_changeEmail",
+        "tags": [
+          "platform"
+        ],
+        "summary": "Cambiar el correo de otra cuenta (le llega un aviso a la dirección antigua).",
+        "description": "**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000)$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sesion": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/changeUserEmailSchema"
               }
             }
           }
@@ -8122,6 +8293,45 @@
           "visibility"
         ]
       },
+      "addBlockSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "email"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
+          },
+          "reason": {
+            "default": "",
+            "type": "string",
+            "maxLength": 300
+          },
+          "expiresInDays": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ]
+      },
       "addGroupMemberSchema": {
         "default": {},
         "type": "object",
@@ -8348,6 +8558,18 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ]
+      },
+      "changeUserEmailSchema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
         ]
       },
       "closeSchema": {

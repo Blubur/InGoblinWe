@@ -35,6 +35,7 @@ import {
   type UserPost,
   type UserTopic,
 } from '@goblins/database';
+import type { BlocklistChecker } from '../auth/blocklist';
 import type { PasswordHasher } from '../auth/password';
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, matchTotp, otpauthUri } from '../auth/totp';
 import { checkSecondFactor } from '../auth/two-factor';
@@ -85,6 +86,7 @@ export class AccountService {
   constructor(
     private readonly pool: Pool,
     private readonly hasher: PasswordHasher,
+    private readonly blocklist?: BlocklistChecker,
   ) {}
 
   // ---------- Mi cuenta ----------
@@ -178,6 +180,7 @@ export class AccountService {
     await this.requirePassword(userId, input.currentPassword);
     const current = await findAccount(this.pool, userId);
     if (current?.email === input.email) throw new BadRequestException('Ese ya es tu email');
+    if (await this.blocklist?.emailBlocked(input.email)) throw new BadRequestException('Ese correo no se admite en esta plataforma');
     if (!(await changeEmail(this.pool, userId, input.email))) {
       throw new ConflictException('No se pudo cambiar el email: puede que ya esté en uso');
     }

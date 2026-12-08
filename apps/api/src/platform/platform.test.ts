@@ -1,13 +1,13 @@
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { createTempDatabase, enableTwoFactor, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
+import { createTempDatabase, enableTwoFactor, recordLoginFailure, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import type { Tenant } from '../tenant/tenant';
 import { PlatformController } from './platform.controller';
 import { PlatformService } from './platform.service';
-import { setUserStatusSchema, updateUserSchema } from './schemas';
+import { addBlockSchema, loginFailuresQuery, setUserStatusSchema, updateUserSchema } from './schemas';
 
 loadRootEnv();
 
@@ -374,4 +374,153 @@ test('servicio: el modo mantenimiento se guarda, se recupera y queda en el regis
   assert.ok(entries.some((e) => e.action === 'platform.maintenance' && e.detail.enabled === true));
   await service.setMaintenance({ message: '', enabled: false }, actorId);
   assert.deepEqual(await service.maintenance(), { message: '', enabled: false });
+});
+
+// ---------- Lista negra, intentos fallidos y cambio de correo ----------
+
+test('esquemas: lista negra e intentos fallidos', () => {
+  assert.deepEqual(addBlockSchema.parse({ kind: 'ip', value: ' 1.2.3.4 ' }), { kind: 'ip', value: '1.2.3.4', reason: '', expiresInDays: null });
+  assert.equal(addBlockSchema.safeParse({ kind: 'dominio', value: 'x' }).success, false);
+  assert.equal(addBlockSchema.safeParse({ kind: 'ip', value: '' }).success, false);
+  assert.equal(addBlockSchema.safeParse({ kind: 'ip', value: '1.2.3.4', expiresInDays: 0 }).success, false);
+  assert.equal(addBlockSchema.safeParse({ kind: 'ip', value: '1.2.3.4', expiresInDays: 1.5 }).success, false);
+  assert.equal(addBlockSchema.safeParse({ kind: 'ip', value: '1.2.3.4', reason: 'x'.repeat(301) }).success, false);
+  assert.equal(loginFailuresQuery.parse({}).hours, 24);
+  assert.equal(loginFailuresQuery.parse({ hours: '168' }).hours, 168);
+  assert.equal(loginFailuresQuery.safeParse({ hours: '0' }).success, false);
+  assert.equal(loginFailuresQuery.safeParse({ hours: '9999' }).success, false);
+});
+
+test('controlador: lista negra, intentos fallidos y cambio de correo son solo del propietario; se valida todo', async () => {
+  const recorded: { method: string; args: unknown[] }[] = [];
+  const record = (method: string, answer: unknown) => async (...args: unknown[]) => (recorded.push({ method, args }), answer);
+  const controller = new PlatformController({
+    listBlocks: record('listBlocks', []),
+    addBlock: record('addBlock', { id: 'b1' }),
+    removeBlock: record('removeBlock', undefined),
+    loginFailures: record('loginFailures', { total: 0 }),
+    changeEmail: record('changeEmail', { user: { id: USER_ID }, noticeSent: false }),
+  } as unknown as PlatformService);
+  const calls: [string, (req: AuthRequest) => Promise<unknown>][] = [
+    ['blocklist', (r) => controller.blocklist(r)],
+    ['addBlock', (r) => controller.addBlock(r, { kind: 'ip', value: '1.2.3.4' })],
+    ['removeBlock', (r) => controller.removeBlock(r, USER_ID)],
+    ['loginFailures', (r) => controller.loginFailures(r, {})],
+    ['changeEmail', (r) => controller.changeEmail(r, USER_ID, { email: 'nuevo@example.com' })],
+  ];
+  for (const [, call] of calls) {
+    await assert.rejects(call(requestOf(platform)), (e) => e instanceof UnauthorizedException);
+    await assert.rejects(call(requestOf(platform, userAuth)), (e) => e instanceof ForbiddenException);
+    await assert.rejects(call(requestOf(inCommunity, ownerAuth)), (e) => e instanceof ForbiddenException);
+  }
+  assert.equal(recorded.length, 0);
+  const owner = requestOf(platform, ownerAuth);
+  for (const [, call] of calls) await call(owner);
+  assert.deepEqual(
+    recorded.map((r) => [r.method, r.args]),
+    [
+      ['listBlocks', []],
+      ['addBlock', [{ kind: 'ip', value: '1.2.3.4', reason: '', expiresInDays: null }, 'u1', 'desconocida']],
+      ['removeBlock', [USER_ID, 'u1']],
+      ['loginFailures', [24]],
+      ['changeEmail', [USER_ID, 'nuevo@example.com', 'u1']],
+    ],
+  );
+  await assert.rejects(controller.removeBlock(owner, 'no-es-uuid'), (e) => e instanceof BadRequestException);
+  await assert.rejects(controller.changeEmail(owner, USER_ID, { email: 'no-es-correo' }), (e) => e instanceof BadRequestException);
+  await assert.rejects(controller.changeEmail(owner, 'no-es-uuid', { email: 'a@b.com' }), (e) => e instanceof BadRequestException);
+  await assert.rejects(controller.addBlock(owner, { kind: 'ip' }), (e) => e instanceof BadRequestException);
+  // La IP de quien pide va al servicio (la de la conexión, sin el secreto del proxy).
+  recorded.length = 0;
+  const withSocket = { tenant: platform, auth: ownerAuth, headers: { 'x-goblins-client-ip': '6.6.6.6' }, socket: { remoteAddress: '192.0.2.4' } } as unknown as AuthRequest;
+  await controller.addBlock(withSocket, { kind: 'ip', value: '1.2.3.4' });
+  assert.equal(recorded[0]!.args[2], '192.0.2.4');
+});
+
+test('servicio: añade, renueva y quita entradas de la lista negra, con registro y avisando a la caché', async (t) => {
+  if (skipIfNoDb(t)) return;
+  let invalidations = 0;
+  const withCache = new PlatformService(pool, undefined, { invalidate: () => void invalidations++ });
+  await assert.rejects(withCache.addBlock({ kind: 'ip', value: '1.2.3.4/4', reason: '', expiresInDays: null }, actorId), (e) => e instanceof BadRequestException);
+  await assert.rejects(withCache.addBlock({ kind: 'email', value: 'no vale', reason: '', expiresInDays: null }, actorId), (e) => e instanceof BadRequestException);
+  // No deja bloquear la IP (o un rango con la IP) desde la que se hace la petición.
+  await assert.rejects(withCache.addBlock({ kind: 'ip', value: '198.51.100.0/24', reason: '', expiresInDays: null }, actorId, '::ffff:198.51.100.20'), (e) => e instanceof BadRequestException);
+  await assert.rejects(withCache.addBlock({ kind: 'ip', value: '198.51.100.20', reason: '', expiresInDays: null }, actorId, '198.51.100.20'), (e) => e instanceof BadRequestException);
+  assert.equal(invalidations, 0);
+
+  const ip = await withCache.addBlock({ kind: 'ip', value: '192.0.2.77/24', reason: 'bots', expiresInDays: 7 }, actorId);
+  assert.equal(ip.value, '192.0.2.0/24');
+  assert.equal(ip.reason, 'bots');
+  assert.equal(ip.createdByEmail, 'dueno-real@example.com');
+  assert.ok(ip.expiresAt && new Date(ip.expiresAt).getTime() > Date.now() + 6 * 86_400_000);
+  // La misma otra vez: se renueva (sin caducidad ahora), no se duplica.
+  const again = await withCache.addBlock({ kind: 'ip', value: '192.0.2.0/24', reason: 'bots otra vez', expiresInDays: null }, actorId);
+  assert.equal(again.id, ip.id);
+  assert.equal(again.expiresAt, null);
+  const domain = await withCache.addBlock({ kind: 'email', value: 'Correo-Basura.test', reason: '', expiresInDays: null }, actorId);
+  assert.equal(domain.value, '@correo-basura.test');
+  assert.deepEqual((await withCache.listBlocks()).map((b) => b.value).sort(), ['192.0.2.0/24', '@correo-basura.test']);
+  assert.equal(invalidations, 3);
+
+  await withCache.removeBlock(ip.id, actorId);
+  await assert.rejects(withCache.removeBlock(ip.id, actorId), (e) => e instanceof NotFoundException);
+  assert.equal(invalidations, 4);
+  assert.deepEqual((await withCache.listBlocks()).map((b) => b.value), ['@correo-basura.test']);
+  const log = await withCache.auditLog();
+  assert.ok(log.some((e) => e.action === 'platform.block_add' && e.detail.value === '@correo-basura.test'));
+  assert.ok(log.some((e) => e.action === 'platform.block_remove' && e.targetId === ip.id && e.detail.value === '192.0.2.0/24'));
+  await withCache.removeBlock(domain.id, actorId);
+});
+
+test('servicio: resumen de intentos fallidos por IP y por correo', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const r = await pool.query(`INSERT INTO users (email, display_name, password_hash) VALUES ('atacada@example.com', 'Atacada', 'x') RETURNING id`);
+  const id = r.rows[0].id as string;
+  for (const ip of ['192.0.2.1', '192.0.2.1', '192.0.2.1', '192.0.2.2']) {
+    await recordLoginFailure(pool, { userId: id, email: 'atacada@example.com', ip, communityId: null, reason: 'password' });
+  }
+  await recordLoginFailure(pool, { userId: null, email: 'nadie@example.com', ip: '192.0.2.1', communityId: null, reason: 'unknown' });
+  // Uno antiguo, fuera de la ventana.
+  await pool.query(`INSERT INTO login_failures (email, ip, reason, created_at) VALUES ('viejo@example.com', '192.0.2.9', 'unknown', now() - interval '3 days')`);
+
+  const summary = await service.loginFailures(24);
+  assert.equal(summary.hours, 24);
+  assert.equal(summary.total, 5);
+  assert.deepEqual(summary.byIp.map((b) => [b.ip, b.attempts, b.emails]), [['192.0.2.1', 4, 2], ['192.0.2.2', 1, 1]]);
+  assert.deepEqual(summary.byEmail.map((b) => [b.email, b.userId, b.attempts, b.ips]), [['atacada@example.com', id, 4, 2], ['nadie@example.com', null, 1, 1]]);
+  assert.equal(summary.recent.length, 5);
+  assert.equal(summary.recent[0]!.email, 'nadie@example.com');
+  assert.equal(summary.recent[0]!.communitySlug, null);
+  assert.equal((await service.loginFailures(24 * 7)).total, 6);
+});
+
+test('servicio: cambiar el correo de otra cuenta, con aviso a la dirección antigua y registro', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const notices: unknown[] = [];
+  const withMail = new PlatformService(pool, {
+    sendPasswordResetFor: async () => 'sent',
+    sendEmailChangedNotice: async (input) => (notices.push(input), true),
+  });
+  const r = await pool.query(
+    `INSERT INTO users (email, display_name, password_hash, email_verified_at) VALUES ('vieja@example.com', 'Mudanza', 'x', now()) RETURNING id`,
+  );
+  const id = r.rows[0].id as string;
+  await pool.query(`INSERT INTO users (email, display_name, password_hash) VALUES ('ocupada@example.com', 'Otra', 'x')`);
+
+  await assert.rejects(withMail.changeEmail(actorId, 'yo@example.com', actorId), (e) => e instanceof BadRequestException);
+  await assert.rejects(withMail.changeEmail(id, 'vieja@example.com', actorId), (e) => e instanceof BadRequestException);
+  await assert.rejects(withMail.changeEmail(id, 'ocupada@example.com', actorId), (e) => e instanceof ConflictException);
+  await assert.rejects(withMail.changeEmail('00000000-0000-0000-0000-000000000000', 'x@example.com', actorId), (e) => e instanceof NotFoundException);
+  assert.equal(notices.length, 0);
+
+  const result = await withMail.changeEmail(id, 'nueva@example.com', actorId);
+  assert.equal(result.user.email, 'nueva@example.com');
+  assert.equal(result.noticeSent, true);
+  assert.deepEqual(notices, [{ oldEmail: 'vieja@example.com', displayName: 'Mudanza', newEmail: 'nueva@example.com' }]);
+  const verified = await pool.query(`SELECT email_verified_at FROM users WHERE id = $1`, [id]);
+  assert.equal(verified.rows[0].email_verified_at, null, 'el correo nuevo queda sin confirmar');
+  assert.ok((await withMail.auditLog()).some((e) => e.action === 'account.email' && e.targetId === id && e.detail.from === 'vieja@example.com' && e.detail.to === 'nueva@example.com'));
+
+  // Sin correo configurado se cambia igual, pero no sale el aviso.
+  assert.equal((await service.changeEmail(id, 'otra-mas@example.com', actorId)).noticeSent, false);
 });

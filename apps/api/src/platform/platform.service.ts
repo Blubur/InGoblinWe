@@ -1,6 +1,11 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  addBlock,
+  changeEmail,
   deleteAllUserSessions,
+  listBlocks,
+  loginFailureSummary,
+  removeBlock,
   disableTwoFactor,
   getTwoFactor,
   getPlatformBanner,
@@ -18,6 +23,9 @@ import {
   setPlatformMaintenance,
   setUserStatus,
   type AccountMembership,
+  type BlockEntry,
+  type BlockKind,
+  type LoginFailureSummary,
   type ActiveCommunity,
   type GrowthWeek,
   type Pool,
@@ -28,10 +36,18 @@ import {
   type UserStatus,
   type UserSummary,
 } from '@goblins/database';
+import { BlockMatcher, normalizeBlockValue } from '../auth/blocklist';
 
 /** Lo que el panel necesita para enviar enlaces de restablecimiento (AuthService lo cumple). */
 export interface PasswordResetSender {
   sendPasswordResetFor(userId: string, origin: { host: string | undefined }, requestedBy: string): Promise<'sent' | 'unavailable' | 'not_found'>;
+  /** Aviso a la dirección antigua cuando se cambia el correo de una cuenta desde el panel. */
+  sendEmailChangedNotice?(input: { oldEmail: string; displayName: string; newEmail: string }): Promise<boolean>;
+}
+
+/** La caché de la lista negra, para que los cambios surtan efecto al momento (Blocklist la cumple). */
+export interface BlocklistCache {
+  invalidate(): void;
 }
 
 /** Gestión de cuentas y estadísticas desde el panel del propietario. */
@@ -39,7 +55,94 @@ export class PlatformService {
   constructor(
     private readonly pool: Pool,
     private readonly resets?: PasswordResetSender,
+    private readonly blocklist?: BlocklistCache,
   ) {}
+
+  // ---------- Lista negra ----------
+
+  listBlocks(): Promise<BlockEntry[]> {
+    return listBlocks(this.pool);
+  }
+
+  /**
+   * Añade una IP, un rango, un correo o un dominio a la lista negra (o renueva la entrada si ya
+   * estaba). Las cuentas propietarias no se ven afectadas. No deja bloquear la IP desde la que se
+   * hace la petición: casi siempre es un error, o señal de que la IP real no llega (todas las
+   * peticiones vendrían con la del proxy y se bloquearía a todo el mundo). Queda en el registro.
+   */
+  async addBlock(
+    input: { kind: BlockKind; value: string; reason: string; expiresInDays: number | null },
+    actorUserId: string,
+    requesterIp?: string,
+  ): Promise<BlockEntry> {
+    const value = normalizeBlockValue(input.kind, input.value);
+    if (!value) {
+      throw new BadRequestException(
+        input.kind === 'ip'
+          ? 'Escribe una IP («203.0.113.7») o un rango («203.0.113.0/24», como mucho /8 en IPv4 y /16 en IPv6)'
+          : 'Escribe un correo («nombre@dominio.com») o un dominio entero («@dominio.com»)',
+      );
+    }
+    if (input.kind === 'ip' && new BlockMatcher([{ kind: 'ip', value }]).ipBlocked(requesterIp)) {
+      throw new BadRequestException(
+        'Esa IP (o ese rango) incluye la tuya de ahora mismo. Si en «Inicios de sesión fallidos» casi todo viene de la misma IP, seguramente es la del proxy: revisa PROXY_SHARED_SECRET en la web y en la API',
+      );
+    }
+    const entry = await addBlock(this.pool, { ...input, value, createdBy: actorUserId });
+    this.blocklist?.invalidate();
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'platform.block_add',
+      targetType: 'blocklist',
+      targetId: entry.id,
+      detail: { kind: entry.kind, value: entry.value, expiresInDays: input.expiresInDays },
+    });
+    return entry;
+  }
+
+  async removeBlock(id: string, actorUserId: string): Promise<void> {
+    const removed = await removeBlock(this.pool, id);
+    if (!removed) throw new NotFoundException('Esa entrada ya no está en la lista');
+    this.blocklist?.invalidate();
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'platform.block_remove',
+      targetType: 'blocklist',
+      targetId: id,
+      detail: { kind: removed.kind, value: removed.value },
+    });
+  }
+
+  /** Inicios de sesión fallidos de las últimas `hours` horas. */
+  loginFailures(hours: number): Promise<LoginFailureSummary> {
+    return loginFailureSummary(this.pool, hours);
+  }
+
+  /**
+   * Cambia el correo de otra cuenta (la propia, desde Mi cuenta). El correo nuevo queda sin
+   * confirmar, y a la dirección antigua le llega un aviso si se pueden enviar correos. No mira la
+   * lista negra: el propietario sabe lo que hace. Queda en el registro.
+   */
+  async changeEmail(id: string, email: string, actorUserId: string): Promise<{ user: UserSummary; noticeSent: boolean }> {
+    if (id === actorUserId) throw new BadRequestException('El tuyo cámbialo desde Mi cuenta');
+    const user = await this.findSummary(id);
+    if (user.email === email) throw new BadRequestException('Ese ya es su correo');
+    if (!(await changeEmail(this.pool, id, email))) throw new ConflictException('Ese correo ya lo usa otra cuenta');
+    await logPlatformAction(this.pool, {
+      actorUserId,
+      action: 'account.email',
+      targetType: 'user',
+      targetId: id,
+      detail: { from: user.email, to: email },
+    });
+    let noticeSent = false;
+    if (this.resets?.sendEmailChangedNotice) {
+      noticeSent = await this.resets
+        .sendEmailChangedNotice({ oldEmail: user.email, displayName: user.displayName, newEmail: email })
+        .catch(() => false);
+    }
+    return { user: await this.findSummary(id), noticeSent };
+  }
 
   /**
    * Envía a una cuenta un enlace para restablecer su contraseña y, si se pide, cierra todas sus

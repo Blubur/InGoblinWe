@@ -48,6 +48,8 @@ El **panel central** (`/panel` en el host de la plataforma) lo usa el propietari
 - Listar comunidades con su host principal y número de miembros.
 - Suspender y reactivar comunidades.
 - Gestionar cuentas y activar o retirar el permiso de **crear comunidades** a otras personas (retirarlo no afecta a las que ya administran).
+- Cambiar el **correo** de una cuenta (a la dirección antigua le llega un aviso y el nuevo queda sin confirmar).
+- **Seguridad**: inicios de sesión fallidos (por IP y por correo) y **lista negra** de IPs, rangos, correos y dominios que no pueden registrarse ni entrar (las cuentas propietarias siempre entran). Detalle en `docs/correo-y-limites.md`.
 
 Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tienen visibilidad propia: el acceso fino vive dentro de cada una.
 

@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Patch,
   Post,
@@ -14,10 +15,25 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { AppConfig } from '@goblins/core';
 import type { AuthContext, AuthRequest } from '../auth/auth';
+import { clientIp } from '../auth/tenant-ip';
+import { APP_CONFIG } from '../infra/tokens';
 import { parse } from '../common/parse';
 import { PlatformService } from './platform.service';
-import { auditLogQuery, sendPasswordResetSchema, setBannerSchema, setMaintenanceSchema, setUserStatusSchema, updateUserSchema, userIdSchema } from './schemas';
+import {
+  addBlockSchema,
+  auditLogQuery,
+  blockIdSchema,
+  changeUserEmailSchema,
+  loginFailuresQuery,
+  sendPasswordResetSchema,
+  setBannerSchema,
+  setMaintenanceSchema,
+  setUserStatusSchema,
+  updateUserSchema,
+  userIdSchema,
+} from './schemas';
 
 /** Solo el propietario de la plataforma, y solo desde el panel central. */
 export function requireOwner(req: AuthRequest): AuthContext {
@@ -31,7 +47,10 @@ export function requireOwner(req: AuthRequest): AuthContext {
 
 @Controller('platform')
 export class PlatformController {
-  constructor(@Inject(PlatformService) private readonly platform: PlatformService) {}
+  constructor(
+    @Inject(PlatformService) private readonly platform: PlatformService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+  ) {}
 
   @Get('users')
   async list(@Req() req: AuthRequest) {
@@ -68,6 +87,14 @@ export class PlatformController {
   async resetTwoFactor(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
     const auth = requireOwner(req);
     await this.platform.resetTwoFactor(parse(userIdSchema, id), auth.userId);
+  }
+
+  /** Cambiar el correo de otra cuenta (le llega un aviso a la dirección antigua). */
+  @Patch('users/:id/email')
+  async changeEmail(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    const { email } = parse(changeUserEmailSchema, body);
+    return this.platform.changeEmail(parse(userIdSchema, id), email, auth.userId);
   }
 
   @Patch('users/:id')
@@ -131,6 +158,35 @@ export class PlatformController {
   async setMaintenance(@Req() req: AuthRequest, @Body() body: unknown) {
     const auth = requireOwner(req);
     return this.platform.setMaintenance(parse(setMaintenanceSchema, body), auth.userId);
+  }
+
+  /** Lista negra de IPs y correos: no pueden registrarse ni iniciar sesión (salvo las cuentas propietarias). */
+  @Get('blocklist')
+  async blocklist(@Req() req: AuthRequest) {
+    requireOwner(req);
+    return { entries: await this.platform.listBlocks() };
+  }
+
+  @Post('blocklist')
+  async addBlock(@Req() req: AuthRequest, @Body() body: unknown) {
+    const auth = requireOwner(req);
+    const ip = clientIp(req.headers ?? {}, req.socket?.remoteAddress, this.config?.PROXY_SHARED_SECRET);
+    return { entry: await this.platform.addBlock(parse(addBlockSchema, body), auth.userId, ip) };
+  }
+
+  @Delete('blocklist/:id')
+  @HttpCode(204)
+  async removeBlock(@Req() req: AuthRequest, @Param('id') id: string): Promise<void> {
+    const auth = requireOwner(req);
+    await this.platform.removeBlock(parse(blockIdSchema, id), auth.userId);
+  }
+
+  /** Inicios de sesión fallidos recientes: por IP, por correo y los últimos. */
+  @Get('login-failures')
+  async loginFailures(@Req() req: AuthRequest, @Query() query: unknown) {
+    requireOwner(req);
+    const { hours } = parse(loginFailuresQuery, query);
+    return this.platform.loginFailures(hours);
   }
 
   /** Lo que ha hecho el propietario en el panel central, lo más reciente primero. */

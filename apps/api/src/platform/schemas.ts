@@ -35,3 +35,29 @@ export const setMaintenanceSchema = z.object({
 export const sendPasswordResetSchema = z.object({
   closeSessions: z.boolean({ message: 'closeSessions debe ser true o false' }),
 });
+
+/** POST /platform/blocklist: el valor se normaliza y se valida después (ver auth/blocklist.ts). */
+export const addBlockSchema = z.object({
+  kind: z.enum(['ip', 'email'], { message: 'kind debe ser "ip" o "email"' }),
+  value: z.string().trim().min(1, 'Escribe una IP, un rango, un correo o un dominio').max(254, 'Como mucho 254 caracteres'),
+  reason: z.string().trim().max(300, 'Como mucho 300 caracteres').default(''),
+  /** null o sin poner: no caduca. */
+  expiresInDays: z.number().int().min(1, 'Al menos 1 día').max(3650, 'Como mucho 3650 días').nullable().default(null),
+});
+
+export const blockIdSchema = z.uuid({ message: 'Identificador de entrada no válido' });
+
+/** GET /platform/login-failures?hours=24 */
+export const loginFailuresQuery = z.object({
+  hours: z.coerce.number().int().min(1).max(24 * 30).default(24),
+});
+
+/** PATCH /platform/users/:id/email */
+export const changeUserEmailSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(254)
+    .pipe(z.email({ message: 'El email no es válido' })),
+});

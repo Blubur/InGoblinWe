@@ -6,6 +6,8 @@ import {
   createEmailVerification,
   createPasswordReset,
   addMembership,
+  claimLoginAlert,
+  countRecentAccountFailures,
   createSession,
   createUser,
   deleteSession,
@@ -13,7 +15,10 @@ import {
   findActiveUserById,
   findMembershipRole,
   findUserByEmail,
+  pruneLoginFailures,
+  recordLoginFailure,
   withTransaction,
+  type LoginFailureReason,
   type Pool,
   type User,
 } from '@goblins/database';
@@ -22,6 +27,7 @@ import type { AuthContext, AuthRole } from './auth';
 import type { PasswordHasher } from './password';
 import type { LoginInput, RegisterInput } from './schemas';
 import { deriveCsrfToken, generateSessionToken, hashToken } from './tokens';
+import type { BlocklistChecker } from './blocklist';
 import { checkSecondFactor, requireSecondFactor } from './two-factor';
 import { escapeMailHtml, type Mailer } from '../mail/mailer';
 
@@ -33,7 +39,27 @@ export interface AuthServiceOptions {
   mailer?: Mailer;
   /** Enlaces con https (producción). */
   secureLinks?: boolean;
+  /** Lista negra de IPs y correos (panel central). Sin ella no se bloquea a nadie. */
+  blocklist?: BlocklistChecker;
 }
+
+/** Quien hace la petición: su IP, para la lista negra y el registro de intentos fallidos. */
+export interface ClientInfo {
+  ip?: string;
+}
+
+/** Intentos fallidos contra una cuenta, en LOGIN_ALERT_WINDOW_MINUTES, que hacen que se le avise por correo. */
+export const LOGIN_ALERT_THRESHOLD = 5;
+export const LOGIN_ALERT_WINDOW_MINUTES = 60;
+/** Como mucho un aviso de intentos fallidos cada tantas horas por cuenta. */
+export const LOGIN_ALERT_COOLDOWN_HOURS = 6;
+
+/** Una de cada tantas anotaciones de intentos fallidos aprovecha para borrar los antiguos. */
+const PRUNE_EVERY = 100;
+
+export const BLOCKED_LOGIN = 'No se puede iniciar sesión desde esta conexión o con ese correo';
+export const BLOCKED_REGISTER_IP = 'No se admiten registros desde esta conexión';
+export const BLOCKED_REGISTER_EMAIL = 'No se admiten registros con ese correo';
 
 /** Cuánto vale un enlace de verificación. */
 export const VERIFICATION_TTL_SECONDS = 48 * 3600;
@@ -68,6 +94,7 @@ function canCreate(user: User, role: AuthRole): boolean {
 
 export class AuthService {
   private readonly logger = new Logger('Cuentas');
+  private readonly pendingAlerts = new Set<Promise<void>>();
 
   constructor(
     private readonly pool: Pool,
@@ -82,17 +109,25 @@ export class AuthService {
    * y únicamente si la contraseña es la de esa cuenta. Quien no la conozca no
    * averigua nada más que "no se pudo".
    */
-  async register(tenant: Tenant, input: RegisterInput, origin: LinkOrigin = { host: undefined }): Promise<SessionResult> {
+  async register(
+    tenant: Tenant,
+    input: RegisterInput,
+    origin: LinkOrigin = { host: undefined },
+    client: ClientInfo = {},
+  ): Promise<SessionResult> {
     const communityId = tenant.kind === 'community' ? tenant.community.id : null;
     const unavailable = new ConflictException(
       'No se pudo completar el registro: el email ya está en uso o la contraseña no coincide con esa cuenta',
     );
+    const blocked = await this.blockedBy(client.ip, input.email);
 
     const existing = await findUserByEmail(this.pool, input.email);
     let user: User;
     if (existing) {
       const matches =
         existing.status === 'active' && (await this.hasher.verify(existing.passwordHash, input.password));
+      // Las cuentas propietarias nunca se quedan fuera por la lista negra.
+      if (blocked && !(matches && existing.isPlatformOwner)) throw this.blockedRegistration(blocked);
       if (!matches) throw unavailable;
       // Con la verificación en dos pasos, unirse a otra comunidad también pide el código.
       requireSecondFactor(await checkSecondFactor(this.pool, existing.id, input.code));
@@ -105,6 +140,7 @@ export class AuthService {
       }
       await addMembership(this.pool, communityId, user.id, 'member');
     } else {
+      if (blocked) throw this.blockedRegistration(blocked);
       const passwordHash = await this.hasher.hash(input.password);
       // Usuario y membresía juntos: no puede quedar una cuenta a medias.
       const created = await withTransaction(this.pool, async (client) => {
@@ -127,15 +163,39 @@ export class AuthService {
     return this.openSession(user, communityId, communityId === null ? platformRole(user) : 'member');
   }
 
-  async login(tenant: Tenant, input: LoginInput): Promise<SessionResult> {
+  async login(tenant: Tenant, input: LoginInput, client: ClientInfo = {}): Promise<SessionResult> {
+    const communityId = tenant.kind === 'community' ? tenant.community.id : null;
+    const failed = (userId: string | null, reason: LoginFailureReason) =>
+      this.recordFailure({ userId, email: input.email, ip: client.ip ?? '', communityId, reason });
+    const blocked = await this.blockedBy(client.ip, input.email);
+
     const user = await findUserByEmail(this.pool, input.email);
     if (!user) {
       await this.hasher.verifyDummy(input.password);
-      throw new UnauthorizedException(INVALID_CREDENTIALS);
+      await failed(null, blocked ? 'blocked' : 'unknown');
+      throw blocked ? new ForbiddenException(BLOCKED_LOGIN) : new UnauthorizedException(INVALID_CREDENTIALS);
     }
     const passwordOk = await this.hasher.verify(user.passwordHash, input.password);
-    if (!passwordOk || user.status !== 'active') throw new UnauthorizedException(INVALID_CREDENTIALS);
-    requireSecondFactor(await checkSecondFactor(this.pool, user.id, input.code));
+    // Las cuentas propietarias entran aunque su IP o su correo estén en la lista negra.
+    if (blocked && !(passwordOk && user.isPlatformOwner && user.status === 'active')) {
+      await failed(user.id, 'blocked');
+      throw new ForbiddenException(BLOCKED_LOGIN);
+    }
+    if (!passwordOk) {
+      await failed(user.id, 'password');
+      this.alertIfRepeated(user, tenant);
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
+    if (user.status !== 'active') {
+      await failed(user.id, 'disabled');
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
+    const secondFactor = await checkSecondFactor(this.pool, user.id, input.code);
+    if (secondFactor === 'invalid') {
+      await failed(user.id, 'two_factor');
+      this.alertIfRepeated(user, tenant);
+    }
+    requireSecondFactor(secondFactor);
 
     if (tenant.kind === 'platform') {
       return this.openSession(user, null, platformRole(user));
@@ -248,8 +308,10 @@ export class AuthService {
    * no sirva para averiguar qué correos tienen cuenta. 'unavailable' solo si este sitio no puede
    * enviar correos, que no depende de la cuenta.
    */
-  async requestPasswordReset(email: string, origin: LinkOrigin): Promise<'sent' | 'unavailable'> {
+  async requestPasswordReset(email: string, origin: LinkOrigin, client: ClientInfo = {}): Promise<'sent' | 'unavailable'> {
     if (!this.options.mailer?.enabled || !origin.host) return 'unavailable';
+    // Desde una IP o a un correo de la lista negra no se envía nada, pero la respuesta es la misma.
+    if (await this.blockedBy(client.ip, email)) return 'sent';
     void (async () => {
       const user = await findUserByEmail(this.pool, email);
       if (user && user.status === 'active') await this.sendPasswordResetEmail(user, origin, null);
@@ -324,6 +386,82 @@ export class AuthService {
     }
   }
 
+  /**
+   * Avisa por correo al propietario del panel central de que otro le ha cambiado el correo de la
+   * cuenta: el aviso va a la dirección antigua, por si no lo ha pedido. false si no se pudo enviar.
+   */
+  async sendEmailChangedNotice(input: { oldEmail: string; displayName: string; newEmail: string }): Promise<boolean> {
+    const mailer = this.options.mailer;
+    if (!mailer?.enabled) return false;
+    const masked = maskEmail(input.newEmail);
+    return mailer.send({
+      to: input.oldEmail,
+      subject: 'Han cambiado el correo de tu cuenta en Goblins',
+      text: `Hola, ${input.displayName}:\n\nEl equipo de Goblins ha cambiado el correo de tu cuenta a ${masked}. A partir de ahora, para entrar tendrás que usar el correo nuevo.\n\nSi no lo has pedido tú, responde a este mensaje o ponte en contacto con el equipo cuanto antes.`,
+      html:
+        `<p>Hola, ${escapeMailHtml(input.displayName)}:</p>` +
+        `<p>El equipo de Goblins ha cambiado el correo de tu cuenta a <strong>${escapeMailHtml(masked)}</strong>. A partir de ahora, para entrar tendrás que usar el correo nuevo.</p>` +
+        `<p style="color:#666">Si no lo has pedido tú, responde a este mensaje o ponte en contacto con el equipo cuanto antes.</p>`,
+    });
+  }
+
+  /** Si la IP o el correo están en la lista negra (y cuál de los dos). */
+  private async blockedBy(ip: string | undefined, email: string): Promise<'ip' | 'email' | null> {
+    const blocklist = this.options.blocklist;
+    if (!blocklist) return null;
+    if (await blocklist.ipBlocked(ip)) return 'ip';
+    if (await blocklist.emailBlocked(email)) return 'email';
+    return null;
+  }
+
+  private blockedRegistration(by: 'ip' | 'email'): ForbiddenException {
+    return new ForbiddenException(by === 'ip' ? BLOCKED_REGISTER_IP : BLOCKED_REGISTER_EMAIL);
+  }
+
+  /** Apunta un intento de entrar fallido. Si falla la anotación, el inicio de sesión sigue su curso. */
+  private async recordFailure(input: Parameters<typeof recordLoginFailure>[1]): Promise<void> {
+    try {
+      await recordLoginFailure(this.pool, input);
+      if (Math.random() < 1 / PRUNE_EVERY) await pruneLoginFailures(this.pool);
+    } catch (error) {
+      this.logger.error(`No se pudo anotar un inicio de sesión fallido: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Tras un intento fallido contra una cuenta: si ya van LOGIN_ALERT_THRESHOLD en la última hora, le
+   * avisa por correo (como mucho uno cada LOGIN_ALERT_COOLDOWN_HOURS). Va aparte, sin hacer esperar
+   * la respuesta del intento.
+   */
+  private alertIfRepeated(user: User, tenant: Tenant): void {
+    const mailer = this.options.mailer;
+    if (!mailer?.enabled) return;
+    const pending = (async () => {
+      const attempts = await countRecentAccountFailures(this.pool, user.id, LOGIN_ALERT_WINDOW_MINUTES);
+      if (attempts < LOGIN_ALERT_THRESHOLD) return;
+      if (!(await claimLoginAlert(this.pool, user.id, LOGIN_ALERT_COOLDOWN_HOURS))) return;
+      const site = tenant.kind === 'community' ? tenant.community.name : 'Goblins';
+      await mailer.send({
+        to: user.email,
+        subject: `Intentos fallidos de entrar en tu cuenta de ${site}`,
+        text: `Hola, ${user.displayName}:\n\nEn la última hora ha habido ${attempts} intentos fallidos de entrar en tu cuenta de ${site} (contraseña o código de verificación incorrectos).\n\nSi has sido tú, no tienes que hacer nada. Si no, te recomendamos cambiar la contraseña desde Mi cuenta y activar la verificación en dos pasos.`,
+        html:
+          `<p>Hola, ${escapeMailHtml(user.displayName)}:</p>` +
+          `<p>En la última hora ha habido <strong>${attempts}</strong> intentos fallidos de entrar en tu cuenta de <strong>${escapeMailHtml(site)}</strong> (contraseña o código de verificación incorrectos).</p>` +
+          `<p>Si has sido tú, no tienes que hacer nada. Si no, te recomendamos cambiar la contraseña desde Mi cuenta y activar la verificación en dos pasos.</p>`,
+      });
+    })();
+    this.pendingAlerts.add(pending);
+    pending
+      .catch((error: unknown) => this.logger.error(`No se pudo avisar de los intentos fallidos: ${String(error)}`))
+      .finally(() => this.pendingAlerts.delete(pending));
+  }
+
+  /** Para las pruebas: espera a que terminen los avisos que van aparte. */
+  async settleAlerts(): Promise<void> {
+    await Promise.allSettled([...this.pendingAlerts]);
+  }
+
   private async openSession(user: User, communityId: string | null, role: AuthRole): Promise<SessionResult> {
     const token = generateSessionToken();
     await createSession(this.pool, {
@@ -346,4 +484,11 @@ export class AuthService {
       },
     };
   }
+}
+
+/** «nombre@dominio.com» → «n•••@dominio.com», para no mostrar el correo entero en un aviso. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return email;
+  return `${email[0]}•••${email.slice(at)}`;
 }

@@ -337,6 +337,26 @@ export type { PasswordResetResult } from './password-resets';
 export { getTwoFactor, startTwoFactorSetup, enableTwoFactor, disableTwoFactor, claimTotpStep, useRecoveryCode } from './two-factor';
 export type { TwoFactorState } from './two-factor';
 export {
+  listBlocks,
+  addBlock,
+  removeBlock,
+  recordLoginFailure,
+  pruneLoginFailures,
+  countRecentAccountFailures,
+  claimLoginAlert,
+  loginFailureSummary,
+  LOGIN_FAILURE_RETENTION_DAYS,
+} from './security';
+export type {
+  BlockKind,
+  BlockEntry,
+  LoginFailureReason,
+  LoginFailureByIp,
+  LoginFailureByEmail,
+  LoginFailureEntry,
+  LoginFailureSummary,
+} from './security';
+export {
   DEFAULT_REPORT_REASONS,
   getModerationSettings,
   saveModerationSettings,

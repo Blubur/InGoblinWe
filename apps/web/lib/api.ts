@@ -153,6 +153,9 @@ export interface PlatformAuditEntry {
     | 'account.promote_owner'
     | 'account.password_reset'
     | 'account.two_factor_reset'
+    | 'account.email'
+    | 'platform.block_add'
+    | 'platform.block_remove'
     | 'platform.banner'
     | 'platform.maintenance'
     | 'library.review'
@@ -163,6 +166,30 @@ export interface PlatformAuditEntry {
   targetId: string | null;
   detail: Record<string, unknown>;
   createdAt: string;
+}
+
+/** Una entrada de la lista negra (panel central). */
+export interface BlockEntry {
+  id: string;
+  kind: 'ip' | 'email';
+  /** IP o rango CIDR; correo completo o «@dominio». */
+  value: string;
+  reason: string;
+  createdByEmail: string | null;
+  createdAt: string;
+  /** null: no caduca. */
+  expiresAt: string | null;
+}
+
+export type LoginFailureReason = 'password' | 'unknown' | 'two_factor' | 'disabled' | 'blocked';
+
+/** GET /platform/login-failures */
+export interface LoginFailureSummary {
+  hours: number;
+  total: number;
+  byIp: { ip: string; attempts: number; emails: number; lastAt: string }[];
+  byEmail: { email: string; userId: string | null; attempts: number; ips: number; lastAt: string }[];
+  recent: { id: string; email: string; ip: string; reason: LoginFailureReason; communitySlug: string | null; createdAt: string }[];
 }
 
 /** Una comunidad de la que una cuenta es miembro, en su ficha del panel central. */

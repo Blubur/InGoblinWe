@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import type { NextFunction, Response } from 'express';
 import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { loadRootEnv } from '@goblins/core';
-import { createTempDatabase, enableTwoFactor, setCanCreateCommunities, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
+import { addBlock, createTempDatabase, enableTwoFactor, setCanCreateCommunities, startTwoFactorSetup, type Pool, type TempDatabase } from '@goblins/database';
 import type { Tenant } from '../tenant/tenant';
 import type { AuthRequest } from './auth';
 import { createAuthMiddleware } from './auth.middleware';
-import { AuthService } from './auth.service';
+import { AuthService, BLOCKED_LOGIN, BLOCKED_REGISTER_EMAIL, BLOCKED_REGISTER_IP, LOGIN_ALERT_THRESHOLD, maskEmail } from './auth.service';
+import { Blocklist } from './blocklist';
 import { PasswordHasher } from './password';
 import { hashToken } from './tokens';
 import { generateTotpSecret, hashRecoveryCode, totpCode, totpStep } from './totp';
@@ -618,4 +619,116 @@ test('dos pasos: entrar pide el código; uno no vale dos veces; los de recuperac
   await assert.rejects(service.register(foroB, { email, displayName: 'X', password: PASSWORD }), (e) => twoFactorCode(e) === TWO_FACTOR_REQUIRED);
   const joined = await service.register(foroB, { email, displayName: 'X', password: PASSWORD, code: 'ijkl-mnop' });
   assert.equal(joined.auth.role, 'member');
+});
+
+// ---------- Lista negra e intentos fallidos ----------
+
+const failuresOf = async (email: string) =>
+  (await pool.query(`SELECT reason, ip, community_id FROM login_failures WHERE email = $1 ORDER BY id`, [email])).rows as {
+    reason: string;
+    ip: string;
+    community_id: string | null;
+  }[];
+
+test('intentos fallidos: se anotan con su motivo, su IP y la comunidad; los correctos no', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const email = newEmail();
+  await register(foroA, email);
+  await service.login(foroA, { email, password: PASSWORD }, { ip: '198.51.100.1' });
+  await rejectsWith(service.login(foroA, { email, password: 'no-es-esta-1' }, { ip: '198.51.100.2' }), UnauthorizedException);
+  await rejectsWith(service.login(platform, { email, password: 'no-es-esta-1' }), UnauthorizedException);
+  const ghost = newEmail();
+  await rejectsWith(service.login(foroA, { email: ghost, password: PASSWORD }, { ip: '198.51.100.3' }), UnauthorizedException);
+  assert.deepEqual(await failuresOf(email), [
+    { reason: 'password', ip: '198.51.100.2', community_id: foroA.kind === 'community' ? foroA.community.id : null },
+    { reason: 'password', ip: '', community_id: null },
+  ]);
+  assert.deepEqual((await failuresOf(ghost)).map((f) => f.reason), ['unknown']);
+
+  // Cuenta suspendida con la contraseña buena: motivo «disabled».
+  const disabled = newEmail();
+  await register(foroA, disabled);
+  await pool.query(`UPDATE users SET status = 'disabled' WHERE email = $1`, [disabled]);
+  await rejectsWith(service.login(foroA, { email: disabled, password: PASSWORD }), UnauthorizedException);
+  assert.deepEqual((await failuresOf(disabled)).map((f) => f.reason), ['disabled']);
+});
+
+test('lista negra: una IP o un correo bloqueados no se registran ni entran; la cuenta propietaria sí', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const blocklist = new Blocklist(pool, 0);
+  const guarded = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), { sessionTtlSeconds: 3600, blocklist });
+  const owner = (await pool.query(`INSERT INTO users (email, display_name, password_hash, is_platform_owner) VALUES ('dueno-bl@example.com', 'Dueño', $1, true) RETURNING id`, [
+    await new PasswordHasher({ memoryCost: 8, timeCost: 1 }).hash(PASSWORD),
+  ])).rows[0].id as string;
+  const member = newEmail();
+  await register(foroA, member);
+  await addBlock(pool, { kind: 'ip', value: '203.0.113.0/24', reason: 'spam', createdBy: owner, expiresInDays: null });
+  await addBlock(pool, { kind: 'email', value: '@basura.test', reason: '', createdBy: owner, expiresInDays: null });
+
+  const forbidden = (message: string) => (e: unknown) => e instanceof ForbiddenException && (e as Error).message === message;
+  const fromBlocked = { ip: '::ffff:203.0.113.50' };
+
+  // Registro: por IP o por correo, con el mensaje que corresponde.
+  await assert.rejects(guarded.register(foroA, { email: newEmail(), displayName: 'X', password: PASSWORD }, undefined, fromBlocked), forbidden(BLOCKED_REGISTER_IP));
+  await assert.rejects(guarded.register(foroA, { email: 'quien@mail.basura.test', displayName: 'X', password: PASSWORD }), forbidden(BLOCKED_REGISTER_EMAIL));
+  await assert.rejects(guarded.register(foroB, { email: member, displayName: 'X', password: PASSWORD }, undefined, fromBlocked), forbidden(BLOCKED_REGISTER_IP));
+  assert.equal((await pool.query(`SELECT 1 FROM users WHERE email = 'quien@mail.basura.test'`)).rowCount, 0);
+
+  // Inicio de sesión: desde la IP bloqueada no entra ni con la contraseña buena (y el intento queda anotado).
+  await assert.rejects(guarded.login(foroA, { email: member, password: PASSWORD }, fromBlocked), forbidden(BLOCKED_LOGIN));
+  await assert.rejects(guarded.login(foroA, { email: newEmail(), password: PASSWORD }, fromBlocked), forbidden(BLOCKED_LOGIN));
+  assert.deepEqual((await failuresOf(member)).map((f) => f.reason), ['blocked']);
+  await guarded.login(foroA, { email: member, password: PASSWORD }, { ip: '203.0.114.1' });
+
+  // La cuenta propietaria entra desde la IP bloqueada (con su contraseña; sin ella, no).
+  const { auth } = await guarded.login(platform, { email: 'dueno-bl@example.com', password: PASSWORD }, fromBlocked);
+  assert.equal(auth.role, 'owner');
+  await assert.rejects(guarded.login(platform, { email: 'dueno-bl@example.com', password: 'no-es-esta-1' }, fromBlocked), forbidden(BLOCKED_LOGIN));
+
+  // Una entrada caducada ya no bloquea.
+  await pool.query(`UPDATE platform_blocklist SET expires_at = now() - interval '1 minute' WHERE value = '203.0.113.0/24'`);
+  await guarded.login(foroA, { email: member, password: PASSWORD }, fromBlocked);
+
+  // «He olvidado mi contraseña» a un correo bloqueado: responde igual y no envía nada.
+  const sent: unknown[] = [];
+  const mailer = { enabled: true, send: async (message: unknown) => (sent.push(message), true) };
+  const withMail = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), { sessionTtlSeconds: 3600, blocklist, mailer });
+  await pool.query(`UPDATE users SET email = 'antes@basura.test' WHERE email = $1`, [member]);
+  assert.equal(await withMail.requestPasswordReset('antes@basura.test', { host: 'foro-a.test' }), 'sent');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(sent.length, 0);
+});
+
+test('intentos fallidos: tras varios seguidos se avisa a la cuenta por correo, una sola vez', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const sent: { to: string; text: string }[] = [];
+  const mailer = { enabled: true, send: async (message: { to: string; text: string }) => (sent.push(message), true) };
+  const alerting = new AuthService(pool, new PasswordHasher({ memoryCost: 8, timeCost: 1 }), { sessionTtlSeconds: 3600, mailer });
+  const email = newEmail();
+  await register(foroA, email);
+  for (let i = 1; i < LOGIN_ALERT_THRESHOLD; i++) {
+    await rejectsWith(alerting.login(foroA, { email, password: `mal-${i}-contraseña` }), UnauthorizedException);
+  }
+  await alerting.settleAlerts();
+  assert.equal(sent.length, 0, 'todavía no');
+  await rejectsWith(alerting.login(foroA, { email, password: 'otra-mal-contraseña' }), UnauthorizedException);
+  await alerting.settleAlerts();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.to, email);
+  assert.match(sent[0]!.text, new RegExp(`${LOGIN_ALERT_THRESHOLD} intentos fallidos`));
+  assert.match(sent[0]!.text, /foro-a/);
+  // Más intentos en seguida no mandan otro correo.
+  for (let i = 0; i < 3; i++) await rejectsWith(alerting.login(platform, { email, password: 'sigue-mal-123' }), UnauthorizedException);
+  await alerting.settleAlerts();
+  assert.equal(sent.length, 1);
+  // Los intentos contra correos sin cuenta no avisan a nadie.
+  const ghost = newEmail();
+  for (let i = 0; i < LOGIN_ALERT_THRESHOLD + 1; i++) await rejectsWith(alerting.login(foroA, { email: ghost, password: 'x-123456789' }), UnauthorizedException);
+  await alerting.settleAlerts();
+  assert.equal(sent.length, 1);
+});
+
+test('maskEmail: deja la primera letra y el dominio', () => {
+  assert.equal(maskEmail('nombre@dominio.com'), 'n•••@dominio.com');
+  assert.equal(maskEmail('raro'), 'raro');
 });

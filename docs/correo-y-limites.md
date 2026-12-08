@@ -39,3 +39,13 @@ Se cuentan en el servidor (Redis), por persona o por IP. Al pasarse, la API resp
 | Datos de extensiones | 120 por minuto y extensión |
 
 La IP llega del proxy de la web (`x-goblins-client-ip`). La API solo la cree si viene con `PROXY_SHARED_SECRET`; si no, usa la de la conexión. Los límites están en `apps/api/src/common/rate-limit.ts` (`LIMITS`).
+
+## Lista negra e inicios de sesión fallidos
+
+En el panel central › **Seguridad** (solo la propietaria):
+
+- **Inicios de sesión fallidos**: los de las últimas 24 horas, 7 días o 30 días, agrupados por IP y por correo, y los últimos intentos con su motivo (contraseña incorrecta, correo sin cuenta, código de verificación incorrecto, cuenta suspendida o lista negra). Desde una IP se puede bloquear con un clic (30 días). Se guardan 30 días (tabla `login_failures`).
+- **Aviso a la cuenta**: con 5 intentos fallidos (contraseña o código) en una hora, a la cuenta le llega un correo para que cambie la contraseña si no ha sido ella. Como mucho uno cada 6 horas. Necesita Resend configurado.
+- **Lista negra** (tabla `platform_blocklist`): IPs, rangos CIDR (como mucho /8 en IPv4 y /16 en IPv6), correos completos y dominios enteros (`@dominio.com`, incluye sus subdominios). Lo que esté en la lista no puede registrarse ni iniciar sesión en ninguna comunidad ni en el panel central, ni cambiar su correo a uno bloqueado desde Mi cuenta; «He olvidado mi contraseña» responde igual pero no envía nada. Las entradas pueden caducar solas. Las **cuentas propietarias siempre entran**, aunque su IP esté en la lista. Cada servidor de la API guarda la lista 30 segundos en memoria: un cambio llega al instante al servidor que lo hizo y en 30 segundos como mucho a los demás.
+
+La IP es la misma que la de los límites de intentos: sin `PROXY_SHARED_SECRET` bien puesto en la web y la API, todas las peticiones llegan con la IP del proxy, y bloquearla dejaría fuera a todo el mundo (salvo a las cuentas propietarias).
