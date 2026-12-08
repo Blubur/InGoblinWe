@@ -18,7 +18,7 @@ import {
 } from '../../../components/ProfileSections';
 import { api, type InventoryView, type ProfileCommunity, type ProfileField, type ProfileFieldValue, type PublicProfile } from '../../../lib/api';
 import { formatDate, profilePath } from '../../../lib/format';
-import { rememberShortId } from '../../../lib/shortLinks';
+import { characterHref, rememberShortId, useShortLinks } from '../../../lib/shortLinks';
 
 /** /users/<id> y /u<número> (dirección corta, por la reescritura de next.config.ts). */
 export default function UserProfilePage() {
@@ -39,6 +39,10 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
       if (!result.ok) return setError(result.message);
       setProfile(result.data.profile);
       rememberShortId('user', result.data.profile.id, result.data.profile.memberNumber);
+      // Sus personajes ya traen su número: los enlaces salen cortos (/pj12) sin pedirlo.
+      for (const section of result.data.profile.sections ?? []) {
+        for (const character of section.characters ?? []) rememberShortId('character', character.id, character.characterNumber);
+      }
       // Si se entró por /users/<id>, la barra de direcciones pasa a mostrar la corta (/u23), sin recargar.
       const short = profilePath(result.data.profile.memberNumber);
       if (window.location.pathname !== short) {
@@ -104,6 +108,7 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
   }, [showInventory, profile]);
 
   // Datos de la plantilla templates/perfil.html (los mismos que pinta el diseño original).
+  const shortLinks = useShortLinks();
   const templateData = useMemo(() => {
     if (!profile) return {};
     const communities = (items: ProfileCommunity[]) => items.map((c) => ({ nombre: c.name, host: c.host ?? '' }));
@@ -168,14 +173,16 @@ function Profile({ userId: userRef, myId }: { userId: string; myId: string }) {
             })),
             personajes: (section.characters ?? []).map((character) => ({
               nombre: character.name,
-              url: `/pj${character.characterNumber}`,
+              url: characterHref(character.id),
               avatar_url: character.avatarUrl,
             })),
           };
         }),
       },
     };
-  }, [profile, userId, myId, showInventory, inventory, currency, fieldDefs]);
+    // shortLinks: vuelve a hacer los enlaces cuando llegan números cortos.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, userId, myId, showInventory, inventory, currency, fieldDefs, shortLinks]);
 
   if (error) {
     return (

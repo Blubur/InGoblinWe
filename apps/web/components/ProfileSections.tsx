@@ -12,6 +12,7 @@ import {
   type PublicProfile,
 } from '../lib/api';
 import { formatDate, profilePath } from '../lib/format';
+import { characterHref } from '../lib/shortLinks';
 import { Avatar } from './Avatar';
 import { FieldEditor } from './FieldEditor';
 import { FieldList } from './FieldValue';
@@ -322,7 +323,7 @@ export function ProfileSectionBody({ section, ctx }: { section: ProfileSectionVi
         <ul className="profile-characters">
           {characters.map((character) => (
             <li key={character.id}>
-              <Link href={`/pj${character.characterNumber}`}>
+              <Link href={characterHref(character.id)}>
                 <Avatar name={character.name} url={character.avatarUrl} size="sm" />
                 <span>{character.name}</span>
               </Link>
