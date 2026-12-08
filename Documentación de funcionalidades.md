@@ -302,7 +302,6 @@ Todo es por variables de entorno, validadas al arrancar con zod (`packages/core/
 - Mover un foro con subforos a otra categoría (bloqueado por diseño hasta que exista una operación explícita).
 - Rendimiento: `listUnlistedTopicIds` y `listBlockedTopicIds` recorren los temas privados; habrá que pasarlos a SQL o cachearlos por comunidad si crece el volumen.
 - Aplazado por ser uso privado: dominio aparte y sandbox estricto para el JavaScript de usuario, RLS de PostgreSQL, análisis de recursos de la biblioteca y límites de uso.
-- Documentación: el README está desactualizado respecto al código (estado de fases y funcionalidades). Conviene actualizarlo.
 
 ## 11. Decisiones de arquitectura (ADR)
 
