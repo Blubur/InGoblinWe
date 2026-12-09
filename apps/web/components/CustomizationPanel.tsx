@@ -14,6 +14,7 @@ import {
   type CustomizationListing,
   type CustomizationVersion,
 } from '../lib/api';
+import { previewTarget } from '../lib/previewTarget';
 import { formatDate } from '../lib/format';
 import { useAdminMenu, useAdminSearch } from './AdminShell';
 import { Menu, MenuItem } from './admin/Workspace';
@@ -512,19 +513,41 @@ export function CustomizationPanel() {
     return window.confirm(`Hay cambios sin guardar en ${unsaved.join(', ')}; no entrarán en ${action}. ¿Seguir?`);
   }
 
-  /** Comprueba el entorno y, si se pide, abre la vista previa (como administrador o como miembro). */
+  /**
+   * Comprueba el entorno y, si se pide, abre la vista previa (como administrador o como miembro)
+   * en la página donde se ve el archivo abierto: la plantilla del tema abre un tema, la del perfil
+   * tu perfil, una página propia su /p/<nombre>… (ver lib/previewTarget.ts).
+   */
   async function check(openPreview: false | 'admin' | 'miembro') {
     if (!listing || !confirmUnsaved(openPreview ? 'la vista previa' : 'la comprobación')) return;
+    // La pestaña se abre ya, con el clic (si se abre después de esperar a la API, el navegador
+    // puede bloquearla); luego se le pone la dirección.
+    const tab = openPreview ? window.open('about:blank', '_blank') : null;
+    if (tab) tab.opener = null;
     setBusy(openPreview ? 'preview' : 'check');
-    const result = await api<BuildResponse>(`/customization/preview?entorno=${listing.environment.id}`);
+    const [result, target] = await Promise.all([
+      api<BuildResponse>(`/customization/preview?entorno=${listing.environment.id}`),
+      openPreview ? previewTarget(active?.file.path) : Promise.resolve(undefined),
+    ]);
     setBusy(undefined);
-    if (!result.ok) return setError(result.message);
-    if (!result.data.ok) return setProblems(result.data.problems);
+    const fail = (apply: () => void) => {
+      tab?.close();
+      apply();
+    };
+    if (!result.ok) return fail(() => setError(result.message));
+    if (!result.data.ok) {
+      const problems = result.data.problems;
+      return fail(() => setProblems(problems));
+    }
     setProblems([]);
-    if (openPreview) {
+    if (openPreview && target) {
       const como = openPreview === 'miembro' ? '&como=miembro' : '';
-      window.open(`/?vista-previa=1&entorno=${listing.environment.id}${como}`, '_blank', 'noopener');
-    } else flash('Todo correcto: se puede publicar.');
+      const [path, hash] = target.path.split('#');
+      const url = `${path}${path!.includes('?') ? '&' : '?'}vista-previa=1&entorno=${listing.environment.id}${como}${hash ? `#${hash}` : ''}`;
+      if (tab) tab.location.href = url;
+      else window.open(url, '_blank', 'noopener');
+      if (target.note) flash(target.note);
+    } else if (!openPreview) flash('Todo correcto: se puede publicar.');
   }
 
   async function publish() {
@@ -796,7 +819,10 @@ export function CustomizationPanel() {
                 <MenuItem close={close} onSelect={() => void check(false)}>
                   Solo comprobar si hay errores
                 </MenuItem>
-                <p className="ws-menu-hint">Se abre en otra pestaña con lo guardado de «{listing.environment.name}». Nadie más lo ve.</p>
+                <p className="ws-menu-hint">
+                  Se abre en otra pestaña{active ? `, en la página donde se ve ${active.file.path},` : ''} con lo guardado de «
+                  {listing.environment.name}». Nadie más lo ve.
+                </p>
               </>
             )}
           </Menu>

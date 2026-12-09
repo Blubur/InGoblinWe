@@ -398,6 +398,25 @@ export function PublicTemplates({ communityName, children }: { communityName: st
 
   useEffect(() => {
     let cancelled = false;
+    // Vista previa desde Personalización (?vista-previa&entorno=…): lo guardado de ese entorno.
+    // Solo funciona con la sesión de un administrador; si no, lo publicado.
+    const query = new URLSearchParams(window.location.search);
+    const environment = query.get('entorno');
+    if (query.has('vista-previa')) {
+      const suffix = environment && /^[0-9a-f-]{36}$/i.test(environment) ? `?entorno=${environment}` : '';
+      void api<{ ok: true; site: SiteCustomization } | { ok: false }>(`/customization/preview${suffix}`).then(async (result) => {
+        if (cancelled) return;
+        if (result.ok && result.data.ok) {
+          const { css, library, baseCss, zones, variables } = result.data.site;
+          return setSite({ css, library, baseCss, zones, variables });
+        }
+        const published = await api<{ site: PublicSite | null }>('/customization/public');
+        if (!cancelled) setSite(published.ok ? published.data.site : null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     void api<{ site: PublicSite | null }>('/customization/public').then((result) => {
       if (!cancelled) setSite(result.ok ? result.data.site : null);
     });
