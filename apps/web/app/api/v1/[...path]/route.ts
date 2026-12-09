@@ -17,6 +17,10 @@ const PROXY_SECRET_HEADER = 'x-goblins-proxy-secret';
 const CLIENT_IP_HEADER = 'x-goblins-client-ip';
 const PASS_THROUGH = ['cookie', 'content-type', 'accept', 'origin', 'x-csrf-token'];
 const TIMEOUT_MS = 10_000;
+// Descargas de archivos (la copia de seguridad del panel central): pasan tal cual, sin leerlas
+// enteras en memoria, y con más tiempo.
+const DOWNLOAD_PATHS = ['/api/v1/platform/backup'];
+const DOWNLOAD_TIMEOUT_MS = 280_000;
 
 // Huella del secreto (8 primeros caracteres de su SHA-256), registrada una vez por instancia:
 // se compara con la que escribe la API al arrancar, sin revelar el secreto.
@@ -89,7 +93,7 @@ async function forwardToApi(req: NextRequest): Promise<Response> {
       body: hasBody ? await req.text() : undefined,
       redirect: 'manual',
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(DOWNLOAD_PATHS.includes(req.nextUrl.pathname) ? DOWNLOAD_TIMEOUT_MS : TIMEOUT_MS),
     });
   } catch (error) {
     console.error('[proxy] no se pudo contactar con la API:', error instanceof Error ? error.name : String(error));
@@ -109,6 +113,12 @@ async function forwardToApi(req: NextRequest): Promise<Response> {
   if (contentType) responseHeaders.set('content-type', contentType);
   for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append('set-cookie', cookie);
   responseHeaders.set('cache-control', 'no-store');
+
+  const disposition = upstream.headers.get('content-disposition');
+  if (disposition?.startsWith('attachment') && upstream.ok && upstream.body) {
+    responseHeaders.set('content-disposition', disposition);
+    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+  }
 
   const body = upstream.status === 204 || upstream.status === 304 ? null : await upstream.text();
   return new Response(body, { status: upstream.status, headers: responseHeaders });

@@ -108,7 +108,8 @@ nuevas se aplican solas al arrancar la API (cada una en su transacción; si una 
 arranca y la versión anterior de los datos queda intacta). Los datos no se tocan.
 `--sin-git` reconstruye con el código que ya tienes.
 
-Antes de actualizar conviene hacer una copia de la base de datos:
+Antes de actualizar conviene hacer una copia de la base de datos (también se puede descargar desde el
+panel central; ver `docs/copias-de-seguridad.md`):
 
 ```bash
 docker compose -f deploy/docker-compose.yml exec -T postgres pg_dump -U goblins -Fc goblins > copia-$(date +%F).dump

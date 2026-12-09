@@ -5901,6 +5901,29 @@
         }
       }
     },
+    "/api/v1/platform/backup": {
+      "get": {
+        "operationId": "PlatformController_backup",
+        "tags": [
+          "platform"
+        ],
+        "summary": "Descarga una copia de seguridad de toda la plataforma (.jsonl.gz). Se restaura con",
+        "description": "`pnpm db:restore <archivo>` en una base de datos vacía (ver docs/copias-de-seguridad.md).\n\n**Acceso:** Solo cuentas propietarias de la plataforma.",
+        "security": [
+          {
+            "sesion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Correcto"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/platform/banner": {
       "get": {
         "operationId": "PlatformController_getBanner",

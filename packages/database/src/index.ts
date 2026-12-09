@@ -477,3 +477,5 @@ export type {
 } from './library';
 export { searchCommunity, isEmptySearch, SEARCH_KINDS, SEARCH_ORDERS, SEARCH_MARK_START, SEARCH_MARK_END } from './search';
 export type { SearchKind, SearchOrder, SearchOptions, SearchPostHit, SearchTopicHit, SearchResult } from './search';
+export { backupLines, backupTables, restoreBackup, BACKUP_EXCLUDED_TABLES, BACKUP_FORMAT, BACKUP_VERSION } from './backup';
+export type { BackupTable, BackupHeader, RestoreResult } from './backup';

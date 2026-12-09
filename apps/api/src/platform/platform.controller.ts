@@ -13,8 +13,13 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import type { Response } from 'express';
 import type { AppConfig } from '@goblins/core';
 import type { AuthContext, AuthRequest } from '../auth/auth';
 import { clientIp } from '../auth/tenant-ip';
@@ -51,6 +56,27 @@ export class PlatformController {
     @Inject(PlatformService) private readonly platform: PlatformService,
     @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
   ) {}
+
+  /**
+   * Descarga una copia de seguridad de toda la plataforma (.jsonl.gz). Se restaura con
+   * `pnpm db:restore <archivo>` en una base de datos vacía (ver docs/copias-de-seguridad.md).
+   */
+  @Get('backup')
+  async backup(@Req() req: AuthRequest, @Res() res: Response) {
+    const auth = requireOwner(req);
+    const { fileName, lines } = await this.platform.backup(auth.userId);
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await pipeline(Readable.from(lines), createGzip(), res);
+    } catch (error) {
+      // Ya se habían enviado las cabeceras: se corta la descarga (el archivo queda sin su línea
+      // final y la restauración lo rechaza por incompleto).
+      console.error('[copia] la copia de seguridad falló:', error instanceof Error ? error.message : error);
+      res.destroy();
+    }
+  }
 
   @Get('users')
   async list(@Req() req: AuthRequest) {

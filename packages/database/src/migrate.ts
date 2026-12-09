@@ -24,6 +24,8 @@ export interface MigrationResult {
 export interface RunOptions {
   dir?: string;
   log?: (message: string) => void;
+  /** Aplicar solo hasta esta migración, incluida (para restaurar una copia antigua). */
+  until?: string;
 }
 
 /** Windows puede entregar CRLF; se normaliza para que el checksum no dependa del sistema. */
@@ -66,7 +68,7 @@ export function loadMigrations(dir: string = MIGRATIONS_DIR): Migration[] {
  */
 export async function runMigrations(pool: Pool, options: RunOptions = {}): Promise<MigrationResult> {
   const log = options.log ?? (() => undefined);
-  const migrations = loadMigrations(options.dir);
+  const migrations = loadMigrations(options.dir).filter((migration) => !options.until || migration.name <= options.until);
 
   const client = await pool.connect();
   const applied: string[] = [];

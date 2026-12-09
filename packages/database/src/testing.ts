@@ -9,7 +9,8 @@ export interface TempDatabase {
 }
 
 /**
- * Crea una base de datos temporal con todas las migraciones aplicadas, para
+ * Crea una base de datos temporal con todas las migraciones aplicadas (o vacía, con
+ * migrate: false), para
  * pruebas de integración. Devuelve la razón si no hay PostgreSQL.
  *
  * Solo trabaja contra un PostgreSQL de esta misma máquina: si DATABASE_URL apunta a un servidor
@@ -18,6 +19,7 @@ export interface TempDatabase {
  */
 export async function createTempDatabase(
   adminUrl: string | undefined,
+  options: { migrate?: boolean } = {},
 ): Promise<{ db: TempDatabase; skipReason?: undefined } | { db?: undefined; skipReason: string }> {
   if (!adminUrl) return { skipReason: 'DATABASE_URL no definida' };
   if (!isLocalDatabaseUrl(adminUrl) && process.env.GOBLINS_TEST_ALLOW_REMOTE !== '1') {
@@ -34,7 +36,7 @@ export async function createTempDatabase(
     const url = new URL(adminUrl);
     url.pathname = `/${name}`;
     pool = new Pool({ connectionString: url.toString(), max: 4 });
-    await runMigrations(pool);
+    if (options.migrate !== false) await runMigrations(pool);
   } catch (error) {
     await pool?.end().catch(() => undefined);
     await admin.end().catch(() => undefined);

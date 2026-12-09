@@ -8,7 +8,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "tsc -p tsconfig.json --outDir dist-test && node --test \"dist-test/**/*.test.js\"",
-    "migrate": "node dist/cli.js"
+    "migrate": "node dist/cli.js",
+    "restore": "node dist/restore-cli.js",
+    "backup": "node dist/backup-cli.js"
   },
   "dependencies": {
     "@goblins/core": "workspace:*",

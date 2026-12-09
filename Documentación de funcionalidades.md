@@ -50,6 +50,7 @@ El **panel central** (`/panel` en el host de la plataforma) lo usa el propietari
 - Gestionar cuentas y activar o retirar el permiso de **crear comunidades** a otras personas (retirarlo no afecta a las que ya administran).
 - Cambiar el **correo** de una cuenta (a la dirección antigua le llega un aviso y el nuevo queda sin confirmar).
 - **Seguridad**: inicios de sesión fallidos (por IP y por correo) y **lista negra** de IPs, rangos, correos y dominios que no pueden registrarse ni entrar (las cuentas propietarias siempre entran). Detalle en `docs/correo-y-limites.md`.
+- **Copias de seguridad**: el propietario descarga desde el Escritorio del panel central una copia de toda la plataforma (`GET /platform/backup`, `.jsonl.gz`, queda en el registro). También `pnpm db:backup` desde un ordenador y `pnpm db:restore <archivo>` para restaurar en una base vacía. Guía: `docs/copias-de-seguridad.md`.
 
 Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tienen visibilidad propia: el acceso fino vive dentro de cada una.
 

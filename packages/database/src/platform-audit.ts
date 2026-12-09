@@ -66,6 +66,7 @@ export type PlatformAuditAction =
   | 'platform.block_remove'
   | 'platform.banner'
   | 'platform.maintenance'
+  | 'platform.backup'
   | 'library.review'
   | 'library.status'
   | 'library.featured'

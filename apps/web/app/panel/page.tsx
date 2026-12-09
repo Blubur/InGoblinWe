@@ -39,6 +39,7 @@ const AUDIT_LABELS: Record<PlatformAuditEntry['action'], string> = {
   'platform.block_remove': 'quitó de la lista negra la entrada',
   'platform.banner': 'cambió el aviso global',
   'platform.maintenance': 'cambió el modo mantenimiento',
+  'platform.backup': 'descargó una copia de seguridad',
   'library.review': 'revisó una versión de la biblioteca',
   'library.status': 'cambió el estado del recurso de la biblioteca',
   'library.featured': 'cambió los destacados de la biblioteca:',
@@ -806,6 +807,30 @@ export default function PanelPage() {
             </button>
             <p className="muted small-text">El cambio tarda unos segundos en llegar a todas las comunidades.</p>
           </form>
+          <h3>Copia de seguridad</h3>
+          <div className="card">
+            <p className="muted">
+              Descarga una copia de toda la plataforma: comunidades, cuentas, foros, temas, mensajes, personalización,
+              biblioteca y ajustes (no entran las sesiones abiertas ni los enlaces de un solo uso). Es un archivo
+              comprimido <code>.jsonl.gz</code>.
+            </p>
+            <p className="error small-text">
+              Guárdala en un sitio seguro: contiene los correos y las contraseñas cifradas de todas las cuentas.
+            </p>
+            <a
+              className="button-link margen"
+              href="/api/v1/platform/backup"
+              download
+              onClick={() => window.setTimeout(() => void loadAuditLog(), 3000)}
+            >
+              Descargar copia
+            </a>
+            <p className="muted small-text">
+              Para restaurarla: <code>pnpm db:restore archivo.jsonl.gz</code> contra una base de datos vacía. Si la
+              plataforma crece mucho y la descarga se corta, haz la copia desde tu ordenador con{' '}
+              <code>pnpm db:backup</code> (guía: <code>docs/copias-de-seguridad.md</code>).
+            </p>
+          </div>
           <h3>Crecimiento (últimas semanas)</h3>
           {growth.length === 0 ? (
             <p className="muted">Todavía no hay datos suficientes.</p>

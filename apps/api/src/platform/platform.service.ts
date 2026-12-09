@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   addBlock,
+  backupLines,
   changeEmail,
   deleteAllUserSessions,
   listBlocks,
@@ -216,6 +217,16 @@ export class PlatformService {
       detail: { message: maintenance.message, enabled: maintenance.enabled },
     });
     return maintenance;
+  }
+
+  /**
+   * Copia de seguridad de toda la plataforma (líneas JSON, ver packages/database/src/backup.ts).
+   * Queda anotada en el registro antes de empezar.
+   */
+  async backup(actorUserId: string, now: Date = new Date()): Promise<{ fileName: string; lines: AsyncGenerator<string> }> {
+    await logPlatformAction(this.pool, { actorUserId, action: 'platform.backup', targetType: 'platform' });
+    const stamp = now.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+    return { fileName: `goblins-copia-${stamp}.jsonl.gz`, lines: backupLines(this.pool, now) };
   }
 
   auditLog(options: { before?: string; limit?: number } = {}): Promise<PlatformAuditEntry[]> {
