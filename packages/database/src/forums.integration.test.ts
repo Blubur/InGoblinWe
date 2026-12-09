@@ -14,6 +14,7 @@ import {
   updateForum,
   type Forum,
 } from './forums';
+import { createGroup, listGroups, updateGroup } from './groups';
 import { addMembership } from './memberships';
 import {
   countContentByAuthor,
@@ -484,4 +485,34 @@ test('editar y borrar mensajes: el borrado deja hueco y no cuenta en el perfil; 
   assert.equal(await findTopic(temp!.pool, w.communityId, created.topic.id), null);
   assert.equal((await temp!.pool.query(`SELECT 1 FROM posts WHERE topic_id = $1`, [created.topic.id])).rowCount, 0);
   assert.equal(await deleteTopic(temp!.pool, w.communityId, created.topic.id), false);
+});
+
+test('iconos: categorías, foros y grupos guardan, cambian y quitan su icono', async (t) => {
+  if (skipIfNoDb(t)) return;
+  const w = await world();
+  assert.equal(w.forum.icon, '');
+  const category = await createCategory(temp!.pool, w.communityId, { name: 'Con icono', icon: 'dados' });
+  assert.equal(category.icon, 'dados');
+  const renamed = await updateCategory(temp!.pool, w.communityId, category.id, { name: 'Otra' });
+  assert.equal(renamed!.icon, 'dados', 'sin icon, se queda');
+  const cleared = await updateCategory(temp!.pool, w.communityId, category.id, { icon: '' });
+  assert.equal(cleared!.icon, '');
+
+  const forum = await createForum(temp!.pool, w.communityId, { categoryId: w.categoryId, name: 'Taberna', icon: 'mi-jarra' });
+  assert.ok(forum.ok);
+  assert.equal(forum.forum.icon, 'mi-jarra');
+  const changed = await updateForum(temp!.pool, w.communityId, forum.forum.id, { icon: 'corona' });
+  assert.equal(changed!.icon, 'corona');
+  assert.equal((await listForums(temp!.pool, w.communityId)).find((f) => f.id === forum.forum.id)!.icon, 'corona');
+
+  const group = await createGroup(temp!.pool, w.communityId, { name: 'Bardos', icon: 'musica' });
+  assert.ok(group.ok);
+  assert.equal(group.group.icon, 'musica');
+  const updated = await updateGroup(temp!.pool, w.communityId, group.group.id, { icon: 'pluma' });
+  assert.ok(updated.ok);
+  assert.equal(updated.group.icon, 'pluma');
+  assert.equal((await listGroups(temp!.pool, w.communityId)).find((g) => g.id === group.group.id)!.icon, 'pluma');
+
+  // La base de datos solo admite nombres.
+  assert.equal(await sqlCode(updateCategory(temp!.pool, w.communityId, category.id, { icon: '<svg>' })), '23514');
 });

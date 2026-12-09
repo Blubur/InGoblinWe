@@ -80,6 +80,8 @@ export interface TemplateForum {
   id: string;
   nombre: string;
   descripcion: string;
+  /** Nombre del icono ('' sin icono): {{ foro.icono | icono }}. */
+  icono: string;
   url: string;
   temas: number;
   bloqueado: boolean;
@@ -90,7 +92,7 @@ export interface TemplateForum {
 export interface TemplateContext {
   comunidad: { nombre: string; url: string };
   usuario: { id: string; nombre: string; avatar: string; es_admin: boolean; perfil_url: string };
-  categorias: { nombre: string; foros: TemplateForum[] }[];
+  categorias: { nombre: string; icono: string; foros: TemplateForum[] }[];
   foros: TemplateForum[];
   ultimos_temas: {
     id: string;
@@ -576,6 +578,7 @@ export class CustomizationService {
       id: forum.id,
       nombre: forum.name,
       descripcion: forum.description,
+      icono: forum.icon,
       url: `/forums/${forum.id}`,
       temas: forum.topicCount,
       bloqueado: forum.isLocked,
@@ -594,6 +597,7 @@ export class CustomizationService {
         .filter((category) => category.accessible)
         .map((category) => ({
           nombre: category.name,
+          icono: category.icon,
           foros: open.filter((forum) => forum.categoryId === category.id && !forum.parentForumId).map(forumView),
         })),
       foros: open.map((forum) => ({ ...forumView(forum), subforos: [] })),

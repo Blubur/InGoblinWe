@@ -18,6 +18,8 @@ export interface Category {
   id: string;
   communityId: string;
   name: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon: string;
   position: number;
   access: 'public' | 'private';
   visibility: 'visible' | 'secret';
@@ -31,6 +33,8 @@ export interface Forum {
   parentForumId: string | null;
   name: string;
   description: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon: string;
   position: number;
   isLocked: boolean;
   access: 'public' | 'private';
@@ -39,7 +43,7 @@ export interface Forum {
   createdAt: Date;
 }
 
-const CATEGORY_COLUMNS = `id, community_id AS "communityId", name, position, access, visibility, created_at AS "createdAt"`;
+const CATEGORY_COLUMNS = `id, community_id AS "communityId", name, icon, position, access, visibility, created_at AS "createdAt"`;
 
 /**
  * Columnas de un foro. excludeParam es el marcador ($2, por ejemplo) de una lista de temas que
@@ -48,7 +52,7 @@ const CATEGORY_COLUMNS = `id, community_id AS "communityId", name, position, acc
 function forumColumns(excludeParam?: string): string {
   const exclude = excludeParam ? ` AND t.id <> ALL(${excludeParam}::uuid[])` : '';
   return `f.id, f.community_id AS "communityId", f.category_id AS "categoryId",
-  f.parent_forum_id AS "parentForumId", f.name, f.description, f.position,
+  f.parent_forum_id AS "parentForumId", f.name, f.description, f.icon, f.position,
   f.is_locked AS "isLocked", f.access, f.visibility, f.created_at AS "createdAt",
   (SELECT count(*)::int FROM topics t WHERE t.community_id = f.community_id AND t.forum_id = f.id${exclude}) AS "topicCount"`;
 }
@@ -58,13 +62,13 @@ const FORUM_COLUMNS = forumColumns();
 export async function createCategory(
   db: Queryable,
   communityId: string,
-  input: { name: string; position?: number },
+  input: { name: string; position?: number; icon?: string },
 ): Promise<Category> {
   const result = await db.query<Category>(
-    `INSERT INTO categories (community_id, name, position)
-     VALUES ($1, $2, $3)
+    `INSERT INTO categories (community_id, name, position, icon)
+     VALUES ($1, $2, $3, $4)
      RETURNING ${CATEGORY_COLUMNS}`,
-    [communityId, input.name, input.position ?? 0],
+    [communityId, input.name, input.position ?? 0, input.icon ?? ''],
   );
   return result.rows[0]!;
 }
@@ -82,14 +86,14 @@ export async function updateCategory(
   db: Queryable,
   communityId: string,
   categoryId: string,
-  changes: { name?: string; position?: number },
+  changes: { name?: string; position?: number; icon?: string },
 ): Promise<Category | null> {
   const result = await db.query<Category>(
     `UPDATE categories
-        SET name = COALESCE($3, name), position = COALESCE($4, position), updated_at = now()
+        SET name = COALESCE($3, name), position = COALESCE($4, position), icon = COALESCE($5, icon), updated_at = now()
       WHERE community_id = $1 AND id = $2
       RETURNING ${CATEGORY_COLUMNS}`,
-    [communityId, categoryId, changes.name ?? null, changes.position ?? null],
+    [communityId, categoryId, changes.name ?? null, changes.position ?? null, changes.icon ?? null],
   );
   return result.rows[0] ?? null;
 }
@@ -119,13 +123,13 @@ export type CreateForumResult = { ok: true; forum: Forum } | { ok: false; reason
 export async function createForum(
   db: Queryable,
   communityId: string,
-  input: { categoryId: string; parentForumId?: string; name: string; description?: string; position?: number },
+  input: { categoryId: string; parentForumId?: string; name: string; description?: string; position?: number; icon?: string },
 ): Promise<CreateForumResult> {
   try {
     const result = await db.query<Forum>(
       `WITH inserted AS (
-         INSERT INTO forums (community_id, category_id, parent_forum_id, name, description, position)
-         VALUES ($1, $2, $3, $4, $5, $6)
+         INSERT INTO forums (community_id, category_id, parent_forum_id, name, description, position, icon)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING *
        )
        SELECT ${FORUM_COLUMNS} FROM inserted f`,
@@ -136,6 +140,7 @@ export async function createForum(
         input.name,
         input.description ?? '',
         input.position ?? 0,
+        input.icon ?? '',
       ],
     );
     return { ok: true, forum: result.rows[0]! };
@@ -178,7 +183,7 @@ export async function updateForum(
   db: Queryable,
   communityId: string,
   forumId: string,
-  changes: { name?: string; description?: string; position?: number; isLocked?: boolean },
+  changes: { name?: string; description?: string; position?: number; isLocked?: boolean; icon?: string },
 ): Promise<Forum | null> {
   const result = await db.query<Forum>(
     `WITH updated AS (
@@ -187,6 +192,7 @@ export async function updateForum(
               description = COALESCE($4, description),
               position = COALESCE($5, position),
               is_locked = COALESCE($6, is_locked),
+              icon = COALESCE($7, icon),
               updated_at = now()
         WHERE community_id = $1 AND id = $2
         RETURNING *
@@ -199,6 +205,7 @@ export async function updateForum(
       changes.description ?? null,
       changes.position ?? null,
       changes.isLocked ?? null,
+      changes.icon ?? null,
     ],
   );
   return result.rows[0] ?? null;

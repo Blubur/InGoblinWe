@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { api, type Category, type Forum, type Group, type ModerationLogEntry, type ModerationSettings, type ModerationSummary, type Report } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { userHref, useShortLinks } from '../lib/shortLinks';
 import { refreshModerationSummary, useAdminTools, useShellCommunityName, type Session } from './CommunityShell';
 import { ACTION_LABELS } from './moderation/ModerationPage';
 import { Workspace, WsEmpty, WsLoading, WsPage } from './admin/Workspace';
+import { EntityIcon, IconField } from './EntityIcon';
 
 /** «hace 12 min», «hace 3 h», «ayer» o la fecha. */
 function timeAgo(iso: string): string {
@@ -166,6 +167,68 @@ interface Stat {
  * /admin: el Escritorio. Cifras, la cola de moderación (si modera algo), la estructura del foro,
  * el registro del equipo y los grupos. Cada bloque sale solo si quien mira puede verlo.
  */
+/**
+ * Editar una categoría o un foro desde la tabla de Estructura: nombre, icono y (en los foros)
+ * descripción. PATCH /categories/:id o /forums/:id.
+ */
+function StructureEditor({
+  kind,
+  item,
+  onSaved,
+  onCancel,
+}: {
+  kind: 'categories' | 'forums';
+  item: Category | Forum;
+  onSaved: (updated: Category | Forum) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(item.name);
+  const [description, setDescription] = useState('description' in item ? item.description : '');
+  const [icon, setIcon] = useState(item.icon ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    const body: Record<string, string> = { name, icon };
+    if (kind === 'forums') body.description = description;
+    const result = await api<{ category?: Category; forum?: Forum }>(`/${kind}/${item.id}`, { method: 'PATCH', body });
+    setBusy(false);
+    if (!result.ok) return setError(result.message);
+    const updated = kind === 'forums' ? result.data.forum : result.data.category;
+    if (updated) onSaved({ ...item, ...updated });
+  }
+
+  return (
+    <form className="structure-editor" onSubmit={save}>
+      <div className="ws-fields">
+        <label>
+          Nombre
+          <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {kind === 'forums' && (
+          <label>
+            Descripción
+            <input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </label>
+        )}
+      </div>
+      <IconField value={icon} onChange={setIcon} />
+      {error && <p className="error">{error}</p>}
+      <div className="ws-actions">
+        <button type="submit" disabled={busy || !name.trim()}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function AdminDashboard({ session }: { session: Session }) {
   const tools = useAdminTools();
   const communityName = useShellCommunityName();
@@ -180,6 +243,9 @@ export function AdminDashboard({ session }: { session: Session }) {
   const canAccess = Boolean(tools?.includes('access.manage'));
   const canLibrary = Boolean(tools?.includes('customization.edit') || tools?.includes('extensions.manage'));
   const [libraryUpdates, setLibraryUpdates] = useState(0);
+  // Categoría o foro que se está editando en la tabla de Estructura.
+  const [editing, setEditing] = useState<string | undefined>();
+  const isAdmin = session.role === 'admin';
 
   useEffect(() => {
     document.title = 'Escritorio · Administración';
@@ -329,16 +395,41 @@ export function AdminDashboard({ session }: { session: Session }) {
                   return (
                     <Fragment key={category.id}>
                       <tr id={`categoria-${category.id}`} className="admin-cat-row">
-                        <th scope="colgroup" colSpan={4}>
+                        <th scope="colgroup" colSpan={isAdmin ? 3 : 4}>
+                          <EntityIcon name={category.icon} className="category-icon" />
                           {category.name}
                           {catVisibility && catVisibility.label !== 'Público' && <span className={`admin-pill tone-${catVisibility.tone}`}>{catVisibility.label}</span>}
                         </th>
+                        {isAdmin && (
+                          <td className="actions">
+                            <button type="button" className="ws-plain small" onClick={() => setEditing(editing === category.id ? undefined : category.id)}>
+                              Editar
+                            </button>
+                          </td>
+                        )}
                       </tr>
+                      {editing === category.id && (
+                        <tr>
+                          <td colSpan={4}>
+                            <StructureEditor
+                              kind="categories"
+                              item={category}
+                              onCancel={() => setEditing(undefined)}
+                              onSaved={(updated) => {
+                                setCategories((list) => list.map((c) => (c.id === updated.id ? (updated as Category) : c)));
+                                setEditing(undefined);
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      )}
                       {forumsOf(category.id).map(({ forum, depth }) => {
                         const visibility = visibilityOf(forum);
                         return (
-                          <tr key={forum.id}>
+                          <Fragment key={forum.id}>
+                          <tr>
                             <td style={{ paddingLeft: `${16 + depth * 20}px` }}>
+                              <EntityIcon name={forum.icon} className="forum-icon" />
                               <span className="admin-forum-name">{forum.name}</span>
                               {forum.isLocked && <span className="muted"> · cerrado</span>}
                             </td>
@@ -346,9 +437,30 @@ export function AdminDashboard({ session }: { session: Session }) {
                             <td>{forum.topicCount}</td>
                             <td className="actions">
                               <Link href={`/forums/${forum.id}`}>Abrir</Link>
+                              {isAdmin && (
+                                <button type="button" className="ws-plain small" onClick={() => setEditing(editing === forum.id ? undefined : forum.id)}>
+                                  Editar
+                                </button>
+                              )}
                               {canAccess && <Link href="/admin/permissions">Permisos</Link>}
                             </td>
                           </tr>
+                          {editing === forum.id && (
+                            <tr>
+                              <td colSpan={4}>
+                                <StructureEditor
+                                  kind="forums"
+                                  item={forum}
+                                  onCancel={() => setEditing(undefined)}
+                                  onSaved={(updated) => {
+                                    setForums((list) => list.map((f) => (f.id === updated.id ? (updated as Forum) : f)));
+                                    setEditing(undefined);
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         );
                       })}
                     </Fragment>
@@ -390,7 +502,10 @@ export function AdminDashboard({ session }: { session: Session }) {
                 <ul className="admin-groups">
                   {groups.map((group) => (
                     <li key={group.id}>
-                      <Link href="/admin/groups">{group.name}</Link>
+                      <Link href="/admin/groups">
+                        <EntityIcon name={group.icon} className="group-icon" />
+                        {group.name}
+                      </Link>
                       <span>{group.memberCount}</span>
                     </li>
                   ))}

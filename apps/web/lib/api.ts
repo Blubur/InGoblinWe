@@ -274,6 +274,8 @@ export type VisibilityMode = 'visible' | 'secret';
 export interface Category {
   id: string;
   name: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon?: string;
   position: number;
   /** false = se lista pero no se puede entrar (privado). */
   accessible: boolean;
@@ -287,6 +289,8 @@ export interface Forum {
   parentForumId: string | null;
   name: string;
   description: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon?: string;
   position: number;
   isLocked: boolean;
   topicCount: number;
@@ -816,6 +820,8 @@ export interface Group {
   id: string;
   name: string;
   description: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon?: string;
   /** Los que cuentan ahora: añadidos sin caducar y, si es automático, quienes cumplen. */
   memberCount: number;
   /** Grupo automático: entra quien tenga al menos estos mensajes y/o días en la comunidad. */

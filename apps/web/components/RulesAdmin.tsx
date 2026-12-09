@@ -11,6 +11,7 @@ import {
   type Group,
   type PermissionRule,
 } from '../lib/api';
+import { EntityIcon } from './EntityIcon';
 import { Workspace, WsCard, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from './admin/Workspace';
 
 type Scope = 'community' | 'category' | 'forum';
@@ -119,7 +120,7 @@ export function RulesAdmin() {
               </WsListGroup>
               <WsListGroup title="Grupos" empty="Ningún grupo con reglas.">
                 {groupIds.map((id) => (
-                  <WsItem key={id} active={filter === `g:${id}`} onSelect={() => setFilter(`g:${id}`)} label={groupName(id)} trail={count(`g:${id}`)} />
+                  <WsItem key={id} active={filter === `g:${id}`} onSelect={() => setFilter(`g:${id}`)} lead={<EntityIcon name={groups.find((group) => group.id === id)?.icon} />} label={groupName(id)} trail={count(`g:${id}`)} />
                 ))}
               </WsListGroup>
               <WsListGroup title="Personas" empty="Ninguna persona con reglas.">

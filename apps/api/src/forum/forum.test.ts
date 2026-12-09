@@ -49,6 +49,12 @@ test('esquemas: los cambios deben traer al menos un campo y los ids deben ser uu
   assert.equal(updateForumSchema.safeParse({}).success, false);
   assert.equal(updateForumSchema.safeParse({ isLocked: false }).success, true);
   assert.equal(updateForumSchema.safeParse({ isLocked: 'si' }).success, false);
+  // Iconos: un nombre (se pasa a minúsculas); vacío lo quita; nada de HTML ni rutas.
+  assert.deepEqual(updateForumSchema.parse({ icon: ' Dados ' }), { icon: 'dados' });
+  assert.deepEqual(updateForumSchema.parse({ icon: '' }), { icon: '' });
+  assert.equal(updateForumSchema.safeParse({ icon: '<svg>' }).success, false);
+  assert.equal(updateForumSchema.safeParse({ icon: 'icons/x' }).success, false);
+  assert.equal(updateForumSchema.safeParse({ icon: 'x'.repeat(65) }).success, false);
   assert.equal(updateTopicSchema.safeParse({}).success, false);
   assert.equal(updateTopicSchema.safeParse({ isPinned: true }).success, true);
   assert.equal(updateTopicSchema.safeParse({ isLocked: 1 }).success, false);

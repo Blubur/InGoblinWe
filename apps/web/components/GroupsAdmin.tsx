@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, type CommunityMember, type Group, type GroupMember } from '../lib/api';
+import { EntityIcon, IconField } from './EntityIcon';
 import { Icon } from './Icon';
 import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from './admin/Workspace';
 
@@ -123,6 +124,7 @@ export function GroupsAdmin() {
                     key={group.id}
                     active={current?.id === group.id}
                     onSelect={() => setSelected(group.id)}
+                    lead={group.icon ? <EntityIcon name={group.icon} /> : undefined}
                     label={group.name}
                     meta={autoSummary(group) ? `${membersLabel(group.memberCount)} · automático` : membersLabel(group.memberCount)}
                   />
@@ -169,6 +171,7 @@ function NewGroupPane({ onCreated, onCancel }: { onCreated: (id?: string) => Pro
   const [description, setDescription] = useState('');
   const [autoPosts, setAutoPosts] = useState('');
   const [autoDays, setAutoDays] = useState('');
+  const [icon, setIcon] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -178,6 +181,7 @@ function NewGroupPane({ onCreated, onCancel }: { onCreated: (id?: string) => Pro
     setError(undefined);
     const body: Record<string, string | number | null> = { name, autoMinPosts: optionalNumber(autoPosts), autoMinDays: optionalNumber(autoDays) };
     if (description.trim()) body.description = description;
+    if (icon) body.icon = icon;
     const result = await api<{ group?: Group }>('/groups', { method: 'POST', body });
     setBusy(false);
     if (!result.ok) return setError(result.message);
@@ -197,6 +201,7 @@ function NewGroupPane({ onCreated, onCancel }: { onCreated: (id?: string) => Pro
             Descripción <span className="muted">(opcional)</span>
             <input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
+          <IconField value={icon} onChange={setIcon} label="Icono (opcional)" />
           <AutoFields posts={autoPosts} days={autoDays} onPosts={setAutoPosts} onDays={setAutoDays} />
           {error && <p className="error">{error}</p>}
           <div className="ws-actions">
@@ -227,6 +232,7 @@ function GroupPane({
   const { notify, fail } = useWs();
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
+  const [icon, setIcon] = useState(group.icon ?? '');
   const [autoPosts, setAutoPosts] = useState(group.autoMinPosts === null ? '' : String(group.autoMinPosts));
   const [autoDays, setAutoDays] = useState(group.autoMinDays === null ? '' : String(group.autoMinDays));
   const [members, setMembers] = useState<GroupMember[] | undefined>();
@@ -248,6 +254,7 @@ function GroupPane({
   const dirty =
     name !== group.name ||
     description !== group.description ||
+    icon !== (group.icon ?? '') ||
     autoPosts !== (group.autoMinPosts === null ? '' : String(group.autoMinPosts)) ||
     autoDays !== (group.autoMinDays === null ? '' : String(group.autoMinDays));
 
@@ -256,7 +263,7 @@ function GroupPane({
     setBusy(true);
     const result = await api(`/groups/${group.id}`, {
       method: 'PATCH',
-      body: { name, description, autoMinPosts: optionalNumber(autoPosts), autoMinDays: optionalNumber(autoDays) },
+      body: { name, description, icon, autoMinPosts: optionalNumber(autoPosts), autoMinDays: optionalNumber(autoDays) },
     });
     setBusy(false);
     if (!result.ok) return fail(result.message);
@@ -311,6 +318,7 @@ function GroupPane({
               Descripción
               <input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
+            <IconField value={icon} onChange={setIcon} />
             <AutoFields posts={autoPosts} days={autoDays} onPosts={setAutoPosts} onDays={setAutoDays} />
             <div className="ws-actions">
               <button type="submit" disabled={busy || !dirty}>
@@ -323,6 +331,7 @@ function GroupPane({
                   onClick={() => {
                     setName(group.name);
                     setDescription(group.description);
+                    setIcon(group.icon ?? '');
                     setAutoPosts(group.autoMinPosts === null ? '' : String(group.autoMinPosts));
                     setAutoDays(group.autoMinDays === null ? '' : String(group.autoMinDays));
                   }}

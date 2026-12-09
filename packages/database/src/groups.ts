@@ -14,6 +14,8 @@ export interface Group {
   communityId: string;
   name: string;
   description: string;
+  /** Icono (nombre de Lucide o de icons/ de la comunidad); '' si no tiene. */
+  icon: string;
   /** Miembros que cuentan ahora: los añadidos sin caducar y, si es automático, quienes cumplen. */
   memberCount: number;
   /** Grupo automático: entra quien tenga al menos estos mensajes y/o días en la comunidad. */
@@ -22,7 +24,7 @@ export interface Group {
   createdAt: Date;
 }
 
-const GROUP_COLUMNS = `g.id, g.community_id AS "communityId", g.name, g.description, g.created_at AS "createdAt",
+const GROUP_COLUMNS = `g.id, g.community_id AS "communityId", g.name, g.description, g.icon, g.created_at AS "createdAt",
   g.auto_min_posts AS "autoMinPosts", g.auto_min_days AS "autoMinDays",
   (SELECT count(*)::int FROM memberships ms
     WHERE ms.community_id = g.community_id AND goblins_in_group(g.community_id, g.id, ms.user_id)) AS "memberCount"`;
@@ -45,12 +47,12 @@ export type CreateGroupResult = { ok: true; group: Group } | { ok: false; reason
 export async function createGroup(
   db: Queryable,
   communityId: string,
-  input: { name: string; description?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
+  input: { name: string; description?: string; icon?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
 ): Promise<CreateGroupResult> {
   try {
     const inserted = await db.query<{ id: string }>(
-      `INSERT INTO groups (community_id, name, description, auto_min_posts, auto_min_days) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [communityId, input.name, input.description ?? '', input.autoMinPosts ?? null, input.autoMinDays ?? null],
+      `INSERT INTO groups (community_id, name, description, icon, auto_min_posts, auto_min_days) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [communityId, input.name, input.description ?? '', input.icon ?? '', input.autoMinPosts ?? null, input.autoMinDays ?? null],
     );
     return { ok: true, group: (await selectGroup(db, communityId, inserted.rows[0]!.id))! };
   } catch (error) {
@@ -73,14 +75,15 @@ export async function updateGroup(
   db: Queryable,
   communityId: string,
   groupId: string,
-  changes: { name?: string; description?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
+  changes: { name?: string; description?: string; icon?: string; autoMinPosts?: number | null; autoMinDays?: number | null },
 ): Promise<UpdateGroupResult> {
   try {
     // En las condiciones automáticas, undefined deja el valor y null lo quita.
     const result = await db.query(
       `UPDATE groups SET name = COALESCE($3, name), description = COALESCE($4, description),
               auto_min_posts = CASE WHEN $5::boolean THEN $6::integer ELSE auto_min_posts END,
-              auto_min_days = CASE WHEN $7::boolean THEN $8::integer ELSE auto_min_days END
+              auto_min_days = CASE WHEN $7::boolean THEN $8::integer ELSE auto_min_days END,
+              icon = COALESCE($9, icon)
         WHERE community_id = $1 AND id = $2`,
       [
         communityId,
@@ -91,6 +94,7 @@ export async function updateGroup(
         changes.autoMinPosts ?? null,
         changes.autoMinDays !== undefined,
         changes.autoMinDays ?? null,
+        changes.icon ?? null,
       ],
     );
     const group = (result.rowCount ?? 0) > 0 ? await selectGroup(db, communityId, groupId) : null;

@@ -16,6 +16,7 @@ import { authorLabel, formatDate } from '../../../lib/format';
 import { PostEditor } from '../../../components/PostEditor';
 import { DraftNotice, useDraft } from '../../../components/useDraft';
 import { userHref, characterHref, useShortLinks } from '../../../lib/shortLinks';
+import { EntityIcon } from '../../../components/EntityIcon';
 
 /** Mensajes por página dentro de un tema (igual que en la página del tema). */
 const POSTS_PER_PAGE = 20;
@@ -129,6 +130,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         id: forum.id,
         nombre: forum.name,
         descripcion: forum.description,
+        icono: forum.icon ?? '',
         url: `/forums/${forum.id}`,
         bloqueado: forum.isLocked,
         temas: forum.topicCount,
@@ -299,6 +301,7 @@ function ForumTopics({ forumId, session }: { forumId: string; session: Session }
         ))}
       </p>
       <h2 className="page-title">
+        <EntityIcon name={forum?.icon} className="forum-icon" />
         {forum?.name ?? 'Foro'}
         {forum?.isLocked && <span className="badge suspended">bloqueado</span>}
       </h2>

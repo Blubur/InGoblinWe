@@ -28,6 +28,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
         description: 'Categorías con sus foros (aquí también los privados: foro.accesible es falso y no tienen url)',
       },
       { code: '{{ foro.descripcion }}', description: 'Dentro del bucle: descripción (también bloqueado, accesible, subforos)' },
+      { code: '{{ categoria.icono | icono }}', description: 'El icono de la categoría o del foro (foro.icono); nada si no tiene. categoria.icono es su nombre' },
       { code: '{{ categoria.acceso }}', description: 'Selector de acceso de la categoría (solo para administradores; también foro.acceso)' },
       { code: '{{ componentes.administracion }}', description: 'Formularios para crear categorías y foros (solo administradores)' },
     ],
@@ -36,7 +37,8 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     title: 'Esta página: foro',
     onlyFor: 'templates/foro.html',
     items: [
-      { code: '{{ foro.nombre }}', description: 'Nombre del foro (también descripcion, bloqueado, temas, puede_crear_tema, acceso)' },
+      { code: '{{ foro.nombre }}', description: 'Nombre del foro (también descripcion, icono, bloqueado, temas, puede_crear_tema, acceso)' },
+      { code: '{{ foro.icono | icono }}', description: 'El icono del foro (nada si no tiene)' },
       { code: '{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}', description: 'Foros padre (migas de pan)' },
       {
         code: '{% para tema en temas %}\n  {{ tema.prefijo_html }} <a href="{{ tema.url }}">{{ tema.titulo }}</a> por {{ tema.autor_enlace }}\n{% finpara %}',
@@ -356,7 +358,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     items: [
       {
         code: '{% para foro en foros %}\n  <a href="{{ foro.url }}">{{ foro.nombre }}</a> ({{ foro.temas | plural: "tema", "temas" }})\n{% finpara %}',
-        description: 'Lista de foros (nombre, descripcion, url, temas, bloqueado, subforos)',
+        description: 'Lista de foros (nombre, descripcion, icono, url, temas, bloqueado, subforos)',
       },
       {
         code: '{% para categoria en categorias %}\n  <h3>{{ categoria.nombre }}</h3>\n  {% para foro en categoria.foros %}\n    <a href="{{ foro.url }}">{{ foro.nombre }}</a>\n  {% finpara %}\n{% finpara %}',

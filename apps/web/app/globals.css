@@ -6659,3 +6659,84 @@ h2#admin-guides-title {
     flex: 1 1 100%;
   }
 }
+
+/* ---------- Iconos de categorías, foros y grupos ---------- */
+
+.entity-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  vertical-align: -0.15em;
+  margin-right: 0.35em;
+  color: var(--moss-d);
+}
+
+.entity-icon > .icono {
+  vertical-align: 0;
+}
+
+/* Los mismos huecos cuando el icono sale de una plantilla ({{ foro.icono | icono }}). */
+.category h2 .icono,
+.forum-row .icono,
+.page-title .icono {
+  margin-right: 0.35em;
+  color: var(--moss-d);
+}
+
+.icon-field {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.icon-field-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.icon-field-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-field-preview {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--sage-line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.icon-field-preview .entity-icon {
+  margin: 0;
+}
+
+.icon-field-picker {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--sage-line);
+  border-radius: 12px;
+  background: var(--sage, #f4f7f2);
+}
+
+.icons-picker-item.selected {
+  border-color: var(--moss);
+  box-shadow: 0 0 0 2px var(--moss);
+}
+
+.icons-picker-item .entity-icon {
+  margin: 0;
+}
+
+.structure-editor {
+  display: grid;
+  gap: 8px;
+  padding: 10px 4px;
+}

@@ -8947,6 +8947,11 @@
             "type": "integer",
             "minimum": -100000,
             "maximum": 100000
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           }
         },
         "required": [
@@ -9091,6 +9096,11 @@
             "type": "integer",
             "minimum": -100000,
             "maximum": 100000
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           }
         },
         "required": [
@@ -9109,6 +9119,11 @@
           "description": {
             "type": "string",
             "maxLength": 500
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           },
           "autoMinPosts": {
             "anyOf": [
@@ -10759,6 +10774,11 @@
             "type": "integer",
             "minimum": -100000,
             "maximum": 100000
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           }
         }
       },
@@ -10803,6 +10823,11 @@
           },
           "isLocked": {
             "type": "boolean"
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           }
         }
       },
@@ -10817,6 +10842,11 @@
           "description": {
             "type": "string",
             "maxLength": 500
+          },
+          "icon": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_-]*$"
           },
           "autoMinPosts": {
             "anyOf": [

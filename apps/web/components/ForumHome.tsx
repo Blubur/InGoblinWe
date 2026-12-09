@@ -7,6 +7,7 @@ import { AccessSelect } from './AccessSelect';
 import { StatCard } from './AppShell';
 import { CommunityShell, type Session } from './CommunityShell';
 import { componentSlot, TemplatePage, type TemplateComponents } from './CommunityCustomization';
+import { EntityIcon, IconField } from './EntityIcon';
 
 /** Portada del foro: categorías con sus foros y subforos. Los administradores pueden crearlos. */
 export function ForumHome() {
@@ -42,6 +43,7 @@ function Index({ session }: { session: Session }) {
       id: forum.id,
       nombre: forum.name,
       descripcion: forum.description,
+      icono: forum.icon ?? '',
       url: forum.accessible ? `/forums/${forum.id}` : '',
       accesible: forum.accessible,
       bloqueado: forum.isLocked,
@@ -53,6 +55,7 @@ function Index({ session }: { session: Session }) {
       categorias: categories.map((category) => ({
         id: category.id,
         nombre: category.name,
+        icono: category.icon ?? '',
         acceso: isAdmin && category.access ? componentSlot('acceso', { tipo: 'categories', id: category.id }) : null,
         foros: forums.filter((forum) => forum.categoryId === category.id && forum.parentForumId === null).map(forumView),
       })),
@@ -120,7 +123,10 @@ function IndexDefault({
         return (
           <section key={category.id} className="category">
             <h2>
-              <span className="hl">{category.name}</span>
+              <span className="hl">
+                <EntityIcon name={category.icon} className="category-icon" />
+                {category.name}
+              </span>
               {isAdmin && category.access && category.visibility && (
                 <>
                   {' '}
@@ -172,6 +178,7 @@ function ForumRow({
     <li>
       <div className="forum-row" style={{ paddingLeft: depth * 20 }}>
         <div>
+          <EntityIcon name={forum.icon} className="forum-icon" />
           {forum.accessible ? <Link href={`/forums/${forum.id}`}>{forum.name}</Link> : <span>{forum.name}</span>}
           {!forum.accessible && <span className="badge neutral">privado</span>}
           {forum.isLocked && <span className="badge suspended">bloqueado</span>}
@@ -213,6 +220,8 @@ function AdminForms({
   onChanged: () => Promise<void>;
 }) {
   const [categoryName, setCategoryName] = useState('');
+  const [categoryIcon, setCategoryIcon] = useState('');
+  const [forumIcon, setForumIcon] = useState('');
   const [categoryError, setCategoryError] = useState<string | undefined>();
 
   const [categoryId, setCategoryId] = useState('');
@@ -230,10 +239,11 @@ function AdminForms({
     event.preventDefault();
     setBusy(true);
     setCategoryError(undefined);
-    const result = await api('/categories', { method: 'POST', body: { name: categoryName } });
+    const result = await api('/categories', { method: 'POST', body: { name: categoryName, ...(categoryIcon ? { icon: categoryIcon } : {}) } });
     setBusy(false);
     if (!result.ok) return setCategoryError(result.message);
     setCategoryName('');
+    setCategoryIcon('');
     await onChanged();
   }
 
@@ -244,11 +254,13 @@ function AdminForms({
     const body: Record<string, string> = { categoryId: selected, name: forumName };
     if (parentId && parents.some((forum) => forum.id === parentId)) body.parentForumId = parentId;
     if (description.trim()) body.description = description;
+    if (forumIcon) body.icon = forumIcon;
     const result = await api('/forums', { method: 'POST', body });
     setBusy(false);
     if (!result.ok) return setForumError(result.message);
     setForumName('');
     setDescription('');
+    setForumIcon('');
     setParentId('');
     await onChanged();
   }
@@ -261,6 +273,7 @@ function AdminForms({
           Nueva categoría
           <input required maxLength={100} value={categoryName} onChange={(e) => setCategoryName(e.target.value)} />
         </label>
+        <IconField value={categoryIcon} onChange={setCategoryIcon} label="Icono (opcional)" />
         {categoryError && <p className="error">{categoryError}</p>}
         <button type="submit" disabled={busy}>
           Crear categoría
@@ -298,6 +311,7 @@ function AdminForms({
             Descripción <span className="muted">(opcional)</span>
             <input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
+          <IconField value={forumIcon} onChange={setForumIcon} label="Icono (opcional)" />
           {forumError && <p className="error">{forumError}</p>}
           <button type="submit" disabled={busy}>
             Crear foro

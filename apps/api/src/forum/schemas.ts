@@ -27,15 +27,28 @@ function atLeastOne(value: object): boolean {
 }
 const NOTHING_TO_CHANGE = 'No hay nada que cambiar';
 
+/**
+ * Icono de una categoría, foro o grupo: nombre de Lucide (o su alias en español) o de un icono
+ * propio de icons/. Vacío lo quita. No se comprueba que exista: uno propio puede subirse después.
+ */
+const icon = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(64, 'El nombre del icono admite como máximo 64 caracteres')
+  .regex(/^[a-z0-9_-]*$/, 'El icono es un nombre: letras sin tildes, números, - y _');
+
 export const createCategorySchema = z.object({
   name,
   position: position.optional(),
+  icon: icon.optional(),
 });
 
 export const updateCategorySchema = z
   .object({
     name: name.optional(),
     position: position.optional(),
+    icon: icon.optional(),
   })
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
@@ -46,6 +59,7 @@ export const createForumSchema = z.object({
   name,
   description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
   position: position.optional(),
+  icon: icon.optional(),
 });
 
 export const updateForumSchema = z
@@ -54,6 +68,7 @@ export const updateForumSchema = z
     description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
     position: position.optional(),
     isLocked: z.boolean('isLocked debe ser verdadero o falso').optional(),
+    icon: icon.optional(),
   })
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
@@ -289,6 +304,7 @@ const autoMinDays = z
 export const createGroupSchema = z.object({
   name,
   description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+  icon: icon.optional(),
   autoMinPosts: autoMinPosts.optional(),
   autoMinDays: autoMinDays.optional(),
 });
@@ -297,6 +313,7 @@ export const updateGroupSchema = z
   .object({
     name: name.optional(),
     description: z.string().trim().max(500, 'Máximo 500 caracteres').optional(),
+    icon: icon.optional(),
     autoMinPosts: autoMinPosts.optional(),
     autoMinDays: autoMinDays.optional(),
   })

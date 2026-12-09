@@ -70,6 +70,8 @@ Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tien
 - Bloquear un foro (nadie puede crear temas ni responder).
 - Portada con cifras (categorías, foros, temas), lista de foros y subforos.
 
+- **Iconos** en categorías, foros y grupos: un icono de Lucide (por su nombre en español, como «dados» o «corona») o uno propio subido a `icons/` en Personalización. Se eligen al crear (portada) o al editar (Administración › Escritorio › Estructura › Editar; Administración › Grupos) y se ven en la portada, en el foro, en el Escritorio, en Grupos y en Permisos. En las plantillas: `{{ categoria.icono | icono }}`, `{{ foro.icono | icono }}` (vacío si no tiene). Migración 0047.
+
 ### 4.4 Temas y mensajes
 
 - **Crear temas y responder.** Un tema tiene siempre un primer mensaje; `reply_count` no lo cuenta. Título de hasta 200 caracteres.

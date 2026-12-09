@@ -14,7 +14,8 @@ export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
   Portada del foro: saludo, cifras y categorías con sus foros.
-  Variables: usuario, categorias (con sus foros y subforos), foros, estadisticas.
+  Variables: usuario, categorias (con su icono, sus foros y subforos; cada foro con su icono), foros, estadisticas.
+  Los iconos son nombres: {{ foro.icono | icono }} los pinta (nada si no tiene).
   Componentes: administracion (crear categorías y foros; solo lo ven los administradores).
 {% fincomentario %}
 <h1 class="hero-title">Hola, {{ usuario.nombre }}</h1>
@@ -44,7 +45,7 @@ const PORTADA = `{% comentario %}
 
 {% para categoria en categorias %}
 <section class="category">
-  <h2><span class="hl">{{ categoria.nombre }}</span> {{ categoria.acceso }}</h2>
+  <h2><span class="hl">{{ categoria.icono | icono }}{{ categoria.nombre }}</span> {{ categoria.acceso }}</h2>
   <div class="card forum-card">
     {% si categoria.foros.size == 0 %}
       <p class="notice">Sin foros todavía.</p>
@@ -54,7 +55,7 @@ const PORTADA = `{% comentario %}
       <li>
         <div class="forum-row">
           <div>
-            {% si foro.accesible %}<a href="{{ foro.url }}">{{ foro.nombre }}</a>{% sino %}<span>{{ foro.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
+            {{ foro.icono | icono }}{% si foro.accesible %}<a href="{{ foro.url }}">{{ foro.nombre }}</a>{% sino %}<span>{{ foro.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
             {% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}
             {% si foro.descripcion != "" %}<p class="muted">{{ foro.descripcion }}</p>{% finsi %}
             {% si foro.acceso %}<p>{{ foro.acceso }}</p>{% finsi %}
@@ -67,7 +68,7 @@ const PORTADA = `{% comentario %}
           <li>
             <div class="forum-row" style="padding-left: 20px">
               <div>
-                {% si subforo.accesible %}<a href="{{ subforo.url }}">{{ subforo.nombre }}</a>{% sino %}<span>{{ subforo.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
+                {{ subforo.icono | icono }}{% si subforo.accesible %}<a href="{{ subforo.url }}">{{ subforo.nombre }}</a>{% sino %}<span>{{ subforo.nombre }}</span><span class="badge neutral">privado</span>{% finsi %}
                 {% si subforo.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}
                 {% si subforo.descripcion != "" %}<p class="muted">{{ subforo.descripcion }}</p>{% finsi %}
                 {% si subforo.acceso %}<p>{{ subforo.acceso }}</p>{% finsi %}
@@ -91,13 +92,13 @@ const PORTADA = `{% comentario %}
 
 const FORO = `{% comentario %}
   Página de un foro: migas, título, filtros y lista de temas.
-  Variables: foro, migas (foros padre), temas (cada tema: titulo, url, autor_enlace, creado,
+  Variables: foro (nombre, descripcion, icono —su nombre: {{ foro.icono | icono }}—, url…), migas (foros padre), temas (cada tema: titulo, url, autor_enlace, creado,
   respuestas, ultimo_mensaje, ultimo_enlace, sin_leer, fijado, cerrado, prefijo_html…).
   Componentes: filtro_prefijos, marcar_leido, cargar_mas, nuevo_tema.
 {% fincomentario %}
 {% incluir "migas" actual: foro.nombre %}
 
-<h2 class="page-title">{{ foro.nombre }}{% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}</h2>
+<h2 class="page-title">{{ foro.icono | icono }}{{ foro.nombre }}{% si foro.bloqueado %}<span class="badge suspended">bloqueado</span>{% finsi %}</h2>
 {% si foro.descripcion != "" %}<p class="muted">{{ foro.descripcion }}</p>{% finsi %}
 {% si foro.acceso %}<p>{{ foro.acceso }}</p>{% finsi %}
 
