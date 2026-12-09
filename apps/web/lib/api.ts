@@ -1023,6 +1023,39 @@ export interface UserPost {
   excerpt: string;
 }
 
+/** Búsqueda (GET /search): qué se busca y cómo se ordena. */
+export type SearchKind = 'mensajes' | 'temas' | 'titulos';
+export type SearchOrder = 'relevancia' | 'recientes';
+
+/**
+ * Los extractos y títulos resaltados traen las coincidencias entre los caracteres \u0002 y \u0003
+ * (ver lib/searchMarks.ts): hay que escapar el texto y cambiarlos por <mark>.
+ */
+export interface SearchPostHit {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  forumId: string;
+  forumName: string;
+  authorId: string | null;
+  authorName: string | null;
+  characterId: string | null;
+  characterName: string | null;
+  createdAt: string;
+  excerpt: string;
+}
+
+export interface SearchTopicHit extends Topic {
+  forumName: string;
+  titleHighlight: string;
+  matchPostId: string | null;
+  excerpt: string;
+}
+
+export type SearchResult =
+  | { kind: 'mensajes'; total: number; posts: SearchPostHit[]; emptyQuery: boolean }
+  | { kind: 'temas' | 'titulos'; total: number; topics: SearchTopicHit[]; emptyQuery: boolean };
+
 let csrfToken: string | undefined;
 
 export function setCsrfToken(token: string | undefined): void {

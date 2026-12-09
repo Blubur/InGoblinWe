@@ -10,9 +10,11 @@ import { ForumController } from './forum.controller';
 import { ForumService } from './forum.service';
 import { MessagesController } from './messages.controller';
 import { MessagesService } from './messages.service';
+import { SearchController } from './search.controller';
+import { SearchService } from './search.service';
 
 @Module({
-  controllers: [ForumController, AccessController, MessagesController, DiceController],
+  controllers: [ForumController, AccessController, MessagesController, DiceController, SearchController],
   providers: [
     {
       provide: ForumService,
@@ -23,6 +25,11 @@ import { MessagesService } from './messages.service';
       provide: MessagesService,
       inject: [DB_POOL, RATE_LIMITER],
       useFactory: (pool: Pool, limiter: RateLimiter) => new MessagesService(pool, limiter),
+    },
+    {
+      provide: SearchService,
+      inject: [DB_POOL, RATE_LIMITER],
+      useFactory: (pool: Pool, limiter: RateLimiter) => new SearchService(pool, limiter),
     },
     {
       provide: DiceService,

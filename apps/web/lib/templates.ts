@@ -222,6 +222,12 @@ export const RESERVED_NAMES = [
   'migas',
   'pagina_actual',
   'total_paginas',
+  // Búsqueda.
+  'resultados',
+  'busqueda_tipo',
+  'busqueda_autor',
+  'busqueda_foro',
+  'sin_palabras',
   // Palabras de las condiciones: una variable así se confundiría con «y» / «o».
   'y',
   'o',

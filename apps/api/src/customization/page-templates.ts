@@ -9,7 +9,7 @@
  */
 
 /** Plantillas completas: las páginas (portada, foro, tema, cada mensaje, perfil, avisos, privados, conversaciones, login, registro y listas de un usuario) y la barra lateral. */
-export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension', 'tienda', 'inventario', 'clasificacion'] as const;
+export const PAGE_TEMPLATES = ['portada', 'foro', 'tema', 'mensaje', 'barra_lateral', 'perfil', 'avisos', 'privados', 'conversacion', 'login', 'registro', 'nueva_conversacion', 'temas_usuario', 'mensajes_usuario', 'miembros', 'pagina_extension', 'tienda', 'inventario', 'clasificacion', 'busqueda'] as const;
 export type PageTemplate = (typeof PAGE_TEMPLATES)[number];
 
 const PORTADA = `{% comentario %}
@@ -630,6 +630,52 @@ const CLASIFICACION = `{% comentario %}
 {{ componentes.cargar_mas }}
 `;
 
+const BUSQUEDA = `{% comentario %}
+  Búsqueda en temas y mensajes (/buscar). Solo salen los que quien busca puede leer.
+  Variables: busqueda (lo que se buscó; vacío si todavía nada), busqueda_tipo (mensajes, temas o
+  titulos), orden (relevancia o recientes), busqueda_foro (nombre del foro elegido, o vacío),
+  busqueda_autor, total, sin_palabras (true si solo había palabras muy comunes, que no se buscan),
+  pagina_actual, total_paginas y resultados (cada uno: tipo —mensaje o tema—, id, titulo,
+  titulo_html —con las coincidencias en <mark>—, url —al mensaje que coincide—, tema_url, foro,
+  foro_url, autor —el personaje si escribió como personaje—, autor_url, cuenta, personaje, fecha
+  —en los temas, la última actividad—, extracto —texto sin formato—, extracto_html —con <mark>—,
+  respuestas y prefijo_html —en los temas—).
+  Componentes: formulario (buscador, dónde buscar, foro, autor y orden) y paginacion.
+  La dirección guarda la búsqueda: un enlace a /buscar?q=dragones&tipo=temas abre así.
+{% fincomentario %}
+<p class="crumbs"><a href="/">Inicio</a> › Buscar</p>
+<h2 class="page-title">Buscar</h2>
+{{ componentes.formulario }}
+{% si busqueda != "" %}
+  {% si sin_palabras %}
+    <p class="notice">Escribe alguna palabra más concreta: las muy comunes («el», «de», «que»…) no se buscan.</p>
+  {% sino %}
+    {% si total == 0 %}
+      <p class="muted">No hay resultados que puedas ver.</p>
+    {% sino %}
+      <p class="muted">{{ total | plural: "resultado", "resultados" }}</p>
+    {% finsi %}
+  {% finsi %}
+{% finsi %}
+{% si resultados.size > 0 %}
+<ol class="search-results">
+  {% para resultado en resultados %}
+  <li class="card search-hit">
+    <h3 class="search-hit-title">{{ resultado.prefijo_html }} <a href="{{ resultado.url }}">{{ resultado.titulo_html }}</a></h3>
+    {% si resultado.extracto != "" %}<p class="search-hit-excerpt">{{ resultado.extracto_html }}</p>{% finsi %}
+    <p class="search-hit-meta">
+      {% si resultado.autor_url != "" %}<a href="{{ resultado.autor_url }}">{{ resultado.autor }}</a>{% sino %}{{ resultado.autor }}{% finsi %}
+      · en <a href="{{ resultado.foro_url }}">{{ resultado.foro }}</a>
+      · {{ resultado.fecha | fecha }}
+      {% si resultado.tipo == "tema" %}· {{ resultado.respuestas | plural: "respuesta", "respuestas" }}{% finsi %}
+    </p>
+  </li>
+  {% finpara %}
+</ol>
+{% finsi %}
+{{ componentes.paginacion }}
+`;
+
 export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   portada: PORTADA,
   foro: FORO,
@@ -650,6 +696,7 @@ export const PAGE_TEMPLATE_DEFAULTS: Record<PageTemplate, string> = {
   tienda: TIENDA,
   inventario: INVENTARIO,
   clasificacion: CLASIFICACION,
+  busqueda: BUSQUEDA,
 };
 
 /** Ruta del archivo de una plantilla de página. */

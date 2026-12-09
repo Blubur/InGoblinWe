@@ -376,6 +376,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
   const nav: NavItem[] = [
     { href: '/', label: 'Inicio', match: ['/forums', '/topics'] },
     { href: '/miembros', label: 'Miembros' },
+    { href: '/buscar', label: 'Buscar' },
   ];
   // Moderación, para quien modera algo (con los reportes abiertos que le tocan).
   if (moderation?.canModerate) {

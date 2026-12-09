@@ -6574,3 +6574,88 @@ h2#admin-guides-title {
 .profile-visibility-groups {
   margin: 2px 0 0 24px;
 }
+
+/* ---------- Búsqueda (/buscar) ---------- */
+
+.search-form {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.search-main {
+  display: flex;
+  gap: 8px;
+}
+
+.search-main input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.search-options select,
+.search-options input[type='text'] {
+  width: auto;
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+.search-kinds {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.search-form .hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.search-hit-title {
+  margin: 0 0 4px;
+  font-size: 1.02rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.search-hit-meta {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.search-hit-excerpt {
+  margin: 0 0 6px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.search-hit mark,
+.search-hit-title mark {
+  background: var(--gold);
+  color: var(--gold-ink);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+@media (max-width: 640px) {
+  .search-options > * {
+    flex: 1 1 100%;
+  }
+}

@@ -91,7 +91,7 @@ function page(options: PageOptions | undefined, defaultLimit: number): { limit: 
   return { limit, offset };
 }
 
-const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "forumId", t.author_id AS "authorId",
+export const TOPIC_COLUMNS = `t.id, t.community_id AS "communityId", t.forum_id AS "forumId", t.author_id AS "authorId",
   u.display_name AS "authorName", t.title, t.is_pinned AS "isPinned", t.is_locked AS "isLocked",
   t.access, t.visibility, t.reply_count AS "replyCount", t.last_post_at AS "lastPostAt", t.created_at AS "createdAt",
   t.prefix_id AS "prefixId",

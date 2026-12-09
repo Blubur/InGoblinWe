@@ -64,6 +64,7 @@ const TEMPLATE_GROUPS: { title: string; files: Record<string, string> }[] = [
       tienda: 'Tienda',
       inventario: 'Inventario',
       clasificacion: 'Clasificación',
+      busqueda: 'Búsqueda',
     },
   },
   {

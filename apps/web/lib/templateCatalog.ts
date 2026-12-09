@@ -266,6 +266,19 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
     ],
   },
   {
+    title: 'Esta página: búsqueda',
+    onlyFor: 'templates/busqueda.html',
+    items: [
+      {
+        code: '{% para resultado en resultados %}\n  <a href="{{ resultado.url }}">{{ resultado.titulo_html }}</a>\n  <p>{{ resultado.extracto_html }}</p>\n{% finpara %}',
+        description: 'Cada resultado: tipo (mensaje o tema), titulo, titulo_html y extracto_html (coincidencias en <mark>), extracto, url, tema_url, foro, foro_url, autor, autor_url, fecha, respuestas, prefijo_html',
+      },
+      { code: '{{ total | plural: "resultado", "resultados" }}', description: 'Cuántos hay (también busqueda, busqueda_tipo, orden, busqueda_foro, busqueda_autor, sin_palabras)' },
+      { code: '{{ componentes.formulario }}', description: 'Buscador con dónde buscar, foro, autor y orden' },
+      { code: '{{ componentes.paginacion }}', description: 'Páginas de resultados (pagina_actual, total_paginas)' },
+    ],
+  },
+  {
     title: 'Esta página: inventario',
     onlyFor: 'templates/inventario.html',
     items: [

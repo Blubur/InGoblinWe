@@ -83,6 +83,15 @@ Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tien
 - **Moderación de temas**: fijar, bloquear, **mover** a otro foro, **dividir** un tema y **fusionar** temas.
 - **Navegación**: paginación y salto a la posición de un mensaje concreto (`/posts/:id/position`).
 
+### 4.4b Búsqueda
+
+- Página `/buscar` (enlace «Buscar» en la navegación) y `GET /search`. Busca en **mensajes** (cada mensaje que coincide), en **temas** (uno por tema: coincide el título o alguno de sus mensajes) o **solo en los títulos**.
+- Filtros: un foro (con todos sus subforos), autor (nombre de la cuenta o del personaje con el que escribió) y orden (más relevantes o más recientes). Paginación de 20 en 20. La dirección guarda la búsqueda (`/buscar?q=dragones&tipo=temas`).
+- Búsqueda de texto de PostgreSQL en español: «dragones» encuentra «dragón» y da igual escribir con o sin tildes. Admite `"frase exacta"`, `-excluir` y `una OR otra`. Las palabras muy comunes («el», «de») no se buscan.
+- Solo encuentra lo que quien busca puede leer: nada de foros sin acceso, temas privados o secretos que no le tocan, ni mensajes borrados u ocultos por moderación.
+- Resultados con el extracto del mensaje y las coincidencias resaltadas. Plantilla `templates/busqueda.html` (variables `resultados`, `total`, `busqueda`…; componentes `formulario` y `paginacion`).
+- Límite: 30 búsquedas por minuto y persona. Índices GIN en la migración 0046.
+
 ### 4.5 Leídos, suscripciones y avisos
 
 - **Leído/no leído** por tema (hasta qué mensaje ha leído cada persona) y «marcar todo como leído».
@@ -213,6 +222,7 @@ Prefijo `/api/v1`. Todo lo que modifica datos exige `X-CSRF-Token`. Códigos hab
 | Personajes | `GET/POST /characters`, `GET/PATCH/DELETE /characters/:id`, `GET/PUT /characters/:id/fields` |
 | Campos de perfil | `GET/POST /profile-fields`, `PATCH/DELETE /profile-fields/:id`, `PUT /profile-fields/mine` |
 | Secciones del perfil | `GET/POST /profile-sections`, `PATCH/DELETE /profile-sections/:id`, `PUT /profile-sections/order`, `PUT /profile-sections/:id/mine` (mi texto libre) |
+| Búsqueda | `GET /search?q=&tipo=mensajes\|temas\|titulos&orden=relevancia\|recientes&foro=&autor=&limit=&offset=` |
 | Menciones | `GET /mention-names` |
 | Avisos | `GET /notifications`, `/notifications/unread-count`, `POST /notifications/:id/read`, `/notifications/read-all` |
 | Mensajes privados | `GET/POST /conversations`, `GET /conversations/unread-count`, `/recipients`, `/:id`, `/:id/messages`; `POST /:id/messages`, `/:id/participants`, `/:id/read` |
@@ -232,6 +242,7 @@ Prefijo `/api/v1`. Todo lo que modifica datos exige `X-CSRF-Token`. Códigos hab
 | `/personajes`, `/personajes/:id` | Personajes y fichas |
 | `/mensajes`, `/mensajes/nueva`, `/mensajes/:id` | Mensajes privados |
 | `/avisos` | Avisos |
+| `/buscar` | Búsqueda en temas y mensajes |
 | `/p/<nombre>` | Páginas propias de la comunidad |
 | `/admin` (+ `/groups`, `/permissions`, `/prefijos`, `/campos`, `/personalizacion`) | Administración de la comunidad |
 
@@ -298,7 +309,6 @@ Todo es por variables de entorno, validadas al arrancar con zod (`packages/core/
 - Verificación de email y envío de correos.
 - Recuperación de contraseña.
 - Límites estrictos de intentos (login, cambio de contraseña y email).
-- Búsqueda.
 - Mover un foro con subforos a otra categoría (bloqueado por diseño hasta que exista una operación explícita).
 - Rendimiento: `listUnlistedTopicIds` y `listBlockedTopicIds` recorren los temas privados; habrá que pasarlos a SQL o cachearlos por comunidad si crece el volumen.
 - Aplazado por ser uso privado: dominio aparte y sandbox estricto para el JavaScript de usuario, RLS de PostgreSQL, análisis de recursos de la biblioteca y límites de uso.

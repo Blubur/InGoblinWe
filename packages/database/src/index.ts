@@ -475,3 +475,5 @@ export type {
   LibraryReport,
   ReportLibraryResult,
 } from './library';
+export { searchCommunity, isEmptySearch, SEARCH_KINDS, SEARCH_ORDERS, SEARCH_MARK_START, SEARCH_MARK_END } from './search';
+export type { SearchKind, SearchOrder, SearchOptions, SearchPostHit, SearchTopicHit, SearchResult } from './search';
