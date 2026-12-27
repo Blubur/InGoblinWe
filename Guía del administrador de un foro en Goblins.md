@@ -7,7 +7,7 @@ Cuando el propietario de la plataforma crea tu comunidad y te nombra administrad
 ## 1. Primeros pasos
 
 1. **Entra** en la dirección de tu comunidad con tu email y contraseña de Goblins. La sesión es por foro: hay que iniciarla en cada uno.
-2. **Crea la estructura** desde la portada: categorías, y dentro foros y subforos. Puedes renombrarlos, reordenarlos y bloquearlos (nadie publica). Se borran en Administración › Escritorio › Estructura › **Borrar**, solo si están vacíos.
+2. **Crea la estructura** desde la portada: categorías, y dentro foros y subforos. Puedes renombrarlos y bloquearlos (nadie publica). En Administración › Escritorio › Estructura cambias el orden, arrastrando ⠿ o escribiendo el número, y los borras con **Borrar**, solo si están vacíos.
 3. **Invita a la gente** con el enlace `https://<slug>.<dominio>/register`. Quien ya tenga cuenta en Goblins se une con su mismo email y contraseña. No hay invitados: todo lo que hay dentro solo lo ven los miembros.
 4. **Abre Administración** (`/admin`). El Escritorio resume la estructura, los reportes abiertos y el registro de acciones del equipo, y la barra lateral lleva a cada sección.
 

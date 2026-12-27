@@ -4517,7 +4517,8 @@ h2#admin-guides-title {
 }
 
 /* Que la tabla se desplace dentro de su bloque en el móvil, sin ensanchar la página. */
-.admin-block {
+.admin-dashboard {
+  width: 100%;
   min-width: 0;
 }
 
@@ -4553,15 +4554,68 @@ h2#admin-guides-title {
   text-transform: none;
 }
 
+/* Orden en Estructura: asa para arrastrar y número. */
+@media (max-width: 600px) {
+  .admin-table th,
+  .admin-table td {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .admin-table td.actions {
+    white-space: normal;
+  }
+}
+
+.admin-table .structure-order-cell {
+  width: 1%;
+  padding-right: 0;
+}
+
+.structure-order {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.structure-grip {
+  color: var(--admin-quiet);
+  cursor: grab;
+  user-select: none;
+}
+
+.structure-grip[draggable='false'] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.admin-shell .ws .admin-table .structure-order input[type='number'] {
+  width: 3.2rem;
+  min-height: 0;
+  padding: 3px 4px;
+  border-width: 1px;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.admin-table tr.structure-dragging {
+  opacity: 0.45;
+}
+
+.admin-table tr.structure-drop > * {
+  background: var(--sage-soft);
+}
+
 .admin-forum-name {
   font-weight: 700;
 }
 
 .admin-table td.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 14px;
+  text-align: right;
+}
+
+.admin-table td.actions > * + * {
+  margin-left: 14px;
 }
 
 .admin-shell .admin-table td.actions a {

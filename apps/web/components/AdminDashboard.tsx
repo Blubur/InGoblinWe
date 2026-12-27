@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type DragEvent, type FormEvent } from 'react';
 import { api, type Category, type Forum, type Group, type ModerationLogEntry, type ModerationSettings, type ModerationSummary, type Report } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { userHref, useShortLinks } from '../lib/shortLinks';
@@ -229,6 +229,75 @@ function StructureEditor({
   );
 }
 
+type StructureItem = { kind: 'categories'; item: Category } | { kind: 'forums'; item: Forum };
+
+/**
+ * Orden de una fila de Estructura: un asa para arrastrarla y su número (1 = la primera), que se
+ * puede escribir. Con el número también se ordena en el móvil y con el teclado.
+ */
+function OrderCell({
+  name,
+  index,
+  count,
+  disabled,
+  onMove,
+  onDragStart,
+  onDragEnd,
+}: {
+  name: string;
+  index: number;
+  count: number;
+  disabled: boolean;
+  onMove: (to: number) => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}) {
+  const [draft, setDraft] = useState(String(index + 1));
+  useEffect(() => setDraft(String(index + 1)), [index]);
+
+  function commit() {
+    const wanted = Number.parseInt(draft, 10);
+    const to = Number.isNaN(wanted) ? index : Math.min(count, Math.max(1, wanted)) - 1;
+    setDraft(String(to + 1));
+    if (to !== index) onMove(to);
+  }
+
+  return (
+    <span className="structure-order">
+      <span
+        className="structure-grip"
+        aria-hidden="true"
+        title="Arrastra para cambiar el orden"
+        draggable={!disabled && count > 1}
+        onDragStart={(event: DragEvent<HTMLSpanElement>) => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', name);
+          const row = event.currentTarget.closest('tr');
+          if (row) event.dataTransfer.setDragImage(row, 12, 12);
+          onDragStart();
+        }}
+        onDragEnd={onDragEnd}
+      >
+        ⠿
+      </span>
+      <input
+        type="number"
+        min={1}
+        max={count}
+        value={draft}
+        disabled={disabled || count < 2}
+        aria-label={`Orden de «${name}»`}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+          else if (event.key === 'Escape') setDraft(String(index + 1));
+        }}
+      />
+    </span>
+  );
+}
+
 export function AdminDashboard({ session }: { session: Session }) {
   const tools = useAdminTools();
   const communityName = useShellCommunityName();
@@ -247,6 +316,10 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [editing, setEditing] = useState<string | undefined>();
   const [deleting, setDeleting] = useState<string | undefined>();
   const [structureError, setStructureError] = useState<string | undefined>();
+  // Reordenar: lo que se arrastra, la fila sobre la que está y si se está guardando.
+  const [dragging, setDragging] = useState<StructureItem | undefined>();
+  const [dropTarget, setDropTarget] = useState<string | undefined>();
+  const [ordering, setOrdering] = useState(false);
   const isAdmin = session.role === 'admin';
 
   useEffect(() => {
@@ -304,6 +377,87 @@ export function AdminDashboard({ session }: { session: Session }) {
     else setForums((list) => list.filter((forum) => forum.id !== item.id));
     if (editing === item.id) setEditing(undefined);
     window.dispatchEvent(new Event('goblins:estructura'));
+  }
+
+  /** Los que se ordenan entre sí: las categorías, o los foros de la misma categoría y el mismo foro padre. */
+  function siblingsOf(entry: StructureItem): (Category | Forum)[] {
+    const list: (Category | Forum)[] =
+      entry.kind === 'categories'
+        ? categories
+        : forums.filter((forum) => forum.categoryId === entry.item.categoryId && forum.parentForumId === entry.item.parentForumId);
+    return [...list].sort((a, b) => a.position - b.position);
+  }
+
+  /** Lleva una categoría o un foro al puesto `to` (desde 0) y guarda los puestos que cambian. */
+  async function moveItem(entry: StructureItem, to: number) {
+    const order = siblingsOf(entry).filter((sibling) => sibling.id !== entry.item.id);
+    order.splice(to, 0, entry.item);
+    const changed = order.map((item, position) => ({ item, position })).filter(({ item, position }) => item.position !== position);
+    if (changed.length === 0) return;
+    const positions = new Map(changed.map(({ item, position }) => [item.id, position]));
+    const place = <T extends { id: string; position: number }>(list: T[]) =>
+      list.map((item) => ({ ...item, position: positions.get(item.id) ?? item.position }));
+    setStructureError(undefined);
+    setOrdering(true);
+    if (entry.kind === 'categories') setCategories(place);
+    else setForums(place);
+    for (const { item, position } of changed) {
+      const result = await api(`/${entry.kind}/${item.id}`, { method: 'PATCH', body: { position } });
+      if (result.ok) continue;
+      setStructureError(`No se ha guardado el orden. ${result.message}`);
+      // Se enseña el orden que de verdad ha quedado guardado.
+      const [cats, fors] = await Promise.all([api<{ categories: Category[] }>('/categories'), api<{ forums: Forum[] }>('/forums')]);
+      if (cats.ok) setCategories(cats.data.categories);
+      if (fors.ok) setForums(fors.data.forums);
+      break;
+    }
+    setOrdering(false);
+    window.dispatchEvent(new Event('goblins:estructura'));
+  }
+
+  /** Fila de la tabla como destino: solo admite lo que se ordena con ella. */
+  function dropProps(entry: StructureItem) {
+    const to = dragging && dragging.kind === entry.kind ? siblingsOf(dragging).findIndex((sibling) => sibling.id === entry.item.id) : -1;
+    if (!dragging || to < 0 || dragging.item.id === entry.item.id) return {};
+    return {
+      onDragOver: (event: DragEvent<HTMLTableRowElement>) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setDropTarget(entry.item.id);
+      },
+      onDragLeave: () => setDropTarget((current) => (current === entry.item.id ? undefined : current)),
+      onDrop: (event: DragEvent<HTMLTableRowElement>) => {
+        event.preventDefault();
+        setDragging(undefined);
+        setDropTarget(undefined);
+        void moveItem(dragging, to);
+      },
+    };
+  }
+
+  const rowClass = (id: string, base = '') =>
+    [base, dropTarget === id ? 'structure-drop' : '', dragging?.item.id === id ? 'structure-dragging' : ''].filter(Boolean).join(' ') || undefined;
+
+  /** Primera celda de cada fila: asa y número de orden (solo administradores). */
+  function orderCell(entry: StructureItem) {
+    if (!isAdmin) return null;
+    const siblings = siblingsOf(entry);
+    return (
+      <td className="structure-order-cell">
+        <OrderCell
+          name={entry.item.name}
+          index={siblings.findIndex((sibling) => sibling.id === entry.item.id)}
+          count={siblings.length}
+          disabled={ordering}
+          onMove={(to) => void moveItem(entry, to)}
+          onDragStart={() => setDragging(entry)}
+          onDragEnd={() => {
+            setDragging(undefined);
+            setDropTarget(undefined);
+          }}
+        />
+      </td>
+    );
   }
 
   if (tools === undefined || !summary) {
@@ -390,10 +544,15 @@ export function AdminDashboard({ session }: { session: Session }) {
           <h2 id="admin-structure-title">Estructura</h2>
           {session.role === 'admin' && (
             <Link href="/" className="admin-accent-link">
-              + Crear o reordenar en la portada
+              + Crear en la portada
             </Link>
           )}
         </div>
+        {isAdmin && sortedCategories.length > 0 && (
+          <p className="muted small-text">
+            Para cambiar el orden, arrastra ⠿ o escribe el número. Los foros se ordenan dentro de su categoría, y los subforos dentro de su foro.
+          </p>
+        )}
         {structureError && (
           <p className="error" role="alert">
             {structureError}
@@ -406,6 +565,7 @@ export function AdminDashboard({ session }: { session: Session }) {
             <table className="admin-table">
               <thead>
                 <tr>
+                  {isAdmin && <th scope="col">Orden</th>}
                   <th scope="col">Foro</th>
                   <th scope="col">Visibilidad</th>
                   <th scope="col">Temas</th>
@@ -419,7 +579,8 @@ export function AdminDashboard({ session }: { session: Session }) {
                   const catVisibility = visibilityOf(category);
                   return (
                     <Fragment key={category.id}>
-                      <tr id={`categoria-${category.id}`} className="admin-cat-row">
+                      <tr id={`categoria-${category.id}`} className={rowClass(category.id, 'admin-cat-row')} {...dropProps({ kind: 'categories', item: category })}>
+                        {orderCell({ kind: 'categories', item: category })}
                         <th scope="colgroup" colSpan={isAdmin ? 3 : 4}>
                           <EntityIcon name={category.icon} className="category-icon" />
                           {category.name}
@@ -444,7 +605,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                       </tr>
                       {editing === category.id && (
                         <tr>
-                          <td colSpan={4}>
+                          <td colSpan={isAdmin ? 5 : 4}>
                             <StructureEditor
                               kind="categories"
                               item={category}
@@ -461,7 +622,8 @@ export function AdminDashboard({ session }: { session: Session }) {
                         const visibility = visibilityOf(forum);
                         return (
                           <Fragment key={forum.id}>
-                          <tr>
+                          <tr className={rowClass(forum.id)} {...dropProps({ kind: 'forums', item: forum })}>
+                            {orderCell({ kind: 'forums', item: forum })}
                             <td style={{ paddingLeft: `${16 + depth * 20}px` }}>
                               <EntityIcon name={forum.icon} className="forum-icon" />
                               <span className="admin-forum-name">{forum.name}</span>
@@ -492,7 +654,7 @@ export function AdminDashboard({ session }: { session: Session }) {
                           </tr>
                           {editing === forum.id && (
                             <tr>
-                              <td colSpan={4}>
+                              <td colSpan={isAdmin ? 5 : 4}>
                                 <StructureEditor
                                   kind="forums"
                                   item={forum}
