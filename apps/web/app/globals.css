@@ -4516,6 +4516,11 @@ h2#admin-guides-title {
   margin-bottom: 32px;
 }
 
+/* Que la tabla se desplace dentro de su bloque en el móvil, sin ensanchar la página. */
+.admin-block {
+  min-width: 0;
+}
+
 .admin-block .table-wrap {
   margin-top: 8px;
   border-top: 1px solid var(--admin-line);
@@ -4554,6 +4559,7 @@ h2#admin-guides-title {
 
 .admin-table td.actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 14px;
 }

@@ -66,7 +66,7 @@ Las comunidades suspendidas no aparecen en los perfiles. Las comunidades no tien
 ### 4.3 Estructura del foro
 
 - **Categorías → foros → subforos** (profundidad sin límite en la base de datos; un disparador impide ciclos).
-- Crear, renombrar, reordenar y borrar categorías y foros. Borrar algo que tiene contenido falla a propósito (409).
+- Crear, renombrar, reordenar y borrar categorías y foros. Se borran en Administración › Escritorio › Estructura; borrar algo que tiene contenido falla a propósito (409).
 - Bloquear un foro (nadie puede crear temas ni responder).
 - Portada con cifras (categorías, foros, temas), lista de foros y subforos.
 

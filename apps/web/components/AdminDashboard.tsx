@@ -245,6 +245,8 @@ export function AdminDashboard({ session }: { session: Session }) {
   const [libraryUpdates, setLibraryUpdates] = useState(0);
   // Categoría o foro que se está editando en la tabla de Estructura.
   const [editing, setEditing] = useState<string | undefined>();
+  const [deleting, setDeleting] = useState<string | undefined>();
+  const [structureError, setStructureError] = useState<string | undefined>();
   const isAdmin = session.role === 'admin';
 
   useEffect(() => {
@@ -285,6 +287,24 @@ export function AdminDashboard({ session }: { session: Session }) {
     window.addEventListener('goblins:moderacion', reload);
     return () => window.removeEventListener('goblins:moderacion', reload);
   }, []);
+
+  /**
+   * Borra una categoría o un foro vacíos. Si tienen algo dentro, el servidor lo impide (409) y se
+   * enseña su explicación.
+   */
+  async function removeItem(kind: 'categories' | 'forums', item: Category | Forum) {
+    setStructureError(undefined);
+    const what = kind === 'categories' ? 'la categoría' : 'el foro';
+    if (!window.confirm(`¿Borrar ${what} «${item.name}»? Se borran también sus reglas de permiso. No se puede deshacer.`)) return;
+    setDeleting(item.id);
+    const result = await api(`/${kind}/${item.id}`, { method: 'DELETE' });
+    setDeleting(undefined);
+    if (!result.ok) return setStructureError(`No se ha borrado «${item.name}». ${result.message}`);
+    if (kind === 'categories') setCategories((list) => list.filter((category) => category.id !== item.id));
+    else setForums((list) => list.filter((forum) => forum.id !== item.id));
+    if (editing === item.id) setEditing(undefined);
+    window.dispatchEvent(new Event('goblins:estructura'));
+  }
 
   if (tools === undefined || !summary) {
     return (
@@ -374,6 +394,11 @@ export function AdminDashboard({ session }: { session: Session }) {
             </Link>
           )}
         </div>
+        {structureError && (
+          <p className="error" role="alert">
+            {structureError}
+          </p>
+        )}
         {sortedCategories.length === 0 ? (
           <p className="muted">Todavía no hay categorías.</p>
         ) : (
@@ -404,6 +429,15 @@ export function AdminDashboard({ session }: { session: Session }) {
                           <td className="actions">
                             <button type="button" className="ws-plain small" onClick={() => setEditing(editing === category.id ? undefined : category.id)}>
                               Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="ws-plain small"
+                              disabled={deleting === category.id}
+                              aria-label={`Borrar «${category.name}»`}
+                              onClick={() => void removeItem('categories', category)}
+                            >
+                              {deleting === category.id ? 'Borrando…' : 'Borrar'}
                             </button>
                           </td>
                         )}
@@ -443,6 +477,17 @@ export function AdminDashboard({ session }: { session: Session }) {
                                 </button>
                               )}
                               {canAccess && <Link href="/admin/permissions">Permisos</Link>}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  className="ws-plain small"
+                                  disabled={deleting === forum.id}
+                                  aria-label={`Borrar «${forum.name}»`}
+                                  onClick={() => void removeItem('forums', forum)}
+                                >
+                                  {deleting === forum.id ? 'Borrando…' : 'Borrar'}
+                                </button>
+                              )}
                             </td>
                           </tr>
                           {editing === forum.id && (

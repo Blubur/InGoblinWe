@@ -245,11 +245,16 @@ export function AdminShell({
   const [forums, setForums] = useState<Forum[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
 
+  // El Escritorio avisa con goblins:estructura al borrar una categoría o un foro.
   useEffect(() => {
-    void Promise.all([api<{ categories: Category[] }>('/categories'), api<{ forums: Forum[] }>('/forums')]).then(([cats, fors]) => {
-      if (cats.ok) setCategories(cats.data.categories);
-      if (fors.ok) setForums(fors.data.forums);
-    });
+    const load = () =>
+      void Promise.all([api<{ categories: Category[] }>('/categories'), api<{ forums: Forum[] }>('/forums')]).then(([cats, fors]) => {
+        if (cats.ok) setCategories(cats.data.categories);
+        if (fors.ok) setForums(fors.data.forums);
+      });
+    load();
+    window.addEventListener('goblins:estructura', load);
+    return () => window.removeEventListener('goblins:estructura', load);
   }, []);
 
   useEffect(() => {
