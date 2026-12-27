@@ -235,11 +235,17 @@ function AdminForms({
   const selected = categories.some((c) => c.id === categoryId) ? categoryId : (categories[0]?.id ?? '');
   const parents = forums.filter((forum) => forum.categoryId === selected && forum.accessible);
 
+  /** Lo nuevo va al final de su lista. */
+  const nextPosition = (siblings: { position: number }[]) => siblings.reduce((next, item) => Math.max(next, item.position + 1), 0);
+
   async function createCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setCategoryError(undefined);
-    const result = await api('/categories', { method: 'POST', body: { name: categoryName, ...(categoryIcon ? { icon: categoryIcon } : {}) } });
+    const result = await api('/categories', {
+      method: 'POST',
+      body: { name: categoryName, position: nextPosition(categories), ...(categoryIcon ? { icon: categoryIcon } : {}) },
+    });
     setBusy(false);
     if (!result.ok) return setCategoryError(result.message);
     setCategoryName('');
@@ -251,8 +257,10 @@ function AdminForms({
     event.preventDefault();
     setBusy(true);
     setForumError(undefined);
-    const body: Record<string, string> = { categoryId: selected, name: forumName };
-    if (parentId && parents.some((forum) => forum.id === parentId)) body.parentForumId = parentId;
+    const parent = parents.some((forum) => forum.id === parentId) ? parentId : null;
+    const siblings = forums.filter((forum) => forum.categoryId === selected && forum.parentForumId === parent);
+    const body: Record<string, string | number> = { categoryId: selected, name: forumName, position: nextPosition(siblings) };
+    if (parent) body.parentForumId = parent;
     if (description.trim()) body.description = description;
     if (forumIcon) body.icon = forumIcon;
     const result = await api('/forums', { method: 'POST', body });
