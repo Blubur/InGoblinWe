@@ -22,7 +22,7 @@ Cuando el propietario de la plataforma crea tu comunidad y te nombra administrad
 
 ## 3. Contenido y herramientas de rol
 
-- **Temas**: fijar, bloquear, mover a otro foro, dividir y fusionar. Puedes editar y borrar cualquier mensaje; las ediciones guardan historial.
+- **Temas**: fijar, bloquear, mover a otro foro, dividir, fusionar y borrar (**Borrar tema**, arriba en la página del tema; se lleva todas sus respuestas y no se puede deshacer). Puedes editar y borrar cualquier mensaje; las ediciones guardan historial.
 - **Prefijos** (`/admin/prefijos`): etiquetas de color para los temas, como \[Abierta\] o \[Trama\].
 - **Perfil** (`/admin/campos`), con dos pestañas:
   - **Secciones**: qué tiene el perfil de tus miembros, en qué orden y quién ve cada sección (todos los miembros, solo la moderación, solo la persona o los grupos que elijas). Además de las de siempre puedes añadir los últimos temas y mensajes, los personajes, bloques de texto libre que cada miembro escribe desde su perfil y varias secciones de campos para agruparlos (p. ej. «Rol» y «Contacto»). La persona y la administración ven siempre todo su perfil, y lo que alguien no puede ver tampoco le sale en el miniperfil ni en Miembros.

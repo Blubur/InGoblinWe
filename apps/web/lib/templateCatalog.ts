@@ -62,7 +62,7 @@ export const TEMPLATE_CATALOG: CatalogGroup[] = [
       { code: '{% para paso en migas %} › <a href="{{ paso.url }}">{{ paso.nombre }}</a>{% finpara %}', description: 'Foros hasta el tema (foro: el suyo)' },
       { code: 'Página {{ pagina_actual }} de {{ total_paginas }}', description: 'Página de mensajes que se está viendo' },
       { code: '{{ componentes.titulo }}', description: 'Título con prefijo y enlace, o el formulario al editarlo' },
-      { code: '{{ componentes.moderacion }}', description: 'Editar título, fijar y cerrar (solo quien puede)' },
+      { code: '{{ componentes.moderacion }}', description: 'Editar título, fijar, cerrar y borrar el tema (solo quien puede)' },
       { code: '{{ componentes.seguir }}', description: 'Seguir el tema; mover, dividir y unir (moderadores)' },
       { code: '{{ componentes.encuesta }}', description: 'La encuesta del tema, si tiene' },
       { code: '{{ componentes.paginacion }}', description: 'Números de página' },

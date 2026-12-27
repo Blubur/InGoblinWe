@@ -52,6 +52,8 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | undefined>();
   const [loadingPage, setLoadingPage] = useState(false);
+  /** Mensaje que abre el tema (aunque se esté en otra página): borrarlo borra el tema entero. */
+  const [firstPost, setFirstPost] = useState<Post | undefined>();
 
   const [body, setBody] = useState('');
   const [characterId, setCharacterId] = useState('');
@@ -73,6 +75,12 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
       setPosts(result.data.posts);
       setProfiles(result.data.profiles);
       setPage(number);
+      if (number === 1) setFirstPost(result.data.posts.find((post) => post.isFirst));
+      else {
+        void api<{ posts: Post[] }>(`/topics/${topicId}/posts?limit=1&offset=0`).then((first) => {
+          if (first.ok) setFirstPost(first.data.posts.find((post) => post.isFirst));
+        });
+      }
       const url = `/topics/${topicId}${number > 1 ? `?pagina=${number}` : ''}${hash}`;
       if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== url) {
         window.history.replaceState(window.history.state, '', url);
@@ -194,6 +202,20 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
     setTopic((current) => ({ ...current, ...result.data.topic }));
     if (changes.isLocked !== undefined) await loadPage(page);
     setModBusy(false);
+  }
+
+  /** Borra el tema entero (con su primer mensaje, que es como lo hace la API) y vuelve al foro. */
+  async function removeTopic() {
+    if (!topic || !firstPost) return;
+    const replies = topic.replyCount === 0 ? '' : topic.replyCount === 1 ? ' con su respuesta' : ` con sus ${topic.replyCount} respuestas`;
+    if (!window.confirm(`¿Borrar el tema «${topic.title}»${replies}? No se puede deshacer.`)) return;
+    setModBusy(true);
+    setModError(undefined);
+    const result = await api<DeletePostResult>(`/posts/${firstPost.id}`, { method: 'DELETE' });
+    setModBusy(false);
+    if (!result.ok) return setModError(`No se ha borrado el tema. ${result.message}`);
+    if (result.data.deleted === 'topic') return router.push(`/forums/${result.data.forumId}`);
+    await loadPage(1);
   }
 
   const [postUi, setPostUi] = useState<Record<string, PostUi>>({});
@@ -345,7 +367,7 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
   );
 
   const moderationPart: ReactNode =
-    (topic.canLock || topic.canEditTitle) && !editingTitle ? (
+    (topic.canLock || topic.canEditTitle || firstPost?.canDelete) && !editingTitle ? (
       <div className="row-actions">
         {topic.canEditTitle && (
           <button
@@ -371,6 +393,11 @@ function TopicThread({ topicId, session }: { topicId: string; session: Session }
               {topic.isLocked ? 'Reabrir tema' : 'Cerrar tema'}
             </button>
           </>
+        )}
+        {firstPost?.canDelete && (
+          <button type="button" className="secondary small" disabled={modBusy} onClick={() => void removeTopic()}>
+            Borrar tema
+          </button>
         )}
         {modError && <span className="error">{modError}</span>}
       </div>
