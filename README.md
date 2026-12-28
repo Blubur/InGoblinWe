@@ -15,7 +15,7 @@ Cada comunidad vive en su propio subdominio (`<foro>.<dominio>`; en local, `<for
 - **Mensajes privados** de 2 a 20 personas.
 - **Grupos y permisos**: grupos temporales y automáticos, reglas con herencia categoría → foro → subforo, y acceso público, privado o secreto.
 - **Moderación**: reportes, sanciones, mensajes ocultos, filtro de palabras e historial.
-- **Economía**: puntos, rangos, tienda, inventarios y clasificación.
+- **Economía**: puntos, rangos, tienda, inventarios, ruleta del día y clasificación.
 - **Personalización**: temas completos con vista previa y publicación; plantillas Liquid en español, CSS/SCSS, JavaScript (aislado o de confianza), páginas propias, iconos y diez librerías CSS preinstaladas.
 - **Extensiones** y **biblioteca comunitaria** para compartir temas, plantillas, iconos y extensiones entre comunidades.
 - **API REST** documentada con OpenAPI e **instalación independiente** con Docker.

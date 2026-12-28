@@ -16,6 +16,7 @@ import {
   useTemplateContext,
 } from './CommunityCustomization';
 import { userHref, useShortLinks } from '../lib/shortLinks';
+import { DailyWheel } from './economy/DailyWheel';
 
 export type Session = Me['user'];
 
@@ -441,6 +442,7 @@ export function CommunityShell({ children }: { children: (session: Session) => R
         children(session)
       )}
       <HtmlZone html={zones.footer} zone="footer" />
+      {!inAdmin && economy?.settings.enabled && sanction?.kind !== 'expulsion' && <DailyWheel userId={session.id} />}
     </>
   );
 

@@ -518,7 +518,7 @@ async function removeFromInventory(client: PoolClient, communityId: string, user
 async function logMovement(
   client: PoolClient,
   communityId: string,
-  movement: { userId: string; item: ShopItem; quantity: number; kind: InventoryMovement['kind']; otherUserId?: string; note?: string; by: string },
+  movement: { userId: string; item: Pick<ShopItem, 'id' | 'name'>; quantity: number; kind: InventoryMovement['kind']; otherUserId?: string; note?: string; by: string | null },
 ): Promise<void> {
   await client.query(
     `INSERT INTO inventory_movements (community_id, user_id, item_id, quantity, kind, other_user_id, item_name, note, created_by)
@@ -615,6 +615,12 @@ export async function grantInventoryItem(
     if (pgCode(error) === FOREIGN_KEY_VIOLATION) return { ok: false, reason: 'not_member' };
     throw error;
   }
+}
+
+/** El premio de la ruleta: entra en el inventario y queda en el registro (dentro de la transacción del giro). */
+export async function grantWheelPrize(client: PoolClient, communityId: string, userId: string, item: { id: string; name: string }): Promise<void> {
+  await addToInventory(client, communityId, userId, item.id, 1);
+  await logMovement(client, communityId, { userId, item, quantity: 1, kind: 'entrega', note: 'Ruleta del día', by: null });
 }
 
 /** Dar a otro miembro (si el artículo es transferible y quien lo recibe puede tener más). */
