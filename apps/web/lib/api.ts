@@ -487,6 +487,27 @@ export interface EconomyInfo {
   canManage: boolean;
 }
 
+/** Clases de casilla de la ruleta, de mejor a peor. */
+export type WheelTier = 'muy_buena' | 'buena' | 'regular' | 'mala' | 'muy_mala';
+
+export interface WheelSlot {
+  itemId: string;
+  tier: WheelTier;
+  name: string;
+  description: string;
+  imageUrl: string;
+}
+
+/** GET /wheel: la ruleta del día. active: se puede jugar; enabled: el ajuste. */
+export interface WheelInfo {
+  active: boolean;
+  enabled: boolean;
+  slots: WheelSlot[];
+  /** Cuándo puede volver a girar quien mira (null: ya puede). */
+  nextSpinAt: string | null;
+  spins: { id: string; userId: string | null; userName: string | null; itemName: string; tier: WheelTier; createdAt: string }[];
+}
+
 export interface ShopItem {
   id: string;
   name: string;

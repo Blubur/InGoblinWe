@@ -6800,3 +6800,295 @@ h2#admin-guides-title {
   gap: 8px;
   padding: 10px 4px;
 }
+
+/* ---------- Ruleta del día ---------- */
+
+.wheel-launcher {
+  position: fixed;
+  z-index: 30;
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.22);
+}
+
+.wheel-launcher:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.wheel-launcher svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transition: transform 0.4s ease-out;
+}
+
+.wheel-launcher .hub {
+  fill: var(--bg);
+}
+
+.wheel-launcher:hover svg {
+  transform: rotate(45deg);
+}
+
+.wheel-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--fail-ink);
+}
+
+/* Al final de la página queda sitio para que el botón no tape nada. */
+body:has(.wheel-launcher) .app-main {
+  padding-bottom: 88px;
+}
+
+.wheel-dialog {
+  width: min(880px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.wheel-dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.wheel-body {
+  display: grid;
+  /* Las esquinas del dibujo, al girar, se salen por los lados. */
+  overflow-x: clip;
+  gap: 24px;
+  padding: 22px 26px 26px;
+}
+
+.wheel-body :is(h2, h3, h4, p, ul) {
+  margin: 0;
+}
+
+.wheel-body ul {
+  padding: 0;
+  list-style: none;
+}
+
+.wheel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wheel-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 36px;
+}
+
+.wheel-drawing {
+  position: relative;
+  flex: none;
+  width: min(360px, 100%);
+  aspect-ratio: 1;
+  margin: 8px auto 0;
+}
+
+.wheel-drawing svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.wheel-pointer {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wheel-rim {
+  fill: var(--bg);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+/* Color de cada clase: relleno y texto encima. */
+.wheel-muy_buena { --wheel-fill: var(--ok-ink); --wheel-over: var(--bg); }
+.wheel-buena { --wheel-fill: color-mix(in srgb, var(--ok-ink) 34%, var(--bg)); --wheel-over: var(--ink); }
+.wheel-regular { --wheel-fill: var(--bg); --wheel-over: var(--ink); }
+.wheel-mala { --wheel-fill: color-mix(in srgb, var(--fail-ink) 34%, var(--bg)); --wheel-over: var(--ink); }
+.wheel-muy_mala { --wheel-fill: var(--fail-ink); --wheel-over: var(--bg); }
+.wheel-text-muy_buena, .wheel-text-buena { color: var(--ok-ink); }
+.wheel-text-mala, .wheel-text-muy_mala { color: var(--fail-ink); }
+
+.wheel-slot path {
+  fill: var(--wheel-fill);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  transition: fill-opacity 0.3s;
+}
+
+.wheel-slot text {
+  fill: var(--wheel-over);
+  font-weight: 700;
+}
+
+.wheel-disc.settled .wheel-slot:not(.winner) path { fill-opacity: 0.25; }
+.wheel-disc.settled .wheel-slot:not(.winner) text { fill: var(--ink); }
+
+.wheel-frame {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 6;
+  stroke-linejoin: round;
+}
+
+.wheel-needle {
+  fill: var(--fail-ink);
+  stroke: var(--bg);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.wheel-center {
+  position: absolute;
+  inset: 32%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+
+.wheel-center.number {
+  font-size: 3.2rem;
+  line-height: 1;
+}
+
+.wheel-panel {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 12px;
+  justify-items: start;
+}
+
+.wheel-panel h3 {
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  line-height: 1.1;
+}
+
+.wheel-tier {
+  font-weight: 700;
+}
+
+.wheel-spin {
+  min-height: 50px;
+  padding: 0 28px;
+  font-size: 1.1rem;
+}
+
+.wheel-note {
+  color: var(--ink-soft);
+}
+
+.wheel-log li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 6.5em auto;
+  gap: 2px 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.wheel-log li:first-child {
+  margin-top: 8px;
+}
+
+.wheel-log time {
+  color: var(--ink-soft);
+}
+
+.wheel-prizes summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.wheel-prizes h4 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+
+.wheel-swatch {
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--ink);
+  background: var(--wheel-fill);
+}
+
+.wheel-prizes ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px 28px;
+}
+
+.wheel-prizes li {
+  display: flex;
+  gap: 10px;
+}
+
+.wheel-prizes li > span {
+  flex: 0 0 1.6em;
+  font-weight: 700;
+}
+
+.wheel-slots td:first-child {
+  width: 3em;
+}
+
+@media (max-width: 640px) {
+  /* Mientras se escribe, el teclado deja poco sitio. */
+  body:has(:is(textarea, input:not([type='checkbox'], [type='radio']), [contenteditable='true']):focus, .tox-edit-focus) .wheel-launcher {
+    display: none;
+  }
+
+  .wheel-body {
+    padding: 16px;
+  }
+
+  .wheel-drawing {
+    width: min(320px, 100%);
+  }
+
+  .wheel-log li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .wheel-log li > :nth-child(even) {
+    text-align: right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel-launcher svg,
+  .wheel-slot path {
+    transition: none;
+  }
+}

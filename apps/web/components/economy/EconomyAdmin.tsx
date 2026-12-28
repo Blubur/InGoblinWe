@@ -1,14 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, type EconomySettings, type Forum, type RankBasis, type InventoryMovement, type LedgerEntry, type ShopItem } from '../../lib/api';
+import { api, type EconomySettings, type Forum, type RankBasis, type InventoryMovement, type LedgerEntry, type ShopItem, type WheelInfo, type WheelTier } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useEconomy, type Session } from '../CommunityShell';
 import { useRecipients } from '../RecipientPicker';
 import { Icon } from '../Icon';
+import { TIER_LABELS, TIERS } from './DailyWheel';
 import { Workspace, WsCard, WsEmpty, WsItem, WsList, WsListGroup, WsLoading, WsPane, WsSplit, useWs } from '../admin/Workspace';
 
-type Tab = 'ajustes' | 'articulos' | 'saldos' | 'registro';
+type Tab = 'ajustes' | 'articulos' | 'ruleta' | 'saldos' | 'registro';
 
 const KIND_LABELS: Record<string, string> = {
   tema: 'Tema',
@@ -452,6 +453,156 @@ function ItemsTab({ currency }: { currency: string }) {
   );
 }
 
+// ---------- Ruleta ----------
+
+interface WheelDraft {
+  enabled: boolean;
+  slots: { itemId: string; tier: WheelTier }[];
+}
+
+const toDraft = (wheel: WheelInfo): WheelDraft => ({ enabled: wheel.enabled, slots: wheel.slots.map(({ itemId, tier }) => ({ itemId, tier })) });
+
+/** La ruleta del día: si está activa y qué artículo y clase lleva cada casilla. */
+function WheelTab({ economyEnabled }: { economyEnabled: boolean }) {
+  const { notify, fail } = useWs();
+  const [items, setItems] = useState<ShopItem[]>([]);
+  const [draft, setDraft] = useState<WheelDraft | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [saved, setSaved] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const loadItems = useCallback(async () => {
+    const result = await api<{ items: ShopItem[] }>('/shop/items');
+    if (result.ok) setItems(result.data.items);
+  }, []);
+
+  useEffect(() => {
+    void loadItems();
+    void api<{ wheel: WheelInfo }>('/wheel').then((result) => (result.ok ? setDraft(toDraft(result.data.wheel)) : setError(result.message)));
+  }, [loadItems]);
+
+  if (!draft) return <WsLoading error={error} />;
+  const patch = (changes: Partial<WheelDraft>) => {
+    setSaved(false);
+    setDraft({ ...draft, ...changes });
+  };
+  const setSlot = (index: number, changes: Partial<WheelDraft['slots'][number]>) =>
+    patch({ slots: draft.slots.map((slot, i) => (i === index ? { ...slot, ...changes } : slot)) });
+  const usable = items.filter((item) => item.stackable);
+  const total = draft.slots.length;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    const result = await api<{ wheel: WheelInfo }>('/wheel', { method: 'PUT', body: draft });
+    setBusy(false);
+    if (!result.ok) return fail(result.message);
+    setDraft(toDraft(result.data.wheel));
+    setSaved(true);
+    notify('Ruleta guardada');
+  }
+
+  async function fillExample() {
+    setBusy(true);
+    const result = await api<{ wheel: WheelInfo }>('/wheel/example', { method: 'POST' });
+    setBusy(false);
+    if (!result.ok) return fail(result.message);
+    await loadItems();
+    setDraft(toDraft(result.data.wheel));
+    setSaved(true);
+    notify('Los 24 objetos están en Artículos y en la ruleta. Actívala cuando quieras.');
+  }
+
+  return (
+    <WsPane
+      title="Ruleta del día"
+      meta={saved ? 'Todo guardado' : 'Hay cambios sin guardar'}
+      actions={
+        <button type="submit" form="wheel-form" className="small" disabled={busy || saved}>
+          {busy ? 'Guardando…' : 'Guardar'}
+        </button>
+      }
+    >
+      <form id="wheel-form" className="ws-page" onSubmit={save}>
+        <WsCard title="General" hint="Cada miembro gira una vez cada 24 horas y el objeto va directo a su inventario. Para quitárselo cuando lo use: Saldos y entregas, con cantidad −1.">
+          <label className="inline-check">
+            <input type="checkbox" checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} /> Ruleta activa
+          </label>
+          {!economyEnabled && <p className="error">No se verá hasta que actives los puntos, la tienda y los inventarios en Ajustes.</p>}
+        </WsCard>
+        <WsCard title={`Casillas (${total})`} hint="Todas tienen la misma probabilidad: para que algo salga más, ponlo en varias. Los objetos se crean y se cambian en Artículos.">
+          {total === 0 ? (
+            <p className="ws-muted">Todavía no hay casillas. Añádelas de una en una o empieza con los 24 objetos de ejemplo, que luego puedes cambiar.</p>
+          ) : (
+            <>
+              <p className="ws-muted">
+                {TIERS.map((tier) => `${TIER_LABELS[tier][1]}: ${draft.slots.filter((slot) => slot.tier === tier).length}`).join(' · ')}
+              </p>
+              <div className="ws-table wheel-slots">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>N.º</th>
+                      <th>Objeto</th>
+                      <th>Clase</th>
+                      <th aria-label="Quitar" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draft.slots.map((slot, index) => (
+                      <tr key={index}>
+                        <td>{index + 1}</td>
+                        <td>
+                          <select aria-label={`Objeto de la casilla ${index + 1}`} value={slot.itemId} onChange={(e) => setSlot(index, { itemId: e.target.value })}>
+                            {usable.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <select aria-label={`Clase de la casilla ${index + 1}`} value={slot.tier} onChange={(e) => setSlot(index, { tier: e.target.value as WheelTier })}>
+                            {TIERS.map((tier) => (
+                              <option key={tier} value={tier}>
+                                {TIER_LABELS[tier][0]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <button type="button" className="secondary small" aria-label={`Quitar la casilla ${index + 1}`} onClick={() => patch({ slots: draft.slots.filter((_, i) => i !== index) })}>
+                            Quitar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <div className="ws-actions">
+            <button
+              type="button"
+              className="secondary small"
+              disabled={usable.length === 0 || total >= 60}
+              onClick={() => patch({ slots: [...draft.slots, { itemId: usable[0]!.id, tier: 'regular' }] })}
+            >
+              Añadir una casilla
+            </button>
+            {total === 0 && saved && (
+              <button type="button" className="small" disabled={busy} onClick={() => void fillExample()}>
+                Poner los 24 objetos de ejemplo
+              </button>
+            )}
+          </div>
+        </WsCard>
+      </form>
+    </WsPane>
+  );
+}
+
 // ---------- Saldos y entregas ----------
 
 function BalancesTab({ session, currency, onChanged }: { session: Session; currency: string; onChanged: () => void }) {
@@ -716,7 +867,7 @@ export function EconomyAdmin({ session }: { session: Session }) {
       </p>
       <p>
         <strong>Ajustes</strong>: cuánto da cada tema y respuesta (en general o por foro), límites y rangos. <strong>Artículos</strong>: lo que
-        hay en la tienda. <strong>Saldos y entregas</strong>: sumar o quitar {currency} y entregar artículos a mano. <strong>Registro</strong>:
+        hay en la tienda. <strong>Ruleta</strong>: qué puede tocar en el giro diario. <strong>Saldos y entregas</strong>: sumar o quitar {currency} y entregar artículos a mano. <strong>Registro</strong>:
         todos los movimientos.
       </p>
     </>
@@ -728,6 +879,7 @@ export function EconomyAdmin({ session }: { session: Session }) {
       tabs={[
         { key: 'ajustes', label: 'Ajustes' },
         { key: 'articulos', label: 'Artículos' },
+        { key: 'ruleta', label: 'Ruleta' },
         { key: 'saldos', label: 'Saldos y entregas' },
         { key: 'registro', label: 'Registro' },
       ]}
@@ -743,6 +895,7 @@ export function EconomyAdmin({ session }: { session: Session }) {
     >
       {tab === 'ajustes' && <SettingsTab onSaved={refresh} />}
       {tab === 'articulos' && <ItemsTab currency={currency} />}
+      {tab === 'ruleta' && <WheelTab economyEnabled={Boolean(info?.settings.enabled)} />}
       {tab === 'saldos' && <BalancesTab session={session} currency={currency} onChanged={refresh} />}
       {tab === 'registro' && <LogTab session={session} currency={currency} />}
     </Workspace>

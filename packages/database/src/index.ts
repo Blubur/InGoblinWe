@@ -353,6 +353,8 @@ export type {
   InventoryChangeResult,
   InventoryMovement,
 } from './economy';
+export { WHEEL_TIERS, WHEEL_HOURS, getWheel, saveWheel, fillWheel, nextWheelSpin, spinWheel, listWheelSpins } from './wheel';
+export type { WheelTier, WheelSlot, WheelSlotInput, WheelSpin, SpinResult } from './wheel';
 export { createEmailVerification, consumeEmailVerification } from './users';
 export type { VerifyEmailResult } from './users';
 export { createPasswordReset, consumePasswordReset, deleteAllUserSessions } from './password-resets';

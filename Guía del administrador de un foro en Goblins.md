@@ -29,6 +29,7 @@ Cuando el propietario de la plataforma crea tu comunidad y te nombra administrad
   - **Campos**: para la cuenta o para las fichas de personaje. Tipos: texto corto o largo, selección, número, enlace y enlace con icono. Los de la cuenta se colocan en una sección de campos.
 - **Dados** (`/admin/dados`): las tiradas se hacen en el servidor al publicar (`1d20`, `2d6+3`, `4d6k3`, `1d%`) y quedan en un registro que no se puede alterar. Puedes crear dados propios con caras de texto y usarlos como `1d[nombre]`.
 - **Puntos y tienda** (`/admin/economia`): nombre de la moneda, puntos por mensaje, tope diario, mínimo de caracteres y puntos distintos en algunos foros; rangos; artículos con existencias, límite por persona, a la venta o solo para entregar, y si se pueden usar. También ajustas saldos, entregas o retiras artículos y consultas los movimientos. Viene desactivado: actívalo en Ajustes cuando la tienda esté lista.
+  - **Ruleta** (pestaña de Puntos y tienda): cada miembro gira una vez cada 24 horas, contadas desde su último giro, y el artículo que le toca entra en su inventario. Se abre con el botón redondo de la esquina, donde también se ven los últimos giros de todos. Puedes empezar con 24 objetos de ejemplo o poner los tuyos. Para retirar un objeto usado: Saldos y entregas, con una cantidad negativa.
 
 ## 4. Moderación (`/moderacion`)
 
